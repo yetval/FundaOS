@@ -1,0 +1,124 @@
+"""Morning brief, the Cmd+K agent and investor updates."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..agent import llm
+from ..agent.agent import run_agent
+from ..auth import current_user
+from ..db import get_db
+from ..integrations import gmail
+from ..models import Brief, InvestorUpdate, User
+from ..services import brief as brief_service
+from ..services import updates as update_service
+
+router = APIRouter(tags=["assistant"])
+
+
+def brief_out(b: Brief | None) -> dict | None:
+    if b is None:
+        return None
+    return {"id": b.id, "created_at": b.created_at.isoformat(), "headline": b.headline, "items": b.items}
+
+
+@router.get("/brief")
+async def get_brief(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    return {"brief": brief_out(await brief_service.latest(db, user))}
+
+
+@router.post("/brief/refresh")
+async def refresh_brief(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    return {"brief": brief_out(await brief_service.generate(db, user))}
+
+
+class Turn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=20000)
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    history: list[Turn] = Field(default_factory=list, max_length=20)
+
+
+@router.post("/ask")
+async def ask(req: AskRequest, user: User = Depends(current_user)):
+    if not llm.available():
+        raise HTTPException(status_code=503, detail="AI is off: set ANTHROPIC_API_KEY on the server")
+    messages = [{"role": t.role, "content": t.content} for t in req.history]
+    messages.append({"role": "user", "content": req.question})
+    result = await run_agent(user, messages, effort="medium")
+    return {"answer": result.text, "sources": result.sources}
+
+
+def update_out(u: InvestorUpdate) -> dict:
+    return {
+        "id": u.id,
+        "created_at": u.created_at.isoformat(),
+        "period": u.period,
+        "subject": u.subject,
+        "body": u.body,
+        "metrics": u.metrics,
+        "recipients": u.recipients or [],
+        "status": u.status,
+        "sent_at": u.sent_at.isoformat() if u.sent_at else None,
+    }
+
+
+async def _update(db: AsyncSession, user: User, update_id: int) -> InvestorUpdate:
+    u = await db.get(InvestorUpdate, update_id)
+    if not u or u.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Update not found")
+    return u
+
+
+@router.get("/updates")
+async def list_updates(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    rows = (
+        await db.execute(select(InvestorUpdate).where(InvestorUpdate.user_id == user.id).order_by(InvestorUpdate.created_at.desc()).limit(24))
+    ).scalars().all()
+    return {"updates": [update_out(u) for u in rows]}
+
+
+@router.post("/updates/generate")
+async def generate_update(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    return update_out(await update_service.generate(db, user))
+
+
+class UpdatePatch(BaseModel):
+    subject: str | None = Field(None, max_length=300)
+    body: str | None = Field(None, max_length=30000)
+    recipients: list[str] | None = None
+
+
+@router.patch("/updates/{update_id}")
+async def patch_update(update_id: int, patch: UpdatePatch, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    u = await _update(db, user, update_id)
+    if u.status == "sent":
+        raise HTTPException(status_code=409, detail="Already sent")
+    data = patch.model_dump(exclude_unset=True)
+    if "recipients" in data:
+        data["recipients"] = gmail.valid_addresses(data["recipients"] or [])
+    for key, value in data.items():
+        setattr(u, key, value)
+    await db.commit()
+    return update_out(u)
+
+
+@router.post("/updates/{update_id}/send")
+async def send_update(update_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Send to the recipient list. Only ever called from an explicit click in the app."""
+    u = await _update(db, user, update_id)
+    if u.status == "sent":
+        raise HTTPException(status_code=409, detail="Already sent")
+    try:
+        u = await update_service.send(db, user, u)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return update_out(u)

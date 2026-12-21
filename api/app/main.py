@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from . import worker
+from .agent.llm import LLMUnavailable, Refused
+from .config import get_settings
+from .db import init_db
+from .firebase import init_firebase
+from .integrations.client import NotConnected, ProviderError
+from .routes import assistant, core, inbox, systems
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    await init_db()
+    if settings.auth_mode == "firebase":
+        init_firebase()
+    tasks = worker.start() if settings.run_worker else []
+    yield
+    for t in tasks:
+        t.cancel()
+
+
+app = FastAPI(title="FundaOS API", version="0.1.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().origins,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.exception_handler(NotConnected)
+async def _not_connected(_: Request, exc: NotConnected):
+    return JSONResponse(status_code=409, content={"detail": str(exc), "provider": exc.provider, "code": "not_connected"})
+
+
+@app.exception_handler(ProviderError)
+async def _provider_error(_: Request, exc: ProviderError):
+    return JSONResponse(status_code=502, content={"detail": str(exc)[:500], "code": "provider_error"})
+
+
+@app.exception_handler(LLMUnavailable)
+async def _llm_unavailable(_: Request, exc: LLMUnavailable):
+    return JSONResponse(status_code=503, content={"detail": str(exc), "code": "ai_unavailable"})
+
+
+@app.exception_handler(Refused)
+async def _refused(_: Request, exc: Refused):
+    return JSONResponse(status_code=422, content={"detail": "The AI declined this request.", "code": "refused"})
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
+app.include_router(core.router)
+app.include_router(inbox.router)
+app.include_router(systems.router)
+app.include_router(assistant.router)

@@ -1,0 +1,74 @@
+# FundaOS backend stack: API + Postgres + self-hosted Nango.
+# Copy .env.example to .env and fill it in, then: docker compose up -d
+services:
+  api:
+    build: ./api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://fundaos:${POSTGRES_PASSWORD:-fundaos}@db:5432/fundaos
+      NANGO_HOST: http://nango-server:3003
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fundaos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fundaos}
+      POSTGRES_DB: fundaos
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fundaos"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  nango-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nango
+      POSTGRES_PASSWORD: ${NANGO_DB_PASSWORD:-nango}
+      POSTGRES_DB: nango
+    volumes:
+      - nangodata:/var/lib/postgresql/data
+
+  nango-redis:
+    image: redis:7.2-alpine
+    restart: unless-stopped
+
+  nango-server:
+    # Pin a version tag before going to production: https://hub.docker.com/r/nangohq/nango-server/tags
+    image: nangohq/nango-server:hosted
+    restart: unless-stopped
+    environment:
+      NANGO_ENCRYPTION_KEY: ${NANGO_ENCRYPTION_KEY}
+      NANGO_DB_USER: nango
+      NANGO_DB_PASSWORD: ${NANGO_DB_PASSWORD:-nango}
+      NANGO_DB_HOST: nango-db
+      NANGO_DB_NAME: nango
+      RECORDS_DATABASE_URL: postgresql://nango:${NANGO_DB_PASSWORD:-nango}@nango-db:5432/nango
+      SERVER_PORT: 3003
+      NANGO_SERVER_URL: ${NANGO_PUBLIC_URL:-http://localhost:3003}
+      NANGO_PUBLIC_CONNECT_URL: ${NANGO_PUBLIC_CONNECT_URL:-http://localhost:3009}
+      FLAG_SERVE_CONNECT_UI: "true"
+      FLAG_AUTH_ENABLED: "true"
+      NANGO_DASHBOARD_USERNAME: ${NANGO_DASHBOARD_USERNAME:-admin}
+      NANGO_DASHBOARD_PASSWORD: ${NANGO_DASHBOARD_PASSWORD}
+      CSP_REPORT_ONLY: "true"
+    ports:
+      - "3003:3003"
+      - "3009:3009"
+    depends_on:
+      - nango-db
+      - nango-redis
+
+volumes:
+  pgdata:
+  nangodata:

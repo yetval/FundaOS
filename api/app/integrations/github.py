@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from ..config import get_settings
+from .client import ProviderClient, get_client
+
+
+async def _repos(client: ProviderClient, configured: list[str]) -> list[str]:
+    if configured:
+        return configured[:5]
+    repos = await client.get("/user/repos", params={"sort": "pushed", "per_page": 3})
+    return [r["full_name"] for r in repos or []]
+
+
+async def recent_activity(user_id: str, repos: list[str], days: int = 7) -> dict[str, Any]:
+    if get_settings().demo_mode:
+        from .demo import demo_github_activity
+
+        return demo_github_activity()
+    client = await get_client(user_id, "github")
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    out: dict[str, Any] = {"since": since.isoformat(), "repos": []}
+    for repo in await _repos(client, repos):
+        commits = await client.get(f"/repos/{repo}/commits", params={"since": since.isoformat(), "per_page": 30})
+        pulls = await client.get(
+            f"/repos/{repo}/pulls",
+            params={"state": "closed", "sort": "updated", "direction": "desc", "per_page": 30},
+        )
+        merged = [
+            {"number": p["number"], "title": p["title"], "merged_at": p["merged_at"], "url": p["html_url"]}
+            for p in pulls or []
+            if p.get("merged_at") and p["merged_at"] >= since.isoformat()
+        ]
+        out["repos"].append(
+            {
+                "repo": repo,
+                "commits": [
+                    {
+                        "sha": c["sha"][:7],
+                        "message": (c["commit"]["message"] or "").splitlines()[0],
+                        "author": (c["commit"].get("author") or {}).get("name"),
+                        "date": (c["commit"].get("author") or {}).get("date"),
+                        "url": c.get("html_url"),
+                    }
+                    for c in commits or []
+                ],
+                "merged_pull_requests": merged,
+            }
+        )
+    return out
+
+
+async def search_pull_requests(user_id: str, repos: list[str], query: str) -> list[dict[str, Any]]:
+    if get_settings().demo_mode:
+        from .demo import demo_github_search
+
+        return demo_github_search(query)
+    client = await get_client(user_id, "github")
+    scope = " ".join(f"repo:{r}" for r in await _repos(client, repos))
+    result = await client.get("/search/issues", params={"q": f"{query} is:pr {scope}".strip(), "per_page": 10})
+    return [
+        {
+            "number": i["number"],
+            "title": i["title"],
+            "state": i["state"],
+            "merged": bool((i.get("pull_request") or {}).get("merged_at")),
+            "url": i["html_url"],
+            "updated_at": i["updated_at"],
+        }
+        for i in (result or {}).get("items", [])
+    ]

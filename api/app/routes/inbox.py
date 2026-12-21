@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import current_user
+from ..db import get_db
+from ..models import Email, User
+from ..services import inbox
+
+router = APIRouter(prefix="/inbox", tags=["inbox"])
+
+
+def email_out(e: Email, full: bool = False) -> dict:
+    out = {
+        "id": e.id,
+        "thread_id": e.thread_id,
+        "from_name": e.from_name,
+        "from_email": e.from_email,
+        "subject": e.subject,
+        "snippet": e.snippet,
+        "received_at": e.received_at.isoformat() if e.received_at else None,
+        "lane": e.lane,
+        "reason": e.reason,
+        "summary": e.summary,
+        "status": e.status,
+        "has_draft": bool(e.draft),
+    }
+    if full:
+        out.update({"body": e.body, "to": e.to, "draft": e.draft, "draft_sources": e.draft_sources or []})
+    return out
+
+
+async def _get(db: AsyncSession, user: User, email_id: str) -> Email:
+    e = await db.get(Email, email_id)
+    if not e or e.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Email not found")
+    return e
+
+
+@router.get("")
+async def list_inbox(
+    lane: Literal["urgent", "reply", "fyi"] | None = None,
+    include_done: bool = False,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    q = select(Email).where(Email.user_id == user.id)
+    if lane:
+        q = q.where(Email.lane == lane)
+    if not include_done:
+        q = q.where(Email.status.in_(["new", "drafted"]))
+    rows = (await db.execute(q.order_by(Email.received_at.desc()).limit(200))).scalars().all()
+    return {"emails": [email_out(e) for e in rows]}
+
+
+@router.post("/sync")
+async def sync(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    added = await inbox.sync(db, user)
+    return {"added": added}
+
+
+@router.get("/{email_id}")
+async def get_email(email_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    return email_out(await _get(db, user, email_id), full=True)
+
+
+@router.post("/{email_id}/draft")
+async def draft(email_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    e = await inbox.draft(db, user, await _get(db, user, email_id))
+    return email_out(e, full=True)
+
+
+class EmailPatch(BaseModel):
+    draft: str | None = Field(None, max_length=20000)
+    status: Literal["new", "drafted", "archived"] | None = None
+    lane: Literal["urgent", "reply", "fyi"] | None = None
+
+
+@router.patch("/{email_id}")
+async def patch_email(email_id: str, patch: EmailPatch, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    e = await _get(db, user, email_id)
+    for key, value in patch.model_dump(exclude_unset=True).items():
+        setattr(e, key, value)
+    await db.commit()
+    return email_out(e, full=True)
+
+
+class SendRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=20000)
+
+
+@router.post("/{email_id}/send")
+async def send(email_id: str, req: SendRequest, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Send a reply. Only ever called from an explicit click in the app."""
+    e = await _get(db, user, email_id)
+    if e.status == "sent":
+        raise HTTPException(status_code=409, detail="Already sent")
+    try:
+        e = await inbox.send(db, user, e, req.body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return email_out(e, full=True)

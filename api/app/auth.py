@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+import hmac
+
+from fastapi import Depends, Header, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .config import get_settings
+from .db import get_db
+from .firebase import verify_token
+from .models import User
+
+
+def _bearer(authorization: str | None) -> str | None:
+    if not authorization:
+        return None
+    parts = authorization.strip().split(None, 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return None
+    return parts[1].strip() or None
+
+
+async def _identity(token: str) -> dict:
+    settings = get_settings()
+    if settings.auth_mode == "dev":
+        if not hmac.compare_digest(token, settings.dev_token):
+            raise HTTPException(status_code=401, detail="Invalid token")
+        return {"uid": settings.dev_user_id, "email": settings.dev_user_email, "name": settings.dev_user_name}
+    try:
+        decoded = await verify_token(token)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="Auth is not configured on the server") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid token") from exc
+    uid = str(decoded.get("uid") or decoded.get("user_id") or decoded.get("sub") or "")
+    if not uid:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    return {"uid": uid, "email": decoded.get("email"), "name": decoded.get("name")}
+
+
+async def current_user(
+    authorization: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    token = _bearer(authorization)
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing token")
+    ident = await _identity(token)
+    user = await db.get(User, ident["uid"])
+    if user is None:
+        user = User(
+            id=ident["uid"],
+            email=ident.get("email"),
+            name=ident.get("name"),
+            investor_emails=[],
+            github_repos=[],
+        )
+        db.add(user)
+        await db.commit()
+        if get_settings().demo_mode:
+            from .integrations.demo import seed_user
+
+            await seed_user(db, user)
+    return user

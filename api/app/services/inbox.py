@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+from typing import Literal
+
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..agent import llm
+from ..agent.agent import run_agent, system_prompt
+from ..integrations import gmail
+from ..models import Email, User
+
+Lane = Literal["urgent", "reply", "fyi"]
+
+
+class TriageItem(BaseModel):
+    id: str
+    lane: Lane
+    reason: str
+    summary: str
+
+
+class TriageResult(BaseModel):
+    items: list[TriageItem]
+
+
+TRIAGE_RULES = """Sort each email into one lane:
+- urgent: the founder should act today (a customer is blocked or unhappy, an investor or partner asks with a deadline, an outage, legal or payroll problems).
+- reply: a real person expects a reply, but it can wait a day or two (candidates, sales leads, intros).
+- fyi: no reply needed (receipts, alerts, newsletters, notifications, cold marketing).
+For each email give a one-line reason for the lane and a one-sentence summary of what the sender wants."""
+
+_NOREPLY = re.compile(r"no-?reply|newsletter|notifications?@|billing@|mailer-daemon", re.I)
+_URGENT = re.compile(r"urgent|asap|down|outage|broken|failed|failing|deadline|today|before (mon|tues|wednes|thurs|fri)day", re.I)
+
+
+def heuristic_lane(e: Email) -> TriageItem:
+    text = f"{e.subject or ''} {e.body or ''}"
+    if _NOREPLY.search(e.from_email or ""):
+        lane: Lane = "fyi"
+        reason = "Automated sender"
+    elif _URGENT.search(text):
+        lane, reason = "urgent", "Mentions a problem or a deadline"
+    else:
+        lane, reason = "reply", "A person is waiting on a reply"
+    return TriageItem(id=e.id, lane=lane, reason=reason, summary=(e.snippet or "")[:200])
+
+
+async def triage(db: AsyncSession, user: User, emails: list[Email]) -> None:
+    if not emails:
+        return
+    items: list[TriageItem]
+    if llm.available():
+        listing = "\n\n".join(
+            f"<email id=\"{e.id}\">\nFrom: {e.from_name} <{e.from_email}>\nSubject: {e.subject}\n\n{(e.body or e.snippet or '')[:1500]}\n</email>"
+            for e in emails
+        )
+        result = await llm.parse(
+            system_prompt(user, TRIAGE_RULES),
+            f"Triage these {len(emails)} emails. Return one item per email id.\n\n{listing}",
+            TriageResult,
+            effort="low",
+        )
+        items = result.items
+    else:
+        items = [heuristic_lane(e) for e in emails]
+    by_id = {e.id: e for e in emails}
+    for item in items:
+        e = by_id.get(item.id)
+        if e:
+            e.lane, e.reason, e.summary = item.lane, item.reason, item.summary
+    for e in emails:  # anything the model skipped
+        if e.lane is None:
+            h = heuristic_lane(e)
+            e.lane, e.reason, e.summary = h.lane, h.reason, h.summary
+    await db.commit()
+
+
+async def sync(db: AsyncSession, user: User) -> int:
+    raw = await gmail.list_recent(user.id)
+    existing = set(
+        (await db.execute(select(Email.id).where(Email.user_id == user.id, Email.id.in_([r.id for r in raw])))).scalars()
+    )
+    me = (user.email or "").lower()
+    fresh: list[Email] = []
+    for r in raw:
+        if r.id in existing or (me and r.from_email == me):
+            continue
+        e = Email(
+            id=r.id,
+            user_id=user.id,
+            thread_id=r.thread_id,
+            message_id_header=r.message_id_header,
+            from_name=r.from_name,
+            from_email=r.from_email,
+            to=r.to,
+            subject=r.subject,
+            snippet=r.snippet,
+            body=r.body,
+            received_at=r.received_at,
+            status="new",
+            draft_sources=[],
+        )
+        db.add(e)
+        fresh.append(e)
+    await db.commit()
+    await triage(db, user, fresh)
+    return len(fresh)
+
+
+DRAFT_INSTRUCTIONS = """You are drafting a reply email for the founder to review and send.
+Before writing, look up context with tools: check whether the sender is a Stripe customer (stripe_customer),
+search GitHub for any fix related to what they mention, and check metrics if they ask for numbers.
+Write in the founder's voice: warm, direct, short. No subject line, no placeholders like [Name] unless a fact is truly unknown.
+Sign off with the founder's first name if known.
+Reply with the email body only, nothing before or after it."""
+
+
+async def draft(db: AsyncSession, user: User, e: Email) -> Email:
+    if llm.available():
+        prompt = (
+            f"Draft a reply to this email.\n\nFrom: {e.from_name} <{e.from_email}>\nSubject: {e.subject}\n"
+            f"Received: {e.received_at}\n\n{(e.body or '')[:8000]}"
+        )
+        result = await run_agent(user, [{"role": "user", "content": prompt}], extra_system=DRAFT_INSTRUCTIONS, effort="medium")
+        e.draft, e.draft_sources = result.text, result.sources
+    else:
+        first = (e.from_name or "there").split(" ")[0]
+        sign = (user.name or "").split(" ")[0]
+        e.draft = f"Hi {first},\n\nThanks for reaching out. I'm on it and will get back to you shortly.\n\nBest,\n{sign}".strip()
+        e.draft_sources = []
+    e.status = "drafted"
+    await db.commit()
+    return e
+
+
+async def send(db: AsyncSession, user: User, e: Email, body: str) -> Email:
+    if not e.from_email:
+        raise ValueError("This email has no sender address to reply to")
+    await gmail.send_reply(
+        user.id,
+        to=e.from_email,
+        subject=e.subject,
+        body=body,
+        thread_id=e.thread_id,
+        in_reply_to=e.message_id_header,
+    )
+    e.draft = body
+    e.status = "sent"
+    e.sent_at = datetime.now(timezone.utc)
+    await db.commit()
+    return e

@@ -1,0 +1,11 @@
+.env
+*.db
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+node_modules/
+dist/
+app/src-tauri/target/
+app/src-tauri/gen/
+.DS_Store

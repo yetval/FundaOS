@@ -1,0 +1,108 @@
+"""Provider API client that goes through Nango when a connection exists, else a direct token."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Literal
+
+import httpx
+
+from ..config import get_settings
+from . import nango
+
+Provider = Literal["gmail", "stripe", "github"]
+
+DIRECT_BASES = {
+    "gmail": "https://gmail.googleapis.com",
+    "stripe": "https://api.stripe.com",
+    "github": "https://api.github.com",
+}
+
+
+class NotConnected(RuntimeError):
+    def __init__(self, provider: str):
+        super().__init__(f"{provider} is not connected")
+        self.provider = provider
+
+
+class ProviderError(RuntimeError):
+    pass
+
+
+def _integration_key(provider: Provider) -> str:
+    s = get_settings()
+    return {
+        "gmail": s.nango_gmail_integration,
+        "stripe": s.nango_stripe_integration,
+        "github": s.nango_github_integration,
+    }[provider]
+
+
+def _direct_token(provider: Provider) -> str | None:
+    s = get_settings()
+    return {"gmail": None, "stripe": s.stripe_api_key, "github": s.github_token}[provider]
+
+
+@dataclass
+class ProviderClient:
+    provider: Provider
+    via: Literal["nango", "token"]
+    connection_id: str | None = None
+    token: str | None = None
+
+    async def request(self, method: str, path: str, **kwargs: Any) -> Any:
+        if self.via == "nango":
+            resp = await nango.proxy(
+                method,
+                path,
+                connection_id=self.connection_id or "",
+                integration=_integration_key(self.provider),
+                **kwargs,
+            )
+        else:
+            headers = {"Authorization": f"Bearer {self.token}"}
+            if self.provider == "github":
+                headers["Accept"] = "application/vnd.github+json"
+            async with httpx.AsyncClient(base_url=DIRECT_BASES[self.provider], timeout=30) as client:
+                resp = await client.request(method, path, headers=headers, **kwargs)
+        if resp.status_code >= 400:
+            raise ProviderError(f"{self.provider} {method} {path} failed ({resp.status_code}): {resp.text[:300]}")
+        if not resp.content:
+            return None
+        return resp.json()
+
+    async def get(self, path: str, params: Any = None) -> Any:
+        return await self.request("GET", path, params=params)
+
+    async def post(self, path: str, *, json: Any = None, data: Any = None) -> Any:
+        return await self.request("POST", path, json=json, data=data)
+
+
+async def get_client(user_id: str, provider: Provider) -> ProviderClient:
+    """Return a client for the provider, or raise NotConnected."""
+    if get_settings().nango_enabled:
+        try:
+            conn = await nango.find_connection(user_id, _integration_key(provider))
+        except nango.NangoError:
+            conn = None
+        if conn:
+            return ProviderClient(provider, "nango", connection_id=conn.get("connection_id"))
+    token = _direct_token(provider)
+    if token:
+        return ProviderClient(provider, "token", token=token)
+    raise NotConnected(provider)
+
+
+async def connection_status(user_id: str) -> dict[str, dict[str, Any]]:
+    settings = get_settings()
+    out: dict[str, dict[str, Any]] = {}
+    for provider in ("gmail", "stripe", "github"):
+        if settings.demo_mode:
+            out[provider] = {"connected": True, "via": "demo"}
+            continue
+        try:
+            client = await get_client(user_id, provider)  # type: ignore[arg-type]
+            out[provider] = {"connected": True, "via": client.via}
+        except NotConnected:
+            out[provider] = {"connected": False, "via": None}
+    return out
