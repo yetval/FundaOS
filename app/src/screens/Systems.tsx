@@ -1,4 +1,4 @@
-import { Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button, Card, Chip, ErrorNote, PageHeader, Spinner, StatusDot } from "../components/ui";
@@ -52,7 +52,6 @@ export default function Systems() {
     <div className="pb-16">
       <PageHeader
         title="Systems"
-        subtitle="Is your website up? Checked every minute, with incidents explained in plain English."
         actions={
           <>
             <Button onClick={() => setAdding((v) => !v)}>
@@ -212,8 +211,7 @@ function IncidentDetail({ id, onClose }: { id: number; onClose: () => void }) {
             {data.resolved_at ? <Chip tone="good">Recovered</Chip> : <Chip tone="bad">Ongoing</Chip>}
           </div>
           <div className="mt-3 flex items-start gap-3">
-            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-            <div className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-1">
               <div className="text-[13px] font-semibold text-fg">What happened</div>
               <p className="selectable mt-1 max-w-[70ch] text-[13px] leading-relaxed text-muted">{data.summary || "No explanation yet."}</p>
               <ErrorNote error={explainError} className="mt-2" />

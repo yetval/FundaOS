@@ -75,7 +75,7 @@ export default function Settings() {
   return (
     <div className="pb-16">
       <PageHeader title="Settings" />
-      <div className="mx-5 grid max-w-4xl gap-4">
+      <div className="mx-8 grid max-w-3xl gap-6">
         <Section title="Connected accounts" hint="Tokens are held by your own Nango server, never in this app.">
           <Connections />
         </Section>

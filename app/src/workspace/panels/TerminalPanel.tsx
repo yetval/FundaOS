@@ -78,7 +78,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
         <div ref={host} className="h-full w-full" onMouseDown={() => terminals.focus(panel.id)} />
         {showLauncher && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 overflow-y-auto bg-base-2 px-6 py-4">
-            <SquareTerminal className="h-6 w-6 text-accent" />
+            <SquareTerminal className="h-5 w-5 text-subtle" />
             {!desktop ? (
               <p className="max-w-xs text-center text-sm text-muted">The terminal runs in the FundaOS desktop app, where it can use the tools on your computer.</p>
             ) : (
@@ -90,7 +90,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                       onClick={() => launch(p.id, p.command)}
                       className={cn(
                         "flex items-center gap-1.5 rounded-lg border border-base px-3 py-1.5 text-sm text-fg hover:border-accent/60",
-                        p.id === "claude" && "border-accent/50 bg-accent-soft",
+                        p.id === "claude" && "bg-base-3",
                       )}
                     >
                       <Play className="h-3 w-3" /> {p.label}
@@ -110,7 +110,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                     placeholder="Or run a command, e.g. npm run dev"
                     className="min-w-0 flex-1 rounded-lg border border-base bg-base px-3 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
                   />
-                  <button type="submit" disabled={!custom.trim()} className="rounded-lg bg-accent px-3 text-xs font-medium text-on-accent disabled:opacity-40">
+                  <button type="submit" disabled={!custom.trim()} className="rounded-lg bg-fg px-3 text-xs font-medium text-bg disabled:opacity-40">
                     Run
                   </button>
                 </form>

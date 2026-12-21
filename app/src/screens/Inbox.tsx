@@ -77,21 +77,20 @@ export default function Inbox() {
     <div className="flex h-full flex-col">
       <PageHeader
         title="Inbox"
-        subtitle={me?.server?.ai_enabled ? "Triaged by urgency, with replies drafted from your Stripe and GitHub context." : "Triaged by simple rules. Add an AI API key on the server for AI triage and drafts."}
         actions={
           <Button onClick={sync} disabled={syncing}>
             <RefreshCw className={cn("h-4 w-4", syncing && "animate-spin")} /> {syncing ? "Syncing…" : "Sync"}
           </Button>
         }
       />
-      <div className="flex gap-2 px-5 pb-4">
+      <div className="flex gap-2 px-8 pb-4">
         {LANES.map((l) => (
           <button
             key={l.id}
             onClick={() => setLane(l.id)}
             className={cn(
-              "flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm transition-colors",
-              lane === l.id ? "border-accent/50 bg-accent-soft text-accent" : "border-base text-muted hover:text-fg",
+              "flex items-center gap-2 rounded-full px-3 py-1 text-[13px] transition-colors duration-150",
+              lane === l.id ? "bg-base-3 text-fg" : "text-subtle hover:text-fg",
             )}
             title={l.hint}
           >
@@ -101,7 +100,7 @@ export default function Inbox() {
         ))}
       </div>
       {error && (
-        <div className="px-5 pb-3">
+        <div className="px-8 pb-3">
           <ErrorNote error={error instanceof ApiError && error.code === "not_connected" ? "Gmail isn't connected yet. Connect it in Settings." : error} />
         </div>
       )}
@@ -122,7 +121,7 @@ export default function Inbox() {
               onClick={() => select(e.id)}
               className={cn(
                 "block w-full border-b border-base px-5 py-3.5 text-left transition-colors",
-                selectedId === e.id ? "bg-accent-soft" : "hover:bg-base-2",
+                selectedId === e.id ? "bg-base-2" : "hover:bg-base-2",
               )}
             >
               <div className="flex items-center gap-2">
@@ -253,7 +252,7 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
 
       <div className="mt-6 rounded-xl border border-accent/40 bg-base-2">
         <div className="flex items-center gap-2 border-b border-base px-4 py-2.5">
-          <Sparkles className="h-4 w-4 text-accent" />
+          
           <span className="text-sm font-medium text-fg">Reply</span>
           <div className="flex flex-1 flex-wrap gap-1">
             {email.draft_sources.map((s) => (

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUp, RotateCcw, Sparkles, X } from "lucide-react";
+import { ArrowUp, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../lib/app";
 import RichText from "./RichText";
@@ -62,8 +62,7 @@ export default function AskOverlay() {
             className="fixed left-1/2 top-[10vh] z-50 flex max-h-[78vh] w-[720px] max-w-[92vw] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-base bg-base-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
           >
             <div className="flex shrink-0 items-center gap-3 border-b border-base px-4 py-3">
-              <Sparkles className="h-4 w-4 text-accent" />
-              <div className="min-w-0 flex-1">
+                            <div className="min-w-0 flex-1">
                 <div className="text-[13px] font-semibold text-fg">Ask about the business</div>
                 <div className="truncate text-[12px] text-subtle">Answers come from your inbox, Stripe, GitHub and uptime, with sources</div>
               </div>
@@ -147,7 +146,7 @@ export default function AskOverlay() {
                   onClick={send}
                   disabled={!input.trim() || asking}
                   title="Send"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent text-on-accent transition-opacity disabled:opacity-40"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-fg text-bg transition-opacity disabled:opacity-40"
                 >
                   <ArrowUp className="h-4 w-4" />
                 </button>

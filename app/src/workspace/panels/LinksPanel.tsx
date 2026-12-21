@@ -75,7 +75,7 @@ export function LinksPanel({ panel, setConfig }: PanelProps) {
             className="w-full rounded-lg border border-base bg-base px-2.5 py-1.5 text-sm text-fg outline-none focus:border-accent"
           />
           <div className="flex gap-2">
-            <button type="submit" className="text-xs font-medium text-accent">
+            <button type="submit" className="text-xs font-medium text-fg">
               Add
             </button>
             <button type="button" onClick={() => setAdding(false)} className="text-xs text-subtle">

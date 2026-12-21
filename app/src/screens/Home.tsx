@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUpRight, Check, GripVertical, LayoutGrid, Plus, X } from "lucide-react";
+import { ArrowUpRight, Check, LayoutGrid, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import ReactGridLayout, { useContainerWidth, verticalCompactor, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
@@ -7,7 +7,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, ErrorNote } from "../components/ui";
 import { api, type BusinessType, type Workspace, type WorkspaceLayoutItem, type WorkspacePanel } from "../lib/api";
 import { useApp } from "../lib/app";
-import { cn, greeting } from "../lib/utils";
+import { greeting } from "../lib/utils";
 import {
   BUSINESS_BY_ID,
   BUSINESS_TYPES,
@@ -79,14 +79,12 @@ function PanelFrame({
   const [confirming, setConfirming] = useState(false);
   const [editing, setEditing] = useState(false);
   const title = panel.title || def?.name || panel.type;
-  const Icon = def?.icon ?? LayoutGrid;
   const full = FULL_PAGE[panel.type];
 
   return (
-    <div className="group/panel flex h-full flex-col overflow-hidden rounded-xl border border-base bg-base-2">
-      <div className="panel-drag flex h-10 shrink-0 cursor-grab items-center gap-2 px-3 active:cursor-grabbing">
-        <Icon className="h-4 w-4 shrink-0 text-subtle group-hover/panel:hidden" />
-        <GripVertical className="hidden h-4 w-4 shrink-0 text-subtle group-hover/panel:block" />
+    <div className="group/panel flex h-full flex-col overflow-hidden rounded-xl bg-base-2">
+      <div className="panel-drag flex h-11 shrink-0 cursor-grab items-center gap-2 px-5 pt-1 active:cursor-grabbing">
+        
         {editing ? (
           <input
             autoFocus
@@ -101,13 +99,13 @@ function PanelFrame({
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
               if (e.key === "Escape") setEditing(false);
             }}
-            className="panel-no-drag min-w-0 flex-1 rounded border border-accent bg-base px-1 text-[13px] font-semibold text-fg outline-none"
+            className="panel-no-drag min-w-0 flex-1 rounded border border-base bg-base px-1 text-[12px] text-fg outline-none"
           />
         ) : (
           <span
             onDoubleClick={() => setEditing(true)}
             title="Double-click to rename"
-            className="min-w-0 flex-1 truncate text-[13px] font-semibold text-fg"
+            className="min-w-0 flex-1 truncate text-[12px] text-subtle"
           >
             {title}
           </span>
@@ -173,7 +171,7 @@ function PanelLibrary({
       className="overflow-hidden"
       aria-label="Add a panel"
     >
-      <div className="mb-4 rounded-xl border border-base bg-base-2">
+      <div className="mb-8 rounded-xl bg-base-2">
         <div className="flex flex-wrap items-center gap-3 border-b border-base px-4 py-3">
           <h2 className="text-[14px] font-semibold text-fg">Add a panel</h2>
           <label className="ml-2 flex items-center gap-2 text-[13px] text-subtle">
@@ -223,11 +221,11 @@ function PanelLibrary({
                   disabled={added}
                   className="group flex h-full w-full items-start gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-base-3 disabled:cursor-default disabled:hover:bg-transparent"
                 >
-                  <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", suggested ? "text-accent" : "text-subtle")} />
+                  <Icon className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2 text-[13px] font-medium text-fg">
                       {d.name}
-                      {suggested && !added && <span className="text-[11px] font-normal text-accent">Suggested</span>}
+                      {suggested && !added && <span className="text-[11px] font-normal text-subtle">Suggested</span>}
                     </span>
                     <span className="mt-0.5 block text-[12px] leading-snug text-subtle">{d.description}</span>
                   </span>
@@ -364,19 +362,14 @@ export default function Home() {
 
   const firstName = (me?.name || "").split(" ")[0];
 
-  const today = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
-
   return (
-    <div className="px-5 pb-16 pt-6">
-      <div className="mb-4 flex items-center justify-between gap-4">
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-fg">
-            {greeting()}
-            {firstName ? `, ${firstName}` : ""}
-          </h1>
-          <span className="text-[13px] text-subtle">{today}</span>
-        </div>
-        <Button variant={sheetOpen ? "secondary" : "primary"} onClick={() => setSheetOpen((o) => !o)} aria-expanded={sheetOpen}>
+    <div className="px-8 pb-20 pt-10">
+      <div className="mb-8 flex items-center justify-between gap-4">
+        <h1 className="text-[20px] font-medium tracking-[-0.02em] text-fg">
+          {greeting()}
+          {firstName ? `, ${firstName}` : ""}
+        </h1>
+        <Button variant="ghost" onClick={() => setSheetOpen((o) => !o)} aria-expanded={sheetOpen}>
           <Plus className="h-4 w-4" /> Add panel
         </Button>
       </div>
@@ -408,7 +401,7 @@ export default function Home() {
           <ReactGridLayout
             width={width}
             layout={layout}
-            gridConfig={{ cols: GRID_COLS, rowHeight: 36, margin: [10, 10], containerPadding: [0, 0] }}
+            gridConfig={{ cols: GRID_COLS, rowHeight: 36, margin: [16, 16], containerPadding: [0, 0] }}
             dragConfig={{ enabled: true, handle: ".panel-drag", cancel: ".panel-no-drag", enableUserSelectHack: false }}
             resizeConfig={{ enabled: true, handles: ["se"], enableUserSelectHack: false }}
             compactor={verticalCompactor}

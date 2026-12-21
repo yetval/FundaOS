@@ -29,7 +29,7 @@ export default function SignIn() {
     <div className="flex h-full items-center justify-center bg-base px-6">
       <form onSubmit={submit} className="w-full max-w-sm space-y-4">
         <div className="mb-6 flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-accent text-xs font-black text-on-accent">F</div>
+          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-fg text-xs font-black text-bg">F</div>
           <span className="font-bold text-fg">FundaOS</span>
         </div>
         <h1 className="text-2xl font-semibold text-fg">{create ? "Create your account" : "Sign in"}</h1>

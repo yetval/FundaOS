@@ -1,4 +1,4 @@
-import { CheckCircle2, Send, Sparkles } from "lucide-react";
+import { CheckCircle2, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button, Card, Chip, ErrorNote, PageHeader, Spinner } from "../components/ui";
@@ -50,10 +50,9 @@ export default function Updates() {
     <div className="flex h-full flex-col">
       <PageHeader
         title="Investor update"
-        subtitle="Drafted from your real Stripe, GitHub and email data. Review it, then send."
         actions={
           <Button variant="primary" onClick={generate} disabled={generating}>
-            <Sparkles className="h-4 w-4" /> {generating ? "Writing…" : "Draft this month's update"}
+            {generating ? "Writing…" : "Draft this month's update"}
           </Button>
         }
       />

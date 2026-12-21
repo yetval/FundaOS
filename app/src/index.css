@@ -99,6 +99,8 @@
   .bg-base-3 { background: rgb(var(--bg-3)); }
   .bg-shell { background: rgb(var(--shell)); }
   .text-fg { color: rgb(var(--fg)); }
+  .bg-fg { background: rgb(var(--fg)); }
+  .text-bg { color: rgb(var(--bg)); }
   .text-muted { color: rgb(var(--fg-2)); }
   .text-subtle { color: rgb(var(--fg-3)); }
   .border-base { border-color: rgb(var(--border)); }

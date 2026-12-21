@@ -112,7 +112,7 @@ export default function CommandBar() {
                       i === index ? "bg-base-3 text-fg" : "text-muted",
                     )}
                   >
-                    <Icon className={cn("h-4 w-4 shrink-0", opt.kind === "ask" ? "text-accent" : "text-subtle")} />
+                    <Icon className={cn("h-4 w-4 shrink-0", "text-subtle")} />
                     <span className="flex-1 truncate">{opt.kind === "ask" && query ? `Ask: ${opt.label}` : opt.label}</span>
                     {i === index && <ArrowRight className="h-3.5 w-3.5 text-subtle" />}
                   </button>

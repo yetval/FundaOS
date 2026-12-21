@@ -70,12 +70,12 @@ export default function Onboarding() {
     <div className="flex h-full items-center justify-center bg-base px-6">
       <div className="w-full max-w-lg">
         <div className="mb-8 flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-accent text-xs font-black text-on-accent">F</div>
+          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-fg text-xs font-black text-bg">F</div>
           <span className="font-bold text-fg">FundaOS</span>
         </div>
         <div className="mb-6 flex gap-1.5">
           {STEPS.map((s, i) => (
-            <div key={s} className={cn("h-1 flex-1 rounded-full", i <= step ? "bg-accent" : "bg-base-3")} />
+            <div key={s} className={cn("h-1 flex-1 rounded-full", i <= step ? "bg-fg" : "bg-base-3")} />
           ))}
         </div>
         <AnimatePresence mode="wait">
@@ -109,7 +109,7 @@ export default function Onboarding() {
                       onClick={() => setBusiness(b.id)}
                       className={cn(
                         "rounded-xl border px-3 py-2.5 text-left transition-colors",
-                        business === b.id ? "border-accent bg-accent-soft" : "border-base bg-base-2 hover:border-accent/50",
+                        business === b.id ? "border-[rgb(var(--fg-3))] bg-base-3" : "border-transparent bg-base-2 hover:bg-base-3",
                       )}
                     >
                       <div className="text-sm font-medium text-fg">{b.name}</div>

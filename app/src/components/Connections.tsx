@@ -72,7 +72,7 @@ export default function Connections() {
               <div className="text-xs text-subtle">{why}</div>
             </div>
             {s.connected ? (
-              <span className="flex items-center gap-1.5 text-xs font-medium text-good">
+              <span className="flex items-center gap-1.5 text-xs text-subtle">
                 <CheckCircle2 className="h-4 w-4" /> Connected{s.via && s.via !== "nango" ? ` (${s.via})` : ""}
               </span>
             ) : waiting === id ? (
