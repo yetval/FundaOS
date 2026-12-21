@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Literal
+import json
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -10,12 +11,14 @@ from ..agent import llm
 from ..auth import current_user
 from ..config import get_settings
 from ..db import get_db
-from ..integrations import gmail, nango
+from ..integrations import github, gmail, nango
 from ..integrations.client import _integration_key, connection_status
 from ..models import User
 from ..services.metrics import business_metrics
 
 router = APIRouter()
+
+BusinessType = Literal["saas", "devtools", "ai", "marketplace", "ecommerce", "hardware", "services", "other"]
 
 
 def user_out(u: User) -> dict:
@@ -30,6 +33,8 @@ def user_out(u: User) -> dict:
         "investor_emails": u.investor_emails or [],
         "github_repos": u.github_repos or [],
         "onboarded": u.onboarded,
+        "business_type": u.business_type,
+        "workspace": u.workspace,
     }
 
 
@@ -51,6 +56,7 @@ class ProfilePatch(BaseModel):
     investor_emails: list[str] | None = None
     github_repos: list[str] | None = None
     onboarded: bool | None = None
+    business_type: BusinessType | None = None
 
 
 @router.patch("/me")
@@ -90,3 +96,50 @@ async def connect_session(req: ConnectRequest, user: User = Depends(current_user
 @router.get("/metrics")
 async def metrics(user: User = Depends(current_user)):
     return await business_metrics(user)
+
+
+MAX_PANELS = 40
+MAX_PANEL_CONFIG_BYTES = 20_000
+
+
+class Panel(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    type: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    title: str | None = Field(None, max_length=80)
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class LayoutItem(BaseModel):
+    i: str = Field(min_length=1, max_length=64)
+    x: int = Field(ge=0, le=24)
+    y: int = Field(ge=0, le=1000)
+    w: int = Field(ge=1, le=12)
+    h: int = Field(ge=1, le=40)
+
+
+class Workspace(BaseModel):
+    version: int = 1
+    panels: list[Panel] = Field(default_factory=list, max_length=MAX_PANELS)
+    layout: list[LayoutItem] = Field(default_factory=list, max_length=MAX_PANELS)
+
+
+@router.put("/me/workspace")
+async def save_workspace(ws: Workspace, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    ids = [p.id for p in ws.panels]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(status_code=422, detail="Panel ids must be unique")
+    for p in ws.panels:
+        if len(json.dumps(p.config)) > MAX_PANEL_CONFIG_BYTES:
+            raise HTTPException(status_code=422, detail=f"Panel {p.id} has too much saved content")
+    known = set(ids)
+    data = ws.model_dump()
+    data["layout"] = [item for item in data["layout"] if item["i"] in known]
+    user.workspace = data
+    db.add(user)
+    await db.commit()
+    return {"workspace": user.workspace}
+
+
+@router.get("/github/activity")
+async def github_activity(days: int = 7, user: User = Depends(current_user)):
+    return await github.recent_activity(user.id, user.github_repos or [], days=max(1, min(days, 30)))

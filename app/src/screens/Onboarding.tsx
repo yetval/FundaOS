@@ -3,11 +3,12 @@ import { ArrowRight } from "lucide-react";
 import { useState } from "react";
 import Connections from "../components/Connections";
 import { Button, ErrorNote } from "../components/ui";
-import { api } from "../lib/api";
+import { api, type BusinessType } from "../lib/api";
 import { useApp } from "../lib/app";
 import { cn } from "../lib/utils";
+import { BUSINESS_TYPES } from "../workspace/catalog";
 
-const STEPS = ["You", "Accounts", "Website", "Money", "Investors"];
+const STEPS = ["You", "Business", "Accounts", "Website", "Money", "Investors"];
 
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return (
@@ -26,6 +27,7 @@ export default function Onboarding() {
   const [step, setStep] = useState(0);
   const [name, setName] = useState(me?.name || "");
   const [company, setCompany] = useState(me?.company_name || "");
+  const [business, setBusiness] = useState<BusinessType | null>(me?.business_type ?? null);
   const [siteUrl, setSiteUrl] = useState("");
   const [cash, setCash] = useState(me?.cash_on_hand?.toString() || "");
   const [expenses, setExpenses] = useState(me?.monthly_expenses?.toString() || "");
@@ -38,8 +40,12 @@ export default function Onboarding() {
     setError(null);
     try {
       if (step === 0) setMe({ ...(await api.updateMe({ name, company_name: company })), server: me?.server });
-      if (step === 2 && siteUrl.trim()) await api.addMonitor("Website", siteUrl.trim());
-      if (step === 3)
+      if (step === 1) {
+        if (!business) throw new Error("Pick the closest match. You can change it any time.");
+        setMe({ ...(await api.updateMe({ business_type: business })), server: me?.server });
+      }
+      if (step === 3 && siteUrl.trim()) await api.addMonitor("Website", siteUrl.trim());
+      if (step === 4)
         setMe({
           ...(await api.updateMe({
             cash_on_hand: cash ? Number(cash.replace(/[^0-9.]/g, "")) : null,
@@ -47,7 +53,7 @@ export default function Onboarding() {
           })),
           server: me?.server,
         });
-      if (step === 4) {
+      if (step === 5) {
         const updated = await api.updateMe({ investor_emails: investors.split(/[,\s]+/).filter(Boolean), onboarded: true });
         setMe({ ...updated, server: me?.server });
         return;
@@ -94,12 +100,33 @@ export default function Onboarding() {
             )}
             {step === 1 && (
               <>
+                <h1 className="text-2xl font-semibold text-base">What kind of company is it?</h1>
+                <p className="text-sm text-muted">We'll set up your home board with the panels that fit. You can add, move and remove any of them later.</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {BUSINESS_TYPES.map((b) => (
+                    <button
+                      key={b.id}
+                      onClick={() => setBusiness(b.id)}
+                      className={cn(
+                        "rounded-xl border px-3 py-2.5 text-left transition-colors",
+                        business === b.id ? "border-accent bg-accent-soft" : "border-base bg-base-2 hover:border-accent/50",
+                      )}
+                    >
+                      <div className="text-sm font-medium text-base">{b.name}</div>
+                      <div className="mt-0.5 text-xs leading-snug text-muted">{b.blurb}</div>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {step === 2 && (
+              <>
                 <h1 className="text-2xl font-semibold text-base">Connect your accounts.</h1>
                 <p className="text-sm text-muted">Gmail and Stripe are enough to start. GitHub is optional. You can do this later in Settings.</p>
                 <Connections />
               </>
             )}
-            {step === 2 && (
+            {step === 3 && (
               <>
                 <h1 className="text-2xl font-semibold text-base">Which website should we watch?</h1>
                 <Field label="Website or API address" hint="Checked every minute. You'll hear about outages in your brief.">
@@ -107,7 +134,7 @@ export default function Onboarding() {
                 </Field>
               </>
             )}
-            {step === 3 && (
+            {step === 4 && (
               <>
                 <h1 className="text-2xl font-semibold text-base">Runway math.</h1>
                 <p className="text-sm text-muted">Stays on your server. Runway = cash ÷ (monthly expenses − MRR).</p>
@@ -119,7 +146,7 @@ export default function Onboarding() {
                 </Field>
               </>
             )}
-            {step === 4 && (
+            {step === 5 && (
               <>
                 <h1 className="text-2xl font-semibold text-base">Who gets your investor update?</h1>
                 <Field label="Investor emails" hint="Separate with commas. You'll review every update before it sends.">
@@ -135,7 +162,7 @@ export default function Onboarding() {
             Back
           </Button>
           <Button variant="primary" onClick={next} loading={busy}>
-            {step === STEPS.length - 1 ? "Open FundaOS" : step === 1 || step === 2 ? "Continue" : "Next"} <ArrowRight className="h-4 w-4" />
+            {step === STEPS.length - 1 ? "Open FundaOS" : step === 2 || step === 3 ? "Continue" : "Next"} <ArrowRight className="h-4 w-4" />
           </Button>
         </div>
       </div>

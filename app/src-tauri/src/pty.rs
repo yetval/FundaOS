@@ -1,0 +1,185 @@
+//! Terminal sessions for the Terminal panel.
+//!
+//! Each session runs the user's login shell inside a pseudo-terminal and
+//! streams its output to the webview over a Tauri channel.
+
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use serde::Serialize;
+use tauri::State;
+use tauri::ipc::Channel;
+
+struct Session {
+  master: Box<dyn MasterPty + Send>,
+  writer: Box<dyn Write + Send>,
+  child: Box<dyn Child + Send + Sync>,
+}
+
+#[derive(Default)]
+pub struct Terminals {
+  next_id: AtomicU32,
+  sessions: Mutex<HashMap<u32, Session>>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "event", content = "data", rename_all = "camelCase")]
+pub enum PtyEvent {
+  Output(String),
+  Exit(Option<u32>),
+}
+
+fn home_dir() -> Option<String> {
+  std::env::var("HOME").ok().or_else(|| std::env::var("USERPROFILE").ok())
+}
+
+fn shell_command() -> CommandBuilder {
+  #[cfg(windows)]
+  {
+    let mut cmd = CommandBuilder::new("powershell.exe");
+    cmd.arg("-NoLogo");
+    cmd
+  }
+  #[cfg(not(windows))]
+  {
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| {
+      if cfg!(target_os = "macos") { "/bin/zsh".into() } else { "/bin/bash".into() }
+    });
+    let mut cmd = CommandBuilder::new(shell);
+    // A login shell loads the user's profile, so tools installed there are on PATH.
+    cmd.arg("-l");
+    cmd
+  }
+}
+
+#[tauri::command]
+pub fn pty_spawn(
+  state: State<'_, Terminals>,
+  cols: u16,
+  rows: u16,
+  cwd: Option<String>,
+  on_event: Channel<PtyEvent>,
+) -> Result<u32, String> {
+  let pair = native_pty_system()
+    .openpty(PtySize { rows: rows.max(2), cols: cols.max(2), pixel_width: 0, pixel_height: 0 })
+    .map_err(|e| e.to_string())?;
+
+  let mut cmd = shell_command();
+  cmd.env("TERM", "xterm-256color");
+  cmd.env("COLORTERM", "truecolor");
+  cmd.env("TERM_PROGRAM", "FundaOS");
+  if let Some(dir) = cwd.filter(|d| std::path::Path::new(d).is_dir()).or_else(home_dir) {
+    cmd.cwd(dir);
+  }
+
+  let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+  drop(pair.slave);
+  let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+  let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+
+  let id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+  state
+    .sessions
+    .lock()
+    .map_err(|e| e.to_string())?
+    .insert(id, Session { master: pair.master, writer, child });
+
+  std::thread::spawn(move || {
+    let mut buf = [0u8; 8192];
+    let mut pending: Vec<u8> = Vec::new();
+    loop {
+      match reader.read(&mut buf) {
+        Ok(0) | Err(_) => break,
+        Ok(n) => {
+          pending.extend_from_slice(&buf[..n]);
+          // Only send complete UTF-8 sequences; keep a split character for the next read.
+          let valid = match std::str::from_utf8(&pending) {
+            Ok(_) => pending.len(),
+            Err(e) if e.error_len().is_none() => e.valid_up_to(),
+            Err(_) => pending.len(),
+          };
+          if valid > 0 {
+            let text = String::from_utf8_lossy(&pending[..valid]).into_owned();
+            pending.drain(..valid);
+            if on_event.send(PtyEvent::Output(text)).is_err() {
+              break;
+            }
+          }
+        }
+      }
+    }
+    let _ = on_event.send(PtyEvent::Exit(None));
+  });
+
+  Ok(id)
+}
+
+#[tauri::command]
+pub fn pty_write(state: State<'_, Terminals>, id: u32, data: String) -> Result<(), String> {
+  let mut sessions = state.sessions.lock().map_err(|e| e.to_string())?;
+  let session = sessions.get_mut(&id).ok_or("terminal is closed")?;
+  session.writer.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
+  session.writer.flush().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn pty_resize(state: State<'_, Terminals>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
+  let sessions = state.sessions.lock().map_err(|e| e.to_string())?;
+  let session = sessions.get(&id).ok_or("terminal is closed")?;
+  session
+    .master
+    .resize(PtySize { rows: rows.max(2), cols: cols.max(2), pixel_width: 0, pixel_height: 0 })
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn pty_kill(state: State<'_, Terminals>, id: u32) -> Result<(), String> {
+  let session = state.sessions.lock().map_err(|e| e.to_string())?.remove(&id);
+  if let Some(mut session) = session {
+    let _ = session.child.kill();
+    let _ = session.child.wait();
+  }
+  Ok(())
+}
+
+pub fn kill_all(state: &Terminals) {
+  if let Ok(mut sessions) = state.sessions.lock() {
+    for (_, mut session) in sessions.drain() {
+      let _ = session.child.kill();
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  #[cfg(unix)]
+  fn shell_runs_a_command_in_a_pty() {
+    let pair = native_pty_system()
+      .openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })
+      .unwrap();
+    let mut child = pair.slave.spawn_command(shell_command()).unwrap();
+    drop(pair.slave);
+    let mut reader = pair.master.try_clone_reader().unwrap();
+    let mut writer = pair.master.take_writer().unwrap();
+    writer.write_all(b"echo pty-$((40+2))\rexit\r").unwrap();
+    let mut out = String::new();
+    let mut buf = [0u8; 4096];
+    while let Ok(n) = reader.read(&mut buf) {
+      if n == 0 {
+        break;
+      }
+      out.push_str(&String::from_utf8_lossy(&buf[..n]));
+      if out.contains("pty-42") {
+        break;
+      }
+    }
+    let _ = child.kill();
+    assert!(out.contains("pty-42"), "output was: {out}");
+  }
+}

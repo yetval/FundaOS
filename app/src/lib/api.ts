@@ -60,7 +60,41 @@ export interface Me {
   investor_emails: string[];
   github_repos: string[];
   onboarded: boolean;
+  business_type: BusinessType | null;
+  workspace: Workspace | null;
   server?: { demo_mode: boolean; ai_enabled: boolean; nango_enabled: boolean };
+}
+
+export type BusinessType = "saas" | "devtools" | "ai" | "marketplace" | "ecommerce" | "hardware" | "services" | "other";
+
+export interface WorkspacePanel {
+  id: string;
+  type: string;
+  title?: string | null;
+  config: Record<string, unknown>;
+}
+
+export interface WorkspaceLayoutItem {
+  i: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Workspace {
+  version?: number;
+  panels: WorkspacePanel[];
+  layout: WorkspaceLayoutItem[];
+}
+
+export interface GithubActivity {
+  since: string;
+  repos: {
+    repo: string;
+    commits: { sha: string; message: string; author: string | null; date: string; url: string }[];
+    merged_pull_requests: { number: number; title: string; merged_at: string; url: string }[];
+  }[];
 }
 
 export interface EmailSummary {
@@ -176,6 +210,8 @@ export const api = {
   connectSession: (provider: Provider) =>
     request<{ connect_link: string; token: string }>("POST", "/connections/session", { provider }),
   metrics: () => request<Metrics>("GET", "/metrics"),
+  saveWorkspace: (ws: Workspace) => request<{ workspace: Workspace }>("PUT", "/me/workspace", ws),
+  githubActivity: (days = 7) => request<GithubActivity>("GET", `/github/activity?days=${days}`),
 
   inbox: (lane?: Lane) => request<{ emails: EmailSummary[] }>("GET", `/inbox${lane ? `?lane=${lane}` : ""}`),
   syncInbox: () => request<{ added: number }>("POST", "/inbox/sync"),

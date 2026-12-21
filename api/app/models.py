@@ -26,6 +26,8 @@ class User(Base):
     investor_emails: Mapped[list[str]] = mapped_column(JSON, default=list)
     github_repos: Mapped[list[str]] = mapped_column(JSON, default=list)
     onboarded: Mapped[bool] = mapped_column(Boolean, default=False)
+    business_type: Mapped[str | None] = mapped_column(String(40))
+    workspace: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

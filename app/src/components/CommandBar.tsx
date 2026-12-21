@@ -1,12 +1,13 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, ArrowRight, Inbox, LayoutDashboard, Search, Send, Settings, Sparkles } from "lucide-react";
+import { Activity, ArrowRight, Inbox, LayoutDashboard, Plus, Search, Send, Settings, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "../lib/app";
 import { cn } from "../lib/utils";
 
 const COMMANDS = [
-  { label: "Go to Today", to: "/", icon: LayoutDashboard },
+  { label: "Go to Home", to: "/", icon: LayoutDashboard },
+  { label: "Add a panel to Home", to: "/?add=1", icon: Plus },
   { label: "Go to Inbox", to: "/inbox", icon: Inbox },
   { label: "Go to Systems", to: "/systems", icon: Activity },
   { label: "Draft this month's investor update", to: "/updates?new=1", icon: Send },

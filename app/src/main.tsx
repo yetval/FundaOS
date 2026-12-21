@@ -12,7 +12,7 @@ import Onboarding from "./screens/Onboarding";
 import Settings from "./screens/Settings";
 import SignIn from "./screens/SignIn";
 import Systems from "./screens/Systems";
-import Today from "./screens/Today";
+import Home from "./screens/Home";
 import Updates from "./screens/Updates";
 import "./index.css";
 
@@ -34,7 +34,7 @@ function Workspace() {
   return (
     <Shell>
       <Routes>
-        <Route path="/" element={<Today />} />
+        <Route path="/" element={<Home />} />
         <Route path="/inbox" element={<Inbox />} />
         <Route path="/systems" element={<Systems />} />
         <Route path="/updates" element={<Updates />} />

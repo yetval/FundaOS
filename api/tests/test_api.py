@@ -82,3 +82,39 @@ def test_investor_update_flow(client):
     assert u["recipients"] == ["x@vc.com"]
     sent = client.post(f"/updates/{u['id']}/send", headers=AUTH).json()
     assert sent["status"] == "sent"
+
+
+def test_workspace_roundtrip(client):
+    me = client.get("/me", headers=AUTH).json()
+    assert me["business_type"] == "saas"
+    ws = {
+        "panels": [
+            {"id": "p1", "type": "brief", "config": {}},
+            {"id": "p2", "type": "notes", "title": "Ideas", "config": {"text": "ship it"}},
+        ],
+        "layout": [
+            {"i": "p1", "x": 0, "y": 0, "w": 8, "h": 6},
+            {"i": "p2", "x": 8, "y": 0, "w": 4, "h": 6},
+            {"i": "gone", "x": 0, "y": 6, "w": 4, "h": 4},
+        ],
+    }
+    r = client.put("/me/workspace", json=ws, headers=AUTH)
+    assert r.status_code == 200
+    assert [i["i"] for i in r.json()["workspace"]["layout"]] == ["p1", "p2"]
+    assert client.get("/me", headers=AUTH).json()["workspace"]["panels"][1]["config"]["text"] == "ship it"
+
+    dup = {"panels": [{"id": "a", "type": "brief"}, {"id": "a", "type": "notes"}], "layout": []}
+    assert client.put("/me/workspace", json=dup, headers=AUTH).status_code == 422
+    bad = {"panels": [{"id": "a", "type": "Bad Type!"}], "layout": []}
+    assert client.put("/me/workspace", json=bad, headers=AUTH).status_code == 422
+    big = {"panels": [{"id": "a", "type": "notes", "config": {"text": "x" * 30000}}], "layout": []}
+    assert client.put("/me/workspace", json=big, headers=AUTH).status_code == 422
+
+    assert client.patch("/me", json={"business_type": "ai"}, headers=AUTH).json()["business_type"] == "ai"
+    assert client.patch("/me", json={"business_type": "crypto-casino"}, headers=AUTH).status_code == 422
+
+
+def test_github_activity(client):
+    r = client.get("/github/activity", headers=AUTH)
+    assert r.status_code == 200
+    assert r.json()["repos"][0]["merged_pull_requests"][0]["number"] == 142

@@ -9,7 +9,7 @@ import ChatDrawer from "./ChatDrawer";
 import CommandBar from "./CommandBar";
 
 const NAV = [
-  { to: "/", icon: LayoutDashboard, label: "Today" },
+  { to: "/", icon: LayoutDashboard, label: "Home" },
   { to: "/inbox", icon: Inbox, label: "Inbox" },
   { to: "/systems", icon: Activity, label: "Systems" },
   { to: "/updates", icon: Send, label: "Investor update" },

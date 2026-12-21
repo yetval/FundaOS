@@ -174,6 +174,7 @@ async def seed_user(db: AsyncSession, user: User) -> None:
     user.monthly_expenses = 112_000
     user.investor_emails = ["dana@northside.vc", "investors@example.com"]
     user.onboarded = True
+    user.business_type = user.business_type or "saas"
     site = Monitor(user_id=user.id, name="Website", url="https://lumenlabs.example", last_status="up", last_latency_ms=182, last_checked_at=_now())
     api = Monitor(user_id=user.id, name="API", url="https://api.lumenlabs.example/health", last_status="up", last_latency_ms=95, last_checked_at=_now())
     db.add_all([site, api])

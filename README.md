@@ -6,10 +6,12 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 
 | Feature | What it does | Uses |
 | --- | --- | --- |
+| Customizable home | A board of panels you add, drag, resize, rename and remove. Pick your kind of business and it starts with the panels that fit (SaaS, dev tools, AI, marketplace, e-commerce, hardware, services) | Everything |
+| Terminal panel | A real terminal inside the app. One click starts Claude Code, Codex, Gemini CLI or a shell in any folder, using the tools and sign-ins already on your computer. Keeps running while you switch screens | Your computer |
 | Morning brief | Ranked list of what needs you today, refreshed every morning and on demand | Everything |
 | Smart inbox | Triages email into Urgent / Reply / FYI, drafts replies with Stripe and GitHub context, sends on approval (⌘↵) | Gmail |
 | Command bar (⌘K) | Ask anything about the business; the agent calls tools and cites sources | Everything |
-| Metrics strip | MRR and weekly change, new customers, churn, runway | Stripe + your cash number |
+| Revenue panel | MRR and weekly change, new customers, churn, runway | Stripe + your cash number |
 | Systems | Uptime checks every minute, incidents explained in plain English | Your website URL |
 | Investor update | Drafts the monthly update from real data and sends it to your list | Stripe, GitHub, Gmail |
 
@@ -93,7 +95,7 @@ The builds are unsigned for now. On a Mac, right-click the app and choose Open t
 
 Run with `DEMO_MODE=true` for a safe, seeded startup, or on your own accounts.
 
-1. **Cold open.** Today screen: greeting, "N things need you today", MRR up this week, a 3 AM API incident that recovered.
+1. **Cold open.** Home board: "N things need you today", MRR up this week, a 3 AM API incident that recovered. Drag a panel, add the Terminal panel, click Claude Code.
 2. **Inbox triage.** Open Priya's email about CSV exports. The reply is drafted using her Stripe plan and PR #142 that fixed the bug. Edit a word, press ⌘↵.
 3. **Ask anything.** ⌘K, "Why did signups drop on Tuesday?" The agent checks GitHub, finds the signup validation refactor that went out Tuesday and the fix that followed.
 4. **Systems.** Click the 3 AM incident: the plain-English explanation and the check log.
@@ -109,4 +111,4 @@ See `.env.example` for every setting. Notable ones:
 
 ## Next, after the pitch
 
-Shared team workspace and inbox, coding sessions per repo, Slack/Linear/HubSpot/calendar/cap table connectors, proactive agents with an approval queue, mobile companion, schema migrations (Alembic), and signed installers with auto-update.
+Shared team workspace and inbox, several boards per founder, more panels (calendar, cap table, hiring pipeline), a folder picker for terminals, Slack/Linear/HubSpot/calendar/cap table connectors, proactive agents with an approval queue, mobile companion, schema migrations (Alembic), and signed installers with auto-update.

@@ -1,0 +1,201 @@
+import { FitAddon } from "@xterm/addon-fit";
+import { Terminal } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import { isDesktop } from "./catalog";
+
+/*
+ * Terminal sessions live outside React so a running CLI keeps going when you
+ * switch to Inbox or Systems and come back. A panel only borrows the view.
+ */
+
+export type TerminalStatus = "idle" | "starting" | "running" | "exited" | "error";
+
+export interface TerminalPreset {
+  id: string;
+  label: string;
+  command: string;
+  hint: string;
+}
+
+export const PRESETS: TerminalPreset[] = [
+  { id: "claude", label: "Claude Code", command: "claude", hint: "npm install -g @anthropic-ai/claude-code" },
+  { id: "codex", label: "Codex", command: "codex", hint: "npm install -g @openai/codex" },
+  { id: "gemini", label: "Gemini CLI", command: "gemini", hint: "npm install -g @google/gemini-cli" },
+  { id: "shell", label: "Shell", command: "", hint: "" },
+];
+
+type PtyEvent = { event: "output"; data: string } | { event: "exit"; data: number | null };
+
+interface Session {
+  term: Terminal;
+  fit: FitAddon;
+  host: HTMLDivElement;
+  ptyId: number | null;
+  status: TerminalStatus;
+  error: string | null;
+  listeners: Set<() => void>;
+  resizeObserver: ResizeObserver | null;
+}
+
+const sessions = new Map<string, Session>();
+
+function cssColor(name: string, alpha = 1): string {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v ? `rgba(${v.split(/\s+/).join(",")},${alpha})` : "";
+}
+
+function theme() {
+  return {
+    background: cssColor("--bg"),
+    foreground: cssColor("--fg"),
+    cursor: cssColor("--accent"),
+    cursorAccent: cssColor("--bg"),
+    selectionBackground: cssColor("--accent", 0.3),
+  };
+}
+
+function notify(s: Session) {
+  s.listeners.forEach((fn) => fn());
+}
+
+function setStatus(s: Session, status: TerminalStatus, error: string | null = null) {
+  s.status = status;
+  s.error = error;
+  notify(s);
+}
+
+function session(panelId: string): Session {
+  let s = sessions.get(panelId);
+  if (s) return s;
+  const host = document.createElement("div");
+  host.className = "h-full w-full";
+  const term = new Terminal({
+    fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+    fontSize: 13,
+    lineHeight: 1.2,
+    cursorBlink: true,
+    allowProposedApi: false,
+    scrollback: 5000,
+    theme: theme(),
+  });
+  const fit = new FitAddon();
+  term.loadAddon(fit);
+  term.open(host);
+  s = { term, fit, host, ptyId: null, status: "idle", error: null, listeners: new Set(), resizeObserver: null };
+  const current = s;
+  term.onData((data) => {
+    if (current.ptyId !== null) void invokePty("pty_write", { id: current.ptyId, data });
+  });
+  term.onResize(({ cols, rows }) => {
+    if (current.ptyId !== null) void invokePty("pty_resize", { id: current.ptyId, cols, rows });
+  });
+  sessions.set(panelId, s);
+  return s;
+}
+
+async function invokePty<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<T>(cmd, args);
+}
+
+export function status(panelId: string): { status: TerminalStatus; error: string | null } {
+  const s = sessions.get(panelId);
+  return { status: s?.status ?? "idle", error: s?.error ?? null };
+}
+
+export function subscribe(panelId: string, fn: () => void): () => void {
+  const s = session(panelId);
+  s.listeners.add(fn);
+  return () => s.listeners.delete(fn);
+}
+
+function refit(s: Session) {
+  if (!s.host.isConnected || s.host.clientWidth === 0) return;
+  try {
+    s.fit.fit();
+  } catch {
+    /* not laid out yet */
+  }
+}
+
+/** Shows the terminal inside a panel's container. */
+export function attach(panelId: string, container: HTMLElement) {
+  const s = session(panelId);
+  container.appendChild(s.host);
+  s.term.options.theme = theme();
+  s.resizeObserver?.disconnect();
+  s.resizeObserver = new ResizeObserver(() => refit(s));
+  s.resizeObserver.observe(container);
+  requestAnimationFrame(() => refit(s));
+}
+
+/** Takes the view off screen without stopping the program. */
+export function detach(panelId: string) {
+  const s = sessions.get(panelId);
+  if (!s) return;
+  s.resizeObserver?.disconnect();
+  s.resizeObserver = null;
+  s.host.remove();
+}
+
+export function focus(panelId: string) {
+  sessions.get(panelId)?.term.focus();
+}
+
+export async function start(panelId: string, opts: { command?: string; cwd?: string }) {
+  const s = session(panelId);
+  if (!isDesktop()) {
+    setStatus(s, "error", "The terminal runs in the FundaOS desktop app.");
+    return;
+  }
+  if (s.status === "running" || s.status === "starting") return;
+  setStatus(s, "starting");
+  refit(s);
+  try {
+    const { Channel } = await import("@tauri-apps/api/core");
+    const channel = new Channel<PtyEvent>();
+    channel.onmessage = (msg) => {
+      if (msg.event === "output") s.term.write(msg.data);
+      else {
+        const finished = s.ptyId;
+        s.ptyId = null;
+        if (finished !== null) void invokePty("pty_kill", { id: finished }).catch(() => undefined);
+        s.term.write("\r\n\x1b[2m[process exited]\x1b[0m\r\n");
+        setStatus(s, "exited");
+      }
+    };
+    s.term.reset();
+    const id = await invokePty<number>("pty_spawn", {
+      cols: s.term.cols,
+      rows: s.term.rows,
+      cwd: opts.cwd?.trim() || null,
+      onEvent: channel,
+    });
+    s.ptyId = id;
+    setStatus(s, "running");
+    const command = opts.command?.trim();
+    if (command) await invokePty("pty_write", { id, data: `${command}\r` });
+    s.term.focus();
+  } catch (e) {
+    setStatus(s, "error", e instanceof Error ? e.message : String(e));
+  }
+}
+
+export async function stop(panelId: string) {
+  const s = sessions.get(panelId);
+  if (!s || s.ptyId === null) return;
+  const id = s.ptyId;
+  s.ptyId = null;
+  await invokePty("pty_kill", { id }).catch(() => undefined);
+  setStatus(s, "exited");
+}
+
+/** Stops the program and forgets the panel's terminal for good. */
+export async function dispose(panelId: string) {
+  const s = sessions.get(panelId);
+  if (!s) return;
+  await stop(panelId);
+  detach(panelId);
+  s.term.dispose();
+  sessions.delete(panelId);
+}
