@@ -1,0 +1,208 @@
+import { CheckCircle2, FileText, Send, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Button, Card, Chip, ErrorNote, PageHeader, Spinner } from "../components/ui";
+import { api, type InvestorUpdate } from "../lib/api";
+import { cn, money } from "../lib/utils";
+
+export default function Updates() {
+  const [params, setParams] = useSearchParams();
+  const [updates, setUpdates] = useState<InvestorUpdate[] | null>(null);
+  const [current, setCurrent] = useState<InvestorUpdate | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const started = useRef(false);
+
+  async function load() {
+    try {
+      const r = await api.updates();
+      setUpdates(r.updates);
+      setCurrent((c) => c ?? r.updates.find((u) => u.status === "draft") ?? r.updates[0] ?? null);
+    } catch (e) {
+      setError(e as Error);
+    }
+  }
+
+  async function generate() {
+    setGenerating(true);
+    setError(null);
+    try {
+      const u = await api.generateUpdate();
+      setCurrent(u);
+      setUpdates((list) => [u, ...(list ?? [])]);
+    } catch (e) {
+      setError(e as Error);
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+    if (params.get("new") && !started.current) {
+      started.current = true;
+      setParams({}, { replace: true });
+      void generate();
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div className="flex h-full flex-col">
+      <PageHeader
+        title="Investor update"
+        subtitle="Drafted from your real Stripe, GitHub and email data. Review it, then send."
+        actions={
+          <Button variant="primary" onClick={generate} disabled={generating}>
+            <Sparkles className="h-4 w-4" /> {generating ? "Writing…" : "Draft this month's update"}
+          </Button>
+        }
+      />
+      <div className="flex min-h-0 flex-1 border-t border-base">
+        <div className="w-64 shrink-0 overflow-y-auto border-r border-base p-3">
+          {updates === null && <Spinner className="m-4" />}
+          {updates?.length === 0 && <div className="p-4 text-sm text-subtle">No updates yet.</div>}
+          {updates?.map((u) => (
+            <button
+              key={u.id}
+              onClick={() => setCurrent(u)}
+              className={cn(
+                "mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm",
+                current?.id === u.id ? "bg-accent-soft text-accent" : "text-muted hover:bg-base-2",
+              )}
+            >
+              <FileText className="h-4 w-4 shrink-0" />
+              <span className="flex-1 truncate">{u.period}</span>
+              {u.status === "sent" ? <Chip tone="good">sent</Chip> : <Chip>draft</Chip>}
+            </button>
+          ))}
+        </div>
+        <div className="min-w-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-3xl px-8 py-6">
+            <ErrorNote error={error} className="mb-4" />
+            {generating && (
+              <Card className="flex items-center gap-3 px-5 py-6 text-sm text-muted">
+                <Spinner /> Pulling this month's Stripe numbers, shipped work and customer moments…
+              </Card>
+            )}
+            {!generating && current && (
+              <Editor
+                key={current.id}
+                update={current}
+                onChange={(u) => {
+                  setCurrent(u);
+                  setUpdates((list) => (list ?? []).map((x) => (x.id === u.id ? u : x)));
+                }}
+              />
+            )}
+            {!generating && !current && updates?.length === 0 && (
+              <Card className="px-6 py-10 text-center">
+                <div className="text-base font-medium text-base">Your first update takes one click.</div>
+                <p className="mt-1 text-sm text-muted">FundaOS writes it from real data: metrics, wins, lowlights and asks.</p>
+              </Card>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Editor({ update, onChange }: { update: InvestorUpdate; onChange: (u: InvestorUpdate) => void }) {
+  const [subject, setSubject] = useState(update.subject);
+  const [body, setBody] = useState(update.body);
+  const [recipients, setRecipients] = useState(update.recipients.join(", "));
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const sent = update.status === "sent";
+  const list = recipients
+    .split(/[,\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  async function save(): Promise<InvestorUpdate | null> {
+    try {
+      const u = await api.patchUpdate(update.id, { subject, body, recipients: list });
+      onChange(u);
+      return u;
+    } catch (e) {
+      setError(e as Error);
+      return null;
+    }
+  }
+
+  async function send() {
+    setBusy(true);
+    setError(null);
+    const saved = await save();
+    if (saved) {
+      try {
+        onChange(await api.sendUpdate(update.id));
+      } catch (e) {
+        setError(e as Error);
+      }
+    }
+    setConfirming(false);
+    setBusy(false);
+  }
+
+  const m = update.metrics || {};
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap gap-2">
+        {m.mrr !== undefined && m.mrr !== null && <Chip tone="accent">MRR {money(m.mrr, m.currency)}</Chip>}
+        {m.mrr_change_pct !== undefined && m.mrr_change_pct !== null && <Chip>{m.mrr_change_pct}% w/w</Chip>}
+        {m.new_customers_30d !== undefined && <Chip>{m.new_customers_30d} new customers</Chip>}
+        {m.runway_months !== undefined && m.runway_months !== null && <Chip>{m.runway_months} mo runway</Chip>}
+      </div>
+      <input
+        value={subject}
+        onChange={(e) => setSubject(e.target.value)}
+        onBlur={() => !sent && void save()}
+        disabled={sent}
+        className="w-full rounded-xl border border-base bg-base-2 px-4 py-3 text-lg font-semibold text-base focus:outline-none"
+      />
+      <textarea
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        onBlur={() => !sent && void save()}
+        disabled={sent}
+        rows={22}
+        className="mt-3 w-full resize-y rounded-xl border border-base bg-base-2 px-4 py-3 text-sm leading-relaxed text-base focus:outline-none"
+      />
+      <div className="mt-3">
+        <label className="text-xs font-medium text-subtle">Send to (investors are Bcc'd)</label>
+        <input
+          value={recipients}
+          onChange={(e) => setRecipients(e.target.value)}
+          onBlur={() => !sent && void save()}
+          disabled={sent}
+          placeholder="dana@fund.vc, alex@angel.com"
+          className="mt-1 w-full rounded-xl border border-base bg-base-2 px-4 py-2.5 text-sm text-base focus:outline-none"
+        />
+      </div>
+      <ErrorNote error={error} className="mt-3" />
+      <div className="mt-4 flex items-center justify-end gap-2">
+        {sent ? (
+          <span className="flex items-center gap-1.5 text-sm font-medium text-good">
+            <CheckCircle2 className="h-4 w-4" /> Sent {update.sent_at ? new Date(update.sent_at).toLocaleString() : ""}
+          </span>
+        ) : confirming ? (
+          <>
+            <span className="text-sm text-muted">
+              Send to {list.length} investor{list.length === 1 ? "" : "s"}?
+            </span>
+            <Button onClick={() => setConfirming(false)}>Cancel</Button>
+            <Button variant="primary" onClick={send} loading={busy}>
+              <Send className="h-4 w-4" /> Yes, send
+            </Button>
+          </>
+        ) : (
+          <Button variant="primary" onClick={() => setConfirming(true)} disabled={list.length === 0}>
+            <Send className="h-4 w-4" /> Send update
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,88 @@
+import { initializeApp, type FirebaseApp } from "@firebase/app";
+import {
+  getAuth,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut as fbSignOut,
+  type Auth,
+  type User as FbUser,
+} from "@firebase/auth";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+
+const DEV_TOKEN_KEY = "fundaos.devToken";
+
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+};
+
+export const firebaseEnabled = Boolean(firebaseConfig.apiKey);
+
+let app: FirebaseApp | null = null;
+let auth: Auth | null = null;
+if (firebaseEnabled) {
+  app = initializeApp(firebaseConfig);
+  auth = getAuth(app);
+}
+
+export function devToken(): string {
+  return localStorage.getItem(DEV_TOKEN_KEY) || import.meta.env.VITE_DEV_TOKEN || "dev";
+}
+
+export function setDevToken(token: string) {
+  localStorage.setItem(DEV_TOKEN_KEY, token.trim());
+}
+
+export async function getToken(): Promise<string | null> {
+  if (auth) {
+    return auth.currentUser ? auth.currentUser.getIdToken() : null;
+  }
+  return devToken();
+}
+
+interface AuthState {
+  ready: boolean;
+  signedIn: boolean;
+  email: string | null;
+  signIn: (email: string, password: string, create?: boolean) => Promise<void>;
+  signOut: () => Promise<void>;
+}
+
+const Ctx = createContext<AuthState | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<FbUser | null>(null);
+  const [ready, setReady] = useState(!auth);
+
+  useEffect(() => {
+    if (!auth) return;
+    return onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setReady(true);
+    });
+  }, []);
+
+  const value: AuthState = {
+    ready,
+    signedIn: auth ? Boolean(user) : true,
+    email: user?.email ?? null,
+    async signIn(email, password, create = false) {
+      if (!auth) return;
+      if (create) await createUserWithEmailAndPassword(auth, email, password);
+      else await signInWithEmailAndPassword(auth, email, password);
+    },
+    async signOut() {
+      if (auth) await fbSignOut(auth);
+    },
+  };
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useAuth(): AuthState {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useAuth outside AuthProvider");
+  return v;
+}

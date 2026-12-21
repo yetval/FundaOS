@@ -1,0 +1,122 @@
+import { StrictMode, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { ServerCrash } from "lucide-react";
+import Shell from "./components/Shell";
+import StatusPanel from "./components/StatusPanel";
+import { api, apiUrl, setApiUrl, type Me } from "./lib/api";
+import { AppProvider, useApp } from "./lib/app";
+import { AuthProvider, useAuth } from "./lib/auth";
+import Inbox from "./screens/Inbox";
+import Onboarding from "./screens/Onboarding";
+import Settings from "./screens/Settings";
+import SignIn from "./screens/SignIn";
+import Systems from "./screens/Systems";
+import Today from "./screens/Today";
+import Updates from "./screens/Updates";
+import "./index.css";
+
+if (localStorage.getItem("fundaos.theme") === "light") {
+  document.documentElement.classList.remove("dark");
+}
+
+function Center({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex h-full items-center justify-center bg-base px-6">
+      <div className="w-full max-w-xl">{children}</div>
+    </div>
+  );
+}
+
+function Workspace() {
+  const { me } = useApp();
+  if (me && !me.onboarded) return <Onboarding />;
+  return (
+    <Shell>
+      <Routes>
+        <Route path="/" element={<Today />} />
+        <Route path="/inbox" element={<Inbox />} />
+        <Route path="/systems" element={<Systems />} />
+        <Route path="/updates" element={<Updates />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Shell>
+  );
+}
+
+function Boot() {
+  const auth = useAuth();
+  const [me, setMe] = useState<Me | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [server, setServer] = useState(apiUrl());
+
+  useEffect(() => {
+    if (!auth.ready || !auth.signedIn) return;
+    setError(null);
+    api.me().then(setMe).catch(setError);
+  }, [auth.ready, auth.signedIn, attempt]);
+
+  if (!auth.ready) {
+    return (
+      <Center>
+        <StatusPanel loading title="Starting FundaOS" description="One moment." />
+      </Center>
+    );
+  }
+  if (!auth.signedIn) return <SignIn />;
+  if (error) {
+    return (
+      <Center>
+        <StatusPanel
+          icon={<ServerCrash className="h-7 w-7" />}
+          eyebrow="Server"
+          title="Can't reach your FundaOS server"
+          description={error.message}
+          detail={`API address: ${apiUrl()}. Start the backend (docker compose up) or change the address in Settings.`}
+          primaryAction={{ label: "Try again", onClick: () => setAttempt((a) => a + 1) }}
+        />
+        <form
+          className="mt-4 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setApiUrl(server);
+            setAttempt((a) => a + 1);
+          }}
+        >
+          <input
+            value={server}
+            onChange={(e) => setServer(e.target.value)}
+            className="flex-1 rounded-xl border border-base bg-base-2 px-4 py-2.5 text-sm text-base focus:outline-none"
+          />
+          <button type="submit" className="rounded-xl border border-base bg-base-2 px-4 text-sm text-muted hover:text-base">
+            Use this server
+          </button>
+        </form>
+      </Center>
+    );
+  }
+  if (!me) {
+    return (
+      <Center>
+        <StatusPanel loading title="Loading your workspace" description="Connecting to your FundaOS server." />
+      </Center>
+    );
+  }
+  return (
+    <AppProvider initialMe={me}>
+      <Workspace />
+    </AppProvider>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <AuthProvider>
+      <HashRouter>
+        <Boot />
+      </HashRouter>
+    </AuthProvider>
+  </StrictMode>,
+);

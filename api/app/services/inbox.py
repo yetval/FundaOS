@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import re
+from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -79,7 +81,16 @@ async def triage(db: AsyncSession, user: User, emails: list[Email]) -> None:
     await db.commit()
 
 
+_sync_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
 async def sync(db: AsyncSession, user: User) -> int:
+    """Pull recent mail and triage what's new. One sync per founder at a time."""
+    async with _sync_locks[user.id]:
+        return await _sync(db, user)
+
+
+async def _sync(db: AsyncSession, user: User) -> int:
     raw = await gmail.list_recent(user.id)
     existing = set(
         (await db.execute(select(Email.id).where(Email.user_id == user.id, Email.id.in_([r.id for r in raw])))).scalars()

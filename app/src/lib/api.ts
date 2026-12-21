@@ -1,0 +1,208 @@
+import { getToken } from "./auth";
+
+const API_URL_KEY = "fundaos.apiUrl";
+
+export function apiUrl(): string {
+  return (localStorage.getItem(API_URL_KEY) || import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/$/, "");
+}
+
+export function setApiUrl(url: string) {
+  localStorage.setItem(API_URL_KEY, url.trim());
+}
+
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  provider?: string;
+  constructor(status: number, message: string, code?: string, provider?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.provider = provider;
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const token = await getToken();
+  let res: Response;
+  try {
+    res = await fetch(`${apiUrl()}${path}`, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, `Can't reach the FundaOS server at ${apiUrl()}`, "offline");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = typeof data.detail === "string" ? data.detail : `Request failed (${res.status})`;
+    throw new ApiError(res.status, detail, data.code, data.provider);
+  }
+  return data as T;
+}
+
+// ---- Types ----
+
+export type Lane = "urgent" | "reply" | "fyi";
+
+export interface Me {
+  id: string;
+  email: string | null;
+  name: string | null;
+  company_name: string | null;
+  cash_on_hand: number | null;
+  monthly_expenses: number | null;
+  voice_notes: string | null;
+  investor_emails: string[];
+  github_repos: string[];
+  onboarded: boolean;
+  server?: { demo_mode: boolean; ai_enabled: boolean; nango_enabled: boolean };
+}
+
+export interface EmailSummary {
+  id: string;
+  thread_id: string | null;
+  from_name: string | null;
+  from_email: string | null;
+  subject: string | null;
+  snippet: string | null;
+  received_at: string | null;
+  lane: Lane | null;
+  reason: string | null;
+  summary: string | null;
+  status: "new" | "drafted" | "sent" | "archived";
+  has_draft: boolean;
+}
+
+export interface EmailFull extends EmailSummary {
+  body: string | null;
+  to: string | null;
+  draft: string | null;
+  draft_sources: string[];
+}
+
+export interface Metrics {
+  connected: boolean;
+  error: string | null;
+  mrr: number | null;
+  mrr_change_pct?: number | null;
+  new_customers_30d?: number;
+  churned_30d?: number;
+  churned_mrr_30d?: number;
+  active_subscriptions?: number;
+  currency?: string;
+  runway_months: number | null;
+  net_burn?: number;
+  note?: string;
+  cash_on_hand: number | null;
+  monthly_expenses: number | null;
+}
+
+export interface Monitor {
+  id: number;
+  name: string;
+  url: string;
+  status: "up" | "down" | "unknown";
+  latency_ms: number | null;
+  last_checked_at: string | null;
+  uptime_24h: number | null;
+}
+
+export interface IncidentLogEntry {
+  at: string;
+  ok: boolean;
+  status: number | null;
+  latency_ms: number | null;
+  error: string | null;
+}
+
+export interface Incident {
+  id: number;
+  monitor_id: number;
+  monitor: string | null;
+  started_at: string;
+  resolved_at: string | null;
+  cause: string | null;
+  summary: string | null;
+  log?: IncidentLogEntry[];
+}
+
+export interface BriefItem {
+  title: string;
+  detail: string;
+  kind: "email" | "metric" | "system" | "code" | "other";
+  priority: "high" | "medium" | "low";
+  ref_id: string | null;
+}
+
+export interface Brief {
+  id: number;
+  created_at: string;
+  headline: string;
+  items: BriefItem[];
+}
+
+export interface InvestorUpdate {
+  id: number;
+  created_at: string;
+  period: string;
+  subject: string;
+  body: string;
+  metrics: Partial<Metrics>;
+  recipients: string[];
+  status: "draft" | "sent";
+  sent_at: string | null;
+}
+
+export type Provider = "gmail" | "stripe" | "github";
+export type Connections = Record<Provider, { connected: boolean; via: string | null }>;
+
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
+  sources?: string[];
+}
+
+// ---- Endpoints ----
+
+export const api = {
+  me: () => request<Me>("GET", "/me"),
+  updateMe: (patch: Partial<Me>) => request<Me>("PATCH", "/me", patch),
+  connections: () => request<{ providers: Connections; nango_enabled: boolean }>("GET", "/connections"),
+  connectSession: (provider: Provider) =>
+    request<{ connect_link: string; token: string }>("POST", "/connections/session", { provider }),
+  metrics: () => request<Metrics>("GET", "/metrics"),
+
+  inbox: (lane?: Lane) => request<{ emails: EmailSummary[] }>("GET", `/inbox${lane ? `?lane=${lane}` : ""}`),
+  syncInbox: () => request<{ added: number }>("POST", "/inbox/sync"),
+  email: (id: string) => request<EmailFull>("GET", `/inbox/${encodeURIComponent(id)}`),
+  draft: (id: string) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/draft`),
+  patchEmail: (id: string, patch: Partial<Pick<EmailFull, "draft" | "status" | "lane">>) =>
+    request<EmailFull>("PATCH", `/inbox/${encodeURIComponent(id)}`, patch),
+  send: (id: string, body: string) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/send`, { body }),
+
+  systems: () => request<{ monitors: Monitor[]; incidents: Incident[] }>("GET", "/systems"),
+  addMonitor: (name: string, url: string) => request<Monitor>("POST", "/systems/monitors", { name, url }),
+  deleteMonitor: (id: number) => request<{ ok: boolean }>("DELETE", `/systems/monitors/${id}`),
+  checkNow: () => request<{ checked: number }>("POST", "/systems/check"),
+  incident: (id: number) => request<Incident>("GET", `/systems/incidents/${id}`),
+  explainIncident: (id: number) => request<Incident>("POST", `/systems/incidents/${id}/summarize`),
+
+  brief: () => request<{ brief: Brief | null }>("GET", "/brief"),
+  refreshBrief: () => request<{ brief: Brief }>("POST", "/brief/refresh"),
+  ask: (question: string, history: ChatTurn[]) =>
+    request<{ answer: string; sources: string[] }>("POST", "/ask", {
+      question,
+      history: history.map(({ role, content }) => ({ role, content })),
+    }),
+
+  updates: () => request<{ updates: InvestorUpdate[] }>("GET", "/updates"),
+  generateUpdate: () => request<InvestorUpdate>("POST", "/updates/generate"),
+  patchUpdate: (id: number, patch: Partial<Pick<InvestorUpdate, "subject" | "body" | "recipients">>) =>
+    request<InvestorUpdate>("PATCH", `/updates/${id}`, patch),
+  sendUpdate: (id: number) => request<InvestorUpdate>("POST", `/updates/${id}/send`),
+};

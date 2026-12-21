@@ -1,4 +1,4 @@
-"""The FundaOS agent: Claude with tool use over MCP tools.
+"""The FundaOS agent: a model with tool use over MCP tools.
 
 The agent connects to FundaOS's own in-process MCP server plus any external MCP
 servers from MCP_SERVERS, converts their tools for the Messages API, and lets the

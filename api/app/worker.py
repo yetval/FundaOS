@@ -7,10 +7,11 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
+from .agent import llm
 from .config import get_settings
 from .db import SessionLocal
 from .integrations.client import NotConnected, connection_status
-from .models import User
+from .models import Email, User
 from .services import brief, inbox, uptime
 
 
@@ -37,6 +38,7 @@ async def _inbox_and_brief_loop() -> None:
                     if status["gmail"]["connected"]:
                         try:
                             await inbox.sync(db, user)
+                            await _predraft_urgent(db, user)
                         except NotConnected:
                             pass
                         except Exception as exc:
@@ -54,6 +56,22 @@ async def _inbox_and_brief_loop() -> None:
         except Exception as exc:
             print(f"[worker] inbox loop error: {exc.__class__.__name__}: {exc}")
         await asyncio.sleep(interval)
+
+
+async def _predraft_urgent(db, user: User, limit: int = 3) -> None:
+    """Draft replies to urgent emails ahead of time, so they're ready when the founder opens them."""
+    if not llm.available():
+        return
+    pending = (
+        await db.execute(
+            select(Email)
+            .where(Email.user_id == user.id, Email.lane == "urgent", Email.status == "new", Email.draft.is_(None))
+            .order_by(Email.received_at.desc())
+            .limit(limit)
+        )
+    ).scalars().all()
+    for e in pending:
+        await inbox.draft(db, user, e)
 
 
 def start() -> list[asyncio.Task]:

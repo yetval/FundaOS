@@ -3,6 +3,7 @@ from __future__ import annotations
 import hmac
 
 from fastapi import Depends, Header, HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import get_settings
@@ -56,7 +57,11 @@ async def current_user(
             github_repos=[],
         )
         db.add(user)
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:  # created by a concurrent first request
+            await db.rollback()
+            return await db.get(User, ident["uid"])
         if get_settings().demo_mode:
             from .integrations.demo import seed_user
 

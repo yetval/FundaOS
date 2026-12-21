@@ -90,6 +90,12 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
 
 
 async def generate(db: AsyncSession, user: User) -> Brief:
+    from . import inbox
+
+    try:  # pull the latest mail first so the brief sees it
+        await inbox.sync(db, user)
+    except (NotConnected, ProviderError):
+        pass
     data = await gather(db, user)
     if llm.available():
         import json

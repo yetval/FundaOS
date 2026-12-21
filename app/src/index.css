@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --bg: 250 250 249;
+    --bg-2: 245 245 244;
+    --bg-3: 231 229 228;
+    --fg: 28 25 23;
+    --fg-2: 87 83 78;
+    --fg-3: 120 113 108;
+    --border: 214 211 209;
+    --accent: 217 119 6;
+    --accent-2: 180 83 9;
+    --accent-fg: 255 255 255;
+    --good: 22 163 74;
+    --bad: 220 38 38;
+  }
+
+  .dark {
+    --bg: 12 10 9;
+    --bg-2: 24 21 19;
+    --bg-3: 41 37 36;
+    --fg: 250 250 249;
+    --fg-2: 214 211 209;
+    --fg-3: 168 162 158;
+    --border: 54 50 47;
+    --accent: 251 191 36;
+    --accent-2: 217 119 6;
+    --accent-fg: 12 10 9;
+    --good: 74 222 128;
+    --bad: 248 113 113;
+  }
+
+  * {
+    border-color: rgb(var(--border));
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background: rgb(var(--bg));
+    color: rgb(var(--fg));
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  .selectable {
+    user-select: text;
+  }
+
+  ::selection {
+    background: rgb(var(--accent) / 0.25);
+  }
+}
+
+@layer utilities {
+  .bg-base { background: rgb(var(--bg)); }
+  .bg-base-2 { background: rgb(var(--bg-2)); }
+  .bg-base-3 { background: rgb(var(--bg-3)); }
+  .text-base { color: rgb(var(--fg)); }
+  .text-muted { color: rgb(var(--fg-2)); }
+  .text-subtle { color: rgb(var(--fg-3)); }
+  .border-base { border-color: rgb(var(--border)); }
+  .bg-accent { background: rgb(var(--accent)); }
+  .bg-accent-soft { background: rgb(var(--accent) / 0.12); }
+  .text-accent { color: rgb(var(--accent)); }
+  .text-on-accent { color: rgb(var(--accent-fg)); }
+  .border-accent { border-color: rgb(var(--accent)); }
+  .text-good { color: rgb(var(--good)); }
+  .text-bad { color: rgb(var(--bad)); }
+  .bg-good { background: rgb(var(--good)); }
+  .bg-bad { background: rgb(var(--bad)); }
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgb(var(--border)); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgb(var(--fg-3)); }
