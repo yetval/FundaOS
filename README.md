@@ -12,6 +12,9 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | Smart inbox | Triages email into Urgent / Reply / FYI, drafts replies with Stripe and GitHub context, sends on approval (⌘↵) | Gmail |
 | Command bar (⌘K) | Ask anything about the business; the agent calls tools and cites sources | Everything |
 | Revenue panel | MRR and weekly change, new customers, churn, runway | Stripe + your cash number |
+| Real runway | Cash across your Mercury accounts and the 90-day average burn, so runway is exact instead of typed in | Mercury |
+| Meeting prep | Today's meetings, each with who they are (investor, customer), their open emails, their Stripe plan and related PRs. One click for an AI briefing | Google Calendar, Gmail, Stripe, GitHub |
+| Email to fix | On a bug report, "Fix in terminal" opens Claude Code in your repo with the report, the customer and related PRs as context. Claude Code still asks before it changes anything | Gmail, Stripe, GitHub, your computer |
 | Systems | Uptime checks every minute, incidents explained in plain English | Your website URL |
 | Investor update | Drafts the monthly update from real data and sends it to your list | Stripe, GitHub, Gmail |
 
@@ -70,10 +73,10 @@ Run the backend tests with `cd api && python -m pytest`.
 3. `docker compose up -d`. The API is on port 8000, the Nango dashboard on 3003, Nango Connect on 3009. Put HTTPS in front of the API (Caddy or nginx).
 4. In the Nango dashboard:
    - Copy the secret key from Environment Settings into `NANGO_SECRET_KEY` in `.env`, then `docker compose up -d api`.
-   - Add three integrations with these unique keys: `google-mail` (your Google Cloud OAuth client, scopes `gmail.readonly` and `gmail.send`), `stripe`, `github`.
-5. In the app, open Settings, set the API address, and connect Gmail, Stripe and GitHub. Each opens a browser window for OAuth.
+   - Add integrations with these unique keys: `google-mail` (your Google Cloud OAuth client, scopes `gmail.readonly` and `gmail.send`), `google-calendar` (same client, scope `calendar.readonly`), `stripe`, `github`, `mercury`.
+5. In the app, open Settings, set the API address, and connect each account. Each opens a browser window for OAuth.
 
-Single-founder shortcut: instead of Nango, set `STRIPE_API_KEY` (a restricted read-only key) and `GITHUB_TOKEN`. Gmail always goes through Nango.
+Single-founder shortcut: instead of Nango, set `STRIPE_API_KEY` (a restricted read-only key), `GITHUB_TOKEN` and `MERCURY_API_TOKEN` (a read-only token from Mercury's API settings). Gmail and Google Calendar always go through Nango.
 
 ### Sign-in
 
@@ -96,10 +99,11 @@ The builds are unsigned for now. On a Mac, right-click the app and choose Open t
 Run with `DEMO_MODE=true` for a safe, seeded startup, or on your own accounts.
 
 1. **Cold open.** Home board: "N things need you today", MRR up this week, a 3 AM API incident that recovered. Drag a panel, add the Terminal panel, click Claude Code.
-2. **Inbox triage.** Open Priya's email about CSV exports. The reply is drafted using her Stripe plan and PR #142 that fixed the bug. Edit a word, press ⌘↵.
-3. **Ask anything.** ⌘K, "Why did signups drop on Tuesday?" The agent checks GitHub, finds the signup validation refactor that went out Tuesday and the fix that followed.
-4. **Systems.** Click the 3 AM incident: the plain-English explanation and the check log.
-5. **The closer.** ⌘K, "Draft this month's investor update". Review it, press Send.
+2. **Meeting prep.** The Meetings panel shows the 2 PM with Dana: she's an investor, here are MRR and runway (live from Mercury). The 4 PM with Priya: Brightpath, $799 MRR, an open email about CSV exports, PR #142.
+3. **Inbox triage.** Open Priya's email about CSV exports. The reply is drafted using her Stripe plan and PR #142 that fixed the bug. Edit a word, press ⌘↵. Or press "Fix in terminal" and Claude Code opens in the repo with the whole bug report.
+4. **Ask anything.** ⌘K, "Why did signups drop on Tuesday?" The agent checks GitHub, finds the signup validation refactor that went out Tuesday and the fix that followed.
+5. **Systems.** Click the 3 AM incident: the plain-English explanation and the check log.
+6. **The closer.** ⌘K, "Draft this month's investor update". Review it, press Send.
 
 ## Configuration reference
 
@@ -111,4 +115,4 @@ See `.env.example` for every setting. Notable ones:
 
 ## Next, after the pitch
 
-Shared team workspace and inbox, several boards per founder, more panels (calendar, cap table, hiring pipeline), a folder picker for terminals, Slack/Linear/HubSpot/calendar/cap table connectors, proactive agents with an approval queue, mobile companion, schema migrations (Alembic), and signed installers with auto-update.
+Shared team workspace and inbox, several boards per founder, more panels (cap table, hiring pipeline), a folder picker for terminals, Slack/Linear/HubSpot/cap table connectors, proactive agents with an approval queue, mobile companion, schema migrations (Alembic), and signed installers with auto-update.

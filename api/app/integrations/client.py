@@ -10,12 +10,15 @@ import httpx
 from ..config import get_settings
 from . import nango
 
-Provider = Literal["gmail", "stripe", "github"]
+Provider = Literal["gmail", "stripe", "github", "mercury", "calendar"]
+PROVIDERS: tuple[Provider, ...] = ("gmail", "stripe", "github", "mercury", "calendar")
 
 DIRECT_BASES = {
     "gmail": "https://gmail.googleapis.com",
     "stripe": "https://api.stripe.com",
     "github": "https://api.github.com",
+    "mercury": "https://api.mercury.com",
+    "calendar": "https://www.googleapis.com",
 }
 
 
@@ -35,12 +38,20 @@ def _integration_key(provider: Provider) -> str:
         "gmail": s.nango_gmail_integration,
         "stripe": s.nango_stripe_integration,
         "github": s.nango_github_integration,
+        "mercury": s.nango_mercury_integration,
+        "calendar": s.nango_calendar_integration,
     }[provider]
 
 
 def _direct_token(provider: Provider) -> str | None:
     s = get_settings()
-    return {"gmail": None, "stripe": s.stripe_api_key, "github": s.github_token}[provider]
+    return {
+        "gmail": None,
+        "stripe": s.stripe_api_key,
+        "github": s.github_token,
+        "mercury": s.mercury_api_token,
+        "calendar": None,
+    }[provider]
 
 
 @dataclass
@@ -96,7 +107,7 @@ async def get_client(user_id: str, provider: Provider) -> ProviderClient:
 async def connection_status(user_id: str) -> dict[str, dict[str, Any]]:
     settings = get_settings()
     out: dict[str, dict[str, Any]] = {}
-    for provider in ("gmail", "stripe", "github"):
+    for provider in PROVIDERS:
         if settings.demo_mode:
             out[provider] = {"connected": True, "via": "demo"}
             continue

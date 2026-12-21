@@ -20,7 +20,7 @@ from mcp.server.mcpserver import MCPServer
 from sqlalchemy import or_, select
 
 from ..db import SessionLocal
-from ..integrations import github, stripe
+from ..integrations import calendar, github, mercury, stripe
 from ..integrations.client import NotConnected, ProviderError
 from ..models import Email, Incident, Monitor
 
@@ -44,6 +44,8 @@ TOOL_LABELS = {
     "website_status": "Systems",
     "incident_details": "Systems",
     "business_profile": "Profile",
+    "bank_balance": "Mercury",
+    "calendar_today": "Calendar",
 }
 
 
@@ -119,6 +121,19 @@ def build_server(ctx: FounderContext) -> MCPServer:
     async def stripe_metrics() -> Any:
         m = await stripe.metrics(ctx.user_id)
         return {**m, **runway(ctx, m.get("mrr"))}
+
+    @server.tool(description="Real cash in the bank (Mercury) across accounts, average monthly money in and out over 90 days, and runway from those.")
+    @_safe
+    async def bank_balance() -> Any:
+        bank = await mercury.summary(ctx.user_id)
+        burn = bank.get("net_burn") or 0
+        bank["runway_months"] = round(bank["cash"] / burn, 1) if burn > 0 else None
+        return bank
+
+    @server.tool(description="The founder's meetings today from Google Calendar, with attendees. Times are ISO 8601.")
+    @_safe
+    async def calendar_today(tz_offset_minutes: int = 0) -> Any:
+        return await calendar.today(ctx.user_id, max(-840, min(840, tz_offset_minutes)))
 
     @server.tool(description="Look up a customer in Stripe by email: plan, MRR, customer since, payment status.")
     @_safe

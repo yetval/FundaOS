@@ -66,3 +66,40 @@ async def test_mcp_toolbox_lists_and_calls_tools():
         result = await client.call_tool("stripe_metrics", {})
         text = result.content[0].text
         assert '"mrr": 18420.0' in text  # demo mode
+
+
+def test_mercury_cash_and_burn():
+    from app.integrations.mercury import burn_from_transactions, cash_from_accounts
+
+    accounts = [
+        {"status": "active", "type": "mercury", "kind": "checking", "currentBalance": 100.5},
+        {"status": "active", "type": "mercury", "kind": "savings", "currentBalance": 900},
+        {"status": "archived", "type": "mercury", "kind": "checking", "currentBalance": 50},
+        {"status": "active", "type": "external", "kind": "checking", "currentBalance": 7000},
+    ]
+    assert cash_from_accounts(accounts) == 1000.5
+    txs = [
+        {"amount": -9000, "status": "sent", "kind": "outgoingPayment"},
+        {"amount": 3000, "status": "sent", "kind": "externalTransfer"},
+        {"amount": -5000, "status": "sent", "kind": "internalTransfer"},
+        {"amount": -400, "status": "failed", "kind": "outgoingPayment"},
+    ]
+    assert burn_from_transactions(txs, days=90) == {"monthly_in": 1000.0, "monthly_out": 3000.0, "net_burn": 2000.0}
+
+
+def test_calendar_parse_event():
+    from app.integrations.calendar import parse_event
+
+    ev = {
+        "id": "x",
+        "summary": "Intro",
+        "start": {"dateTime": "2026-12-21T15:00:00Z"},
+        "end": {"dateTime": "2026-12-21T15:30:00Z"},
+        "attendees": [{"email": "me@co.com", "self": True}, {"email": "Ann@VC.com", "displayName": "Ann"}, {"email": "room@resource.calendar.google.com", "resource": True}],
+        "hangoutLink": "https://meet.google.com/abc",
+    }
+    out = parse_event(ev)
+    assert out["attendees"] == [{"email": "ann@vc.com", "name": "Ann"}]
+    assert out["link"] == "https://meet.google.com/abc"
+    assert parse_event({"start": {"date": "2026-12-21"}}) is None
+    assert parse_event({**ev, "status": "cancelled"}) is None

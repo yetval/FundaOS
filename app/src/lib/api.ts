@@ -134,6 +134,9 @@ export interface Metrics {
   note?: string;
   cash_on_hand: number | null;
   monthly_expenses: number | null;
+  cash_source?: "mercury" | "manual";
+  cash_as_of?: string;
+  bank_error?: string;
 }
 
 export interface Monitor {
@@ -192,7 +195,7 @@ export interface InvestorUpdate {
   sent_at: string | null;
 }
 
-export type Provider = "gmail" | "stripe" | "github";
+export type Provider = "gmail" | "stripe" | "github" | "mercury" | "calendar";
 export type Connections = Record<Provider, { connected: boolean; via: string | null }>;
 
 export interface ChatTurn {
@@ -200,6 +203,32 @@ export interface ChatTurn {
   content: string;
   sources?: string[];
 }
+
+export interface MeetingPrep {
+  id: string;
+  title: string;
+  start: string;
+  end: string | null;
+  location: string | null;
+  link: string | null;
+  attendees: { email: string; name: string | null }[];
+  kind: "investor" | "customer" | "external" | "internal";
+  points: string[];
+  context: {
+    emails: { id: string; subject: string | null; status: string; received_at: string | null; summary: string | null }[];
+    customers: Record<string, unknown>[];
+    pull_requests: { number: number; title: string; url: string; merged?: boolean; state?: string }[];
+  };
+}
+
+export interface AIPrep {
+  headline: string;
+  talking_points: string[];
+  watch_out: string | null;
+}
+
+// Minutes east of UTC, which is what the server expects.
+const tzOffset = () => -new Date().getTimezoneOffset();
 
 // ---- Endpoints ----
 
@@ -212,6 +241,9 @@ export const api = {
   metrics: () => request<Metrics>("GET", "/metrics"),
   saveWorkspace: (ws: Workspace) => request<{ workspace: Workspace }>("PUT", "/me/workspace", ws),
   githubActivity: (days = 7) => request<GithubActivity>("GET", `/github/activity?days=${days}`),
+  meetingsToday: () => request<{ connected: boolean; events: MeetingPrep[] }>("GET", `/calendar/today?tz_offset=${tzOffset()}`),
+  meetingBrief: (id: string) =>
+    request<AIPrep>("POST", `/calendar/prep/${encodeURIComponent(id)}?tz_offset=${tzOffset()}`),
 
   inbox: (lane?: Lane) => request<{ emails: EmailSummary[] }>("GET", `/inbox${lane ? `?lane=${lane}` : ""}`),
   syncInbox: () => request<{ added: number }>("POST", "/inbox/sync"),
@@ -219,6 +251,11 @@ export const api = {
   draft: (id: string) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/draft`),
   patchEmail: (id: string, patch: Partial<Pick<EmailFull, "draft" | "status" | "lane">>) =>
     request<EmailFull>("PATCH", `/inbox/${encodeURIComponent(id)}`, patch),
+  fixPrompt: (id: string) =>
+    request<{ prompt: string; pull_requests: { number: number; title: string }[] }>(
+      "POST",
+      `/inbox/${encodeURIComponent(id)}/fix-prompt`,
+    ),
   send: (id: string, body: string) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/send`, { body }),
 
   systems: () => request<{ monitors: Monitor[]; incidents: Incident[] }>("GET", "/systems"),

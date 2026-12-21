@@ -32,6 +32,19 @@ pub enum PtyEvent {
   Exit(Option<u32>),
 }
 
+/// Expands a leading `~` to the home folder, the way a shell would.
+fn expand_tilde(path: &str) -> String {
+  if path == "~" {
+    return home_dir().unwrap_or_else(|| path.to_string());
+  }
+  if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
+    if let Some(home) = home_dir() {
+      return std::path::Path::new(&home).join(rest).to_string_lossy().into_owned();
+    }
+  }
+  path.to_string()
+}
+
 fn home_dir() -> Option<String> {
   std::env::var("HOME").ok().or_else(|| std::env::var("USERPROFILE").ok())
 }
@@ -71,8 +84,15 @@ pub fn pty_spawn(
   cmd.env("TERM", "xterm-256color");
   cmd.env("COLORTERM", "truecolor");
   cmd.env("TERM_PROGRAM", "FundaOS");
-  if let Some(dir) = cwd.filter(|d| std::path::Path::new(d).is_dir()).or_else(home_dir) {
-    cmd.cwd(dir);
+  match cwd.map(|d| expand_tilde(d.trim())).filter(|d| !d.is_empty()) {
+    Some(dir) if std::path::Path::new(&dir).is_dir() => cmd.cwd(dir),
+    // A folder was asked for but is not there: fail loudly instead of running in the wrong place.
+    Some(dir) => return Err(format!("Folder not found: {dir}")),
+    None => {
+      if let Some(home) = home_dir() {
+        cmd.cwd(home);
+      }
+    }
   }
 
   let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
@@ -155,6 +175,14 @@ pub fn kill_all(state: &Terminals) {
 
 #[cfg(test)]
 mod tests {
+  #[test]
+  fn expands_tilde() {
+    let home = super::home_dir().expect("home dir");
+    let expected = std::path::Path::new(&home).join("code/app").to_string_lossy().into_owned();
+    assert_eq!(super::expand_tilde("~/code/app"), expected);
+    assert_eq!(super::expand_tilde("/abs/path"), "/abs/path");
+  }
+
   use super::*;
 
   #[test]

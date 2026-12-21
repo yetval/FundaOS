@@ -46,10 +46,13 @@ class Settings(BaseSettings):
     nango_gmail_integration: str = "google-mail"
     nango_stripe_integration: str = "stripe"
     nango_github_integration: str = "github"
+    nango_mercury_integration: str = "mercury"
+    nango_calendar_integration: str = "google-calendar"
 
     # Direct credentials (fallback when Nango is not set up)
     stripe_api_key: str | None = None
     github_token: str | None = None
+    mercury_api_token: str | None = None
 
     # Background jobs
     uptime_interval_seconds: int = 60

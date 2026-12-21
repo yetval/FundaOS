@@ -1,13 +1,16 @@
-import { CheckCircle2, ExternalLink, GitBranch, Mail, CreditCard } from "lucide-react";
+import { CalendarDays, CheckCircle2, CreditCard, ExternalLink, GitBranch, Landmark, Mail } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type Connections as ConnectionsT, type Provider } from "../lib/api";
 import { openExternal } from "../lib/utils";
 import { Button, ErrorNote, Spinner } from "./ui";
 
-const PROVIDERS: { id: Provider; label: string; why: string; icon: typeof Mail }[] = [
+// `env` is the server setting that works without Nango, if there is one.
+const PROVIDERS: { id: Provider; label: string; why: string; icon: typeof Mail; env?: string }[] = [
   { id: "gmail", label: "Gmail", why: "Triage email and draft replies", icon: Mail },
-  { id: "stripe", label: "Stripe", why: "MRR, customers, churn, runway", icon: CreditCard },
-  { id: "github", label: "GitHub", why: "What shipped, and fixes for customer bugs", icon: GitBranch },
+  { id: "calendar", label: "Google Calendar", why: "Prep for every meeting today", icon: CalendarDays },
+  { id: "stripe", label: "Stripe", why: "MRR, customers, churn", icon: CreditCard, env: "STRIPE_API_KEY" },
+  { id: "mercury", label: "Mercury", why: "Real cash and burn, so runway is exact", icon: Landmark, env: "MERCURY_API_TOKEN" },
+  { id: "github", label: "GitHub", why: "What shipped, and fixes for customer bugs", icon: GitBranch, env: "GITHUB_TOKEN" },
 ];
 
 export default function Connections() {
@@ -62,8 +65,8 @@ export default function Connections() {
 
   return (
     <div className="divide-y divide-[rgb(var(--border))]">
-      {PROVIDERS.map(({ id, label, why, icon: Icon }) => {
-        const s = status[id];
+      {PROVIDERS.map(({ id, label, why, icon: Icon, env }) => {
+        const s = status[id] ?? { connected: false, via: null };
         return (
           <div key={id} className="flex items-center gap-4 py-3">
             <Icon className="h-5 w-5 text-muted" />
@@ -84,7 +87,15 @@ export default function Connections() {
                 Connect <ExternalLink className="h-3.5 w-3.5" />
               </Button>
             ) : (
-              <span className="text-xs text-subtle">Server needs Nango set up</span>
+              <span className="text-xs text-subtle">
+                {env ? (
+                  <>
+                    Set <code className="font-mono">{env}</code> on the server
+                  </>
+                ) : (
+                  "Server needs Nango set up"
+                )}
+              </span>
             )}
           </div>
         );

@@ -14,7 +14,9 @@ from ..db import get_db
 from ..integrations import github, gmail, nango
 from ..integrations.client import _integration_key, connection_status
 from ..models import User
+from ..services import meetings
 from ..services.metrics import business_metrics
+from ..integrations.client import NotConnected, ProviderError
 
 router = APIRouter()
 
@@ -79,7 +81,7 @@ async def connections(user: User = Depends(current_user)):
 
 
 class ConnectRequest(BaseModel):
-    provider: Literal["gmail", "stripe", "github"]
+    provider: Literal["gmail", "stripe", "github", "mercury", "calendar"]
 
 
 @router.post("/connections/session")
@@ -143,3 +145,37 @@ async def save_workspace(ws: Workspace, user: User = Depends(current_user), db: 
 @router.get("/github/activity")
 async def github_activity(days: int = 7, user: User = Depends(current_user)):
     return await github.recent_activity(user.id, user.github_repos or [], days=max(1, min(days, 30)))
+
+
+def _offset(tz_offset: int) -> int:
+    return max(-14 * 60, min(14 * 60, tz_offset))
+
+
+@router.get("/calendar/today")
+async def calendar_today(tz_offset: int = 0, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Today's meetings with prep. tz_offset is the founder's minutes east of UTC."""
+    try:
+        return {"connected": True, "events": await meetings.today(db, user, _offset(tz_offset))}
+    except NotConnected:
+        return {"connected": False, "events": []}
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)[:300]) from exc
+
+
+@router.post("/calendar/prep/{event_id}")
+async def calendar_prep(event_id: str, tz_offset: int = 0, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """A short AI briefing for one of today's meetings."""
+    if not llm.available():
+        raise HTTPException(status_code=409, detail="Add ANTHROPIC_API_KEY on the server to get AI briefings")
+    try:
+        events = await meetings.today(db, user, _offset(tz_offset))
+    except NotConnected as exc:
+        raise HTTPException(status_code=409, detail="Google Calendar is not connected") from exc
+    event = next((e for e in events if e["id"] == event_id), None)
+    if not event:
+        raise HTTPException(status_code=404, detail="Meeting not found today")
+    try:
+        prep = await meetings.ai_prep(event, user.company_name)
+    except llm.Refused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return prep.model_dump()

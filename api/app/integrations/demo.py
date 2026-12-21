@@ -112,6 +112,57 @@ def demo_stripe_metrics() -> dict[str, Any]:
     }
 
 
+def demo_mercury() -> dict[str, Any]:
+    # Same cash as the manual profile, so runway matches across demo screens.
+    return {
+        "cash": 1_450_000.0,
+        "accounts": [
+            {"name": "Mercury Checking ••4821", "kind": "checking", "balance": 312_400.0},
+            {"name": "Mercury Savings ••9013", "kind": "savings", "balance": 1_137_600.0},
+        ],
+        "window_days": 90,
+        "monthly_in": 18_420.0,
+        "monthly_out": 112_000.0,
+        "net_burn": 93_580.0,
+        "as_of": _now().isoformat(),
+    }
+
+
+def demo_calendar_today(day_start: datetime | None = None) -> list[dict[str, Any]]:
+    """Three meetings at 10 AM, 2 PM and 4 PM in the founder's local day (day_start is local midnight)."""
+    day = day_start or _now().replace(hour=0, minute=0, second=0, microsecond=0)
+    at = lambda hour: day + timedelta(hours=hour)  # noqa: E731
+    return [
+        {
+            "id": "demo-ev-1",
+            "title": "Northside partner prep with Dana",
+            "start": at(14).isoformat(),
+            "end": (at(14) + timedelta(minutes=30)).isoformat(),
+            "location": "Zoom",
+            "attendees": [{"email": "dana@northside.vc", "name": "Dana Whitfield"}],
+            "link": None,
+        },
+        {
+            "id": "demo-ev-2",
+            "title": "Brightpath check-in",
+            "start": at(16).isoformat(),
+            "end": (at(16) + timedelta(minutes=45)).isoformat(),
+            "location": "Google Meet",
+            "attendees": [{"email": "priya@brightpath.io", "name": "Priya Raman"}],
+            "link": None,
+        },
+        {
+            "id": "demo-ev-3",
+            "title": "Eng standup",
+            "start": at(10).isoformat(),
+            "end": (at(10) + timedelta(minutes=15)).isoformat(),
+            "location": None,
+            "attendees": [],
+            "link": None,
+        },
+    ]
+
+
 _CUSTOMERS = {
     "priya@brightpath.io": {
         "name": "Brightpath",

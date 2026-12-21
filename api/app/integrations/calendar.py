@@ -1,0 +1,58 @@
+"""Google Calendar: today's meetings, so each one can come with prep."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from ..config import get_settings
+from .client import get_client
+
+
+def parse_event(ev: dict[str, Any]) -> dict[str, Any] | None:
+    if ev.get("status") == "cancelled":
+        return None
+    start = (ev.get("start") or {}).get("dateTime")
+    if not start:  # all-day events are not meetings
+        return None
+    attendees = [
+        {"email": (a.get("email") or "").lower(), "name": a.get("displayName")}
+        for a in ev.get("attendees") or []
+        if a.get("email") and not a.get("self") and not a.get("resource")
+    ]
+    return {
+        "id": ev.get("id"),
+        "title": ev.get("summary") or "(no title)",
+        "start": start,
+        "end": (ev.get("end") or {}).get("dateTime"),
+        "location": ev.get("location"),
+        "attendees": attendees,
+        "link": ev.get("hangoutLink") or ev.get("htmlLink"),
+    }
+
+
+async def events_between(user_id: str, start: datetime, end: datetime) -> list[dict[str, Any]]:
+    if get_settings().demo_mode:
+        from .demo import demo_calendar_today
+
+        return sorted(demo_calendar_today(start), key=lambda e: e["start"])
+    client = await get_client(user_id, "calendar")
+    page = await client.get(
+        "/calendar/v3/calendars/primary/events",
+        params={
+            "timeMin": start.isoformat(),
+            "timeMax": end.isoformat(),
+            "singleEvents": "true",
+            "orderBy": "startTime",
+            "maxResults": 50,
+        },
+    )
+    return [e for e in (parse_event(ev) for ev in (page or {}).get("items", [])) if e]
+
+
+async def today(user_id: str, tz_offset_minutes: int = 0) -> list[dict[str, Any]]:
+    """Events for the founder's local day. tz_offset_minutes is minutes east of UTC."""
+    offset = timedelta(minutes=tz_offset_minutes)
+    local_now = datetime.now(timezone.utc) + offset
+    day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0) - offset
+    return await events_between(user_id, day_start, day_start + timedelta(days=1))

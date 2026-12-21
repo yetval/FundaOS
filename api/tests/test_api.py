@@ -118,3 +118,40 @@ def test_github_activity(client):
     r = client.get("/github/activity", headers=AUTH)
     assert r.status_code == 200
     assert r.json()["repos"][0]["merged_pull_requests"][0]["number"] == 142
+
+
+def test_mercury_runway(client):
+    m = client.get("/metrics", headers=AUTH).json()
+    assert m["cash_source"] == "mercury"
+    assert m["cash_on_hand"] == 1_450_000.0
+    assert m["net_burn"] == 93_580.0
+    providers = client.get("/connections", headers=AUTH).json()["providers"]
+    assert {"mercury", "calendar"} <= set(providers)
+
+
+def test_calendar_today_with_prep(client):
+    client.post("/inbox/sync", headers=AUTH)
+    data = client.get("/calendar/today?tz_offset=0", headers=AUTH).json()
+    assert data["connected"] is True
+    events = {e["id"]: e for e in data["events"]}
+    assert [e["start"] for e in data["events"]] == sorted(e["start"] for e in data["events"])
+    investor = events["demo-ev-1"]
+    assert investor["kind"] == "investor"
+    assert any("MRR $18.4k" in p for p in investor["points"])
+    customer = events["demo-ev-2"]
+    assert customer["kind"] == "customer"
+    assert any("Brightpath" in p and "$799" in p for p in customer["points"])
+    assert any("#142" in p for p in customer["points"])
+    assert events["demo-ev-3"]["kind"] == "internal"
+    assert client.post("/calendar/prep/demo-ev-1", headers=AUTH).status_code == 409  # no AI key in tests
+
+
+def test_fix_prompt(client):
+    client.post("/inbox/sync", headers=AUTH)
+    out = client.post("/inbox/demo-1/fix-prompt", headers=AUTH).json()
+    prompt = out["prompt"]
+    assert "\n" not in prompt
+    assert "Brightpath" in prompt and "#142" in prompt
+    assert "<<<REPORT" in prompt and "REPORT>>>" in prompt
+    assert "CSV" in prompt
+    assert client.post("/inbox/nope/fix-prompt", headers=AUTH).status_code == 404

@@ -2,7 +2,7 @@ import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button, ErrorNote, StatusDot } from "../../components/ui";
-import { api, type BriefItem, type Metrics } from "../../lib/api";
+import { api, type AIPrep, type BriefItem, type MeetingPrep, type Metrics } from "../../lib/api";
 import { useApp } from "../../lib/app";
 import { useAsync } from "../../lib/useAsync";
 import { cn, modKey, money, openExternal, timeAgo } from "../../lib/utils";
@@ -183,6 +183,9 @@ export function RunwayPanel() {
       <div className="mt-1 text-xs text-muted">
         {money(m.cash_on_hand)} cash · {m.net_burn !== undefined && m.net_burn > 0 ? `${money(m.net_burn)} net burn / mo` : "not burning cash"}
       </div>
+      <div className="mt-0.5 text-[11px] text-subtle">
+        {m.cash_source === "mercury" ? "Live from Mercury, 90-day average burn" : "From the numbers you entered"}
+      </div>
       <div className="mt-4 h-1 overflow-hidden rounded-full bg-base-3">
         <div className={cn("h-full rounded-full", low ? "bg-bad" : "bg-fg")} style={{ width: `${pct}%` }} />
       </div>
@@ -219,6 +222,114 @@ export function InboxPanel() {
             <div className="truncate text-[12px] text-subtle">{e.summary || e.subject}</div>
           </div>
         </button>
+      ))}
+    </div>
+  );
+}
+
+// ---- Meetings ----
+
+const KIND_LABEL: Record<MeetingPrep["kind"], string> = {
+  investor: "Investor",
+  customer: "Customer",
+  external: "External",
+  internal: "Internal",
+};
+
+function clock(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function Meeting({ m, aiOn, past }: { m: MeetingPrep; aiOn: boolean; past: boolean }) {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [brief, setBrief] = useState<AIPrep | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const who = m.attendees.map((a) => a.name || a.email).join(", ");
+
+  async function getBrief() {
+    setBusy(true);
+    setError(null);
+    try {
+      setBrief(await api.meetingBrief(m.id));
+    } catch (e) {
+      setError(e as Error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={cn("rounded-lg px-2 py-2", open && "bg-base-3", past && !open && "opacity-50")}>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-start gap-3 text-left">
+        <span className="tabular w-[60px] shrink-0 whitespace-nowrap pt-px text-[12px] text-subtle">{clock(m.start)}</span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[13px] font-medium text-fg">{m.title}</div>
+          <div className="truncate text-[12px] text-subtle">
+            {m.kind !== "internal" ? `${KIND_LABEL[m.kind]} · ` : ""}
+            {who || "Just your team"}
+          </div>
+        </div>
+      </button>
+      {open && (
+        <div className="mt-2 space-y-1.5 pl-[72px] text-[12px] leading-relaxed text-muted">
+          {m.points.length === 0 && <p>Nothing to prep.</p>}
+          {m.points.map((p, i) => (
+            <p key={i}>{p}</p>
+          ))}
+          {m.context.emails.slice(0, 1).map((e) => (
+            <button
+              key={e.id}
+              onClick={() => navigate(`/inbox?id=${encodeURIComponent(e.id)}`)}
+              className="text-fg underline underline-offset-4"
+            >
+              Open their last email
+            </button>
+          ))}
+          {brief && (
+            <div className="space-y-1 pt-1 text-fg">
+              <p>{brief.headline}</p>
+              <ul className="list-disc space-y-0.5 pl-4 text-muted">
+                {brief.talking_points.map((t, i) => (
+                  <li key={i}>{t}</li>
+                ))}
+              </ul>
+              {brief.watch_out && <p className="text-muted">Careful: {brief.watch_out}</p>}
+            </div>
+          )}
+          {aiOn && !brief && m.kind !== "internal" && (
+            <div className="pt-1">
+              <Button variant="secondary" onClick={getBrief} loading={busy}>
+                Brief me
+              </Button>
+            </div>
+          )}
+          <ErrorNote error={error} />
+          {m.link && (
+            <button onClick={() => void openExternal(m.link!)} className="block text-subtle underline underline-offset-4">
+              Join or open event
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function MeetingsPanel() {
+  const { me } = useApp();
+  const data = useAsync(() => api.meetingsToday(), []);
+  if (data.error) return <ErrorNote error={data.error} className="m-4" />;
+  if (!data.data) return <Loading />;
+  if (!data.data.connected) return <Empty>Connect Google Calendar in Settings to prep for meetings.</Empty>;
+  const events = data.data.events;
+  if (events.length === 0) return <Empty>No meetings today.</Empty>;
+  const now = Date.now();
+  return (
+    <div className="h-full overflow-y-auto px-3 pb-4">
+      {events.map((m) => (
+        <Meeting key={m.id} m={m} aiOn={!!me?.server?.ai_enabled} past={new Date(m.end || m.start).getTime() < now} />
       ))}
     </div>
   );

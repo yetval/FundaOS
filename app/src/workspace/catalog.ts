@@ -1,5 +1,6 @@
 import {
   Activity,
+  CalendarDays,
   Gauge,
   GitPullRequest,
   Inbox,
@@ -34,6 +35,7 @@ export const PANELS: PanelDef[] = [
   { type: "brief", name: "Morning brief", description: "What needs you today, from email, revenue, uptime and code.", icon: Sparkles, w: 7, h: 8, minW: 4, minH: 4 },
   { type: "metrics", name: "Revenue", description: "MRR, new customers, churn and runway from Stripe.", icon: TrendingUp, w: 12, h: 3, minW: 4, minH: 3 },
   { type: "runway", name: "Runway", description: "Months of cash left, from your bank balance and burn.", icon: Gauge, w: 4, h: 4, minW: 3, minH: 3 },
+  { type: "meetings", name: "Meetings", description: "Today's calendar, with prep from email, Stripe and GitHub for each one.", icon: CalendarDays, w: 5, h: 8, minW: 3, minH: 4 },
   { type: "inbox", name: "Needs a reply", description: "Urgent and reply-needed email, ready to answer.", icon: Inbox, w: 5, h: 8, minW: 3, minH: 4 },
   { type: "systems", name: "Systems", description: "Uptime for your site and API, plus open incidents.", icon: Activity, w: 4, h: 5, minW: 3, minH: 3 },
   { type: "github", name: "Shipping", description: "Merged pull requests and commits from your repos.", icon: GitPullRequest, w: 5, h: 7, minW: 3, minH: 4 },
@@ -64,8 +66,9 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     blurb: "Subscriptions, customers who email you, an app that has to stay up.",
     panels: [
       { type: "metrics" },
-      { type: "brief" },
-      { type: "inbox" },
+      { type: "brief", w: 4 },
+      { type: "meetings", w: 4 },
+      { type: "inbox", w: 4 },
       { type: "systems", w: 4, h: 5 },
       { type: "github", w: 4, h: 7 },
       { type: "investors", w: 4, h: 5 },
@@ -103,8 +106,9 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     blurb: "Two sides to keep happy. Inbox and revenue first.",
     panels: [
       { type: "metrics" },
-      { type: "inbox", w: 6, h: 8 },
-      { type: "brief", w: 6, h: 8 },
+      { type: "inbox", w: 4, h: 8 },
+      { type: "brief", w: 4, h: 8 },
+      { type: "meetings", w: 4, h: 8 },
       { type: "notes", w: 4, h: 6, title: "Supply / demand notes" },
       { type: "links", w: 4, h: 6, config: LINKS([["Stripe", "https://dashboard.stripe.com"], ["Analytics", "https://analytics.google.com"]]) },
       { type: "investors", w: 4, h: 6 },
@@ -130,7 +134,7 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     panels: [
       { type: "runway", w: 4, h: 5 },
       { type: "investors", w: 4, h: 5 },
-      { type: "ask", w: 4, h: 5 },
+      { type: "meetings", w: 4, h: 5 },
       { type: "brief", w: 7, h: 8 },
       { type: "inbox", w: 5, h: 8 },
       { type: "notes", w: 6, h: 6, title: "Build log" },
@@ -143,7 +147,8 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     blurb: "Clients live in your inbox. Cash flow over MRR.",
     panels: [
       { type: "inbox", w: 7, h: 9 },
-      { type: "brief", w: 5, h: 9 },
+      { type: "meetings", w: 5, h: 9 },
+      { type: "brief", w: 4, h: 5 },
       { type: "runway", w: 4, h: 5 },
       { type: "notes", w: 4, h: 5, title: "Client notes" },
       { type: "links", w: 4, h: 5 },
@@ -153,7 +158,7 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     id: "other",
     name: "Something else",
     blurb: "A clean starting point. Add whatever you need.",
-    panels: [{ type: "brief", w: 7, h: 8 }, { type: "inbox", w: 5, h: 8 }, { type: "ask", w: 6, h: 4 }, { type: "notes", w: 6, h: 4 }],
+    panels: [{ type: "brief", w: 7, h: 8 }, { type: "inbox", w: 5, h: 8 }, { type: "meetings", w: 6, h: 6 }, { type: "notes", w: 6, h: 6 }],
   },
 ];
 

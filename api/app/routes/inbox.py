@@ -75,6 +75,12 @@ async def draft(email_id: str, user: User = Depends(current_user), db: AsyncSess
     return email_out(e, full=True)
 
 
+@router.post("/{email_id}/fix-prompt")
+async def fix_prompt(email_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Context for opening a coding agent on a reported bug. Nothing runs on the server."""
+    return await inbox.fix_prompt(user, await _get(db, user, email_id))
+
+
 class EmailPatch(BaseModel):
     draft: str | None = Field(None, max_length=20000)
     status: Literal["new", "drafted", "archived"] | None = None
