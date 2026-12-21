@@ -5,7 +5,6 @@ import type { ReactNode } from "react";
 type Action = { label: string; onClick: () => void };
 
 export interface StatusPanelProps {
-  eyebrow?: string;
   title: string;
   description: string;
   detail?: string;
@@ -16,7 +15,6 @@ export interface StatusPanelProps {
 }
 
 export default function StatusPanel({
-  eyebrow,
   title,
   description,
   detail,
@@ -36,17 +34,14 @@ export default function StatusPanel({
           initial={{ scale: 0.96, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-base bg-base text-accent"
+          className="mb-5 flex h-16 w-16 items-center justify-center rounded-xl border border-base bg-base text-accent"
         >
           {loading ? <Loader2 className="h-7 w-7 animate-spin" /> : icon}
         </motion.div>
-        {eyebrow && (
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.24em] text-subtle">{eyebrow}</div>
-        )}
-        <h2 className="text-xl font-semibold text-base md:text-2xl">{title}</h2>
-        <p className="mt-2 max-w-lg text-sm leading-relaxed text-muted md:text-base">{description}</p>
+        <h2 className="text-xl font-semibold text-fg md:text-2xl">{title}</h2>
+        <p className="mt-2 max-w-lg text-sm leading-relaxed text-muted md:text-fg">{description}</p>
         {detail && (
-          <div className="selectable mt-4 rounded-2xl border border-base bg-base px-4 py-3 text-xs leading-relaxed text-subtle">
+          <div className="selectable mt-4 rounded-xl border border-base bg-base px-4 py-3 text-xs leading-relaxed text-subtle">
             {detail}
           </div>
         )}
@@ -63,7 +58,7 @@ export default function StatusPanel({
             {secondaryAction && (
               <button
                 onClick={secondaryAction.onClick}
-                className="rounded-xl border border-base bg-base px-4 py-2.5 text-sm font-semibold text-muted hover:bg-base-3 hover:text-base"
+                className="rounded-xl border border-base bg-base px-4 py-2.5 text-sm font-semibold text-muted hover:bg-base-3 hover:text-fg"
               >
                 {secondaryAction.label}
               </button>

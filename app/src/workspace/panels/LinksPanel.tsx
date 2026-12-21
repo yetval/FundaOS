@@ -42,12 +42,12 @@ export function LinksPanel({ panel, setConfig }: PanelProps) {
         <div key={`${l.url}-${i}`} className="group flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-base-3">
           <button onClick={() => void openExternal(l.url)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <ExternalLink className="h-3.5 w-3.5 shrink-0 text-subtle" />
-            <span className="truncate text-sm text-base">{l.label}</span>
+            <span className="truncate text-sm text-fg">{l.label}</span>
           </button>
           <button
             onClick={() => setConfig({ links: links.filter((_, j) => j !== i) })}
             title="Remove link"
-            className="text-subtle opacity-0 hover:text-base group-hover:opacity-100"
+            className="text-subtle opacity-0 hover:text-fg group-hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -66,13 +66,13 @@ export function LinksPanel({ panel, setConfig }: PanelProps) {
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="dashboard.stripe.com"
-            className="w-full rounded-lg border border-base bg-base px-2.5 py-1.5 text-sm text-base outline-none focus:border-accent"
+            className="w-full rounded-lg border border-base bg-base px-2.5 py-1.5 text-sm text-fg outline-none focus:border-accent"
           />
           <input
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Name (optional)"
-            className="w-full rounded-lg border border-base bg-base px-2.5 py-1.5 text-sm text-base outline-none focus:border-accent"
+            className="w-full rounded-lg border border-base bg-base px-2.5 py-1.5 text-sm text-fg outline-none focus:border-accent"
           />
           <div className="flex gap-2">
             <button type="submit" className="text-xs font-medium text-accent">
@@ -84,7 +84,7 @@ export function LinksPanel({ panel, setConfig }: PanelProps) {
           </div>
         </form>
       ) : (
-        <button onClick={() => setAdding(true)} className="mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-subtle hover:text-base">
+        <button onClick={() => setAdding(true)} className="mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-subtle hover:text-fg">
           <Plus className="h-3.5 w-3.5" /> Add link
         </button>
       )}

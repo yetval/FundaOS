@@ -5,12 +5,12 @@ import { api, apiUrl, setApiUrl } from "../lib/api";
 import { useApp } from "../lib/app";
 import { devToken, firebaseEnabled, setDevToken, useAuth } from "../lib/auth";
 
-const input = "w-full rounded-lg border border-base bg-base px-3 py-2 text-sm text-base focus:border-accent focus:outline-none";
+const input = "w-full rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none";
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
     <Card className="p-5">
-      <h2 className="text-sm font-semibold text-base">{title}</h2>
+      <h2 className="text-sm font-semibold text-fg">{title}</h2>
       {hint && <p className="mt-0.5 text-xs text-subtle">{hint}</p>}
       <div className="mt-4">{children}</div>
     </Card>
@@ -75,7 +75,7 @@ export default function Settings() {
   return (
     <div className="pb-16">
       <PageHeader title="Settings" />
-      <div className="mx-8 grid max-w-4xl gap-4">
+      <div className="mx-5 grid max-w-4xl gap-4">
         <Section title="Connected accounts" hint="Tokens are held by your own Nango server, never in this app.">
           <Connections />
         </Section>

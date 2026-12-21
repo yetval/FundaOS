@@ -3,34 +3,40 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  /* Light: a paper desk in daylight. */
   :root {
-    --bg: 250 250 249;
-    --bg-2: 245 245 244;
-    --bg-3: 231 229 228;
-    --fg: 28 25 23;
-    --fg-2: 87 83 78;
-    --fg-3: 120 113 108;
-    --border: 214 211 209;
-    --accent: 217 119 6;
-    --accent-2: 180 83 9;
+    --bg: 246 245 241;
+    --bg-2: 255 255 253;
+    --bg-3: 238 236 230;
+    --shell: 240 238 232;
+    --fg: 24 23 20;
+    --fg-2: 70 67 61;
+    --fg-3: 104 100 92;
+    --border: 224 221 213;
+    --accent: 160 92 0;
+    --accent-2: 136 78 0;
     --accent-fg: 255 255 255;
-    --good: 22 163 74;
-    --bad: 220 38 38;
+    --good: 21 128 61;
+    --bad: 196 43 32;
+    --ring: 160 92 0;
   }
 
+  /* Dark (default): the same desk at 7 AM, lamp on. */
   .dark {
-    --bg: 12 10 9;
-    --bg-2: 24 21 19;
-    --bg-3: 41 37 36;
-    --fg: 250 250 249;
-    --fg-2: 214 211 209;
-    --fg-3: 168 162 158;
-    --border: 54 50 47;
-    --accent: 251 191 36;
-    --accent-2: 217 119 6;
-    --accent-fg: 12 10 9;
-    --good: 74 222 128;
-    --bad: 248 113 113;
+    --bg: 16 16 14;
+    --bg-2: 23 23 21;
+    --bg-3: 35 34 31;
+    --shell: 12 12 11;
+    --fg: 242 240 235;
+    --fg-2: 202 198 190;
+    --fg-3: 152 147 139;
+    --border: 46 45 41;
+    --accent: 242 178 59;
+    --accent-2: 214 148 32;
+    --accent-fg: 22 17 8;
+    --good: 98 214 141;
+    --bad: 255 112 97;
+    --ring: 242 178 59;
   }
 
   * {
@@ -46,9 +52,18 @@
   body {
     background: rgb(var(--bg));
     color: rgb(var(--fg));
-    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    font-family: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+    font-size: 14px;
+    font-feature-settings: "ss01", "cv11";
     -webkit-font-smoothing: antialiased;
     user-select: none;
+    caret-color: rgb(var(--accent));
+  }
+
+  code,
+  kbd,
+  .font-mono {
+    font-family: "Geist Mono Variable", ui-monospace, Menlo, monospace;
   }
 
   input,
@@ -58,7 +73,23 @@
   }
 
   ::selection {
-    background: rgb(var(--accent) / 0.25);
+    background: rgb(var(--accent) / 0.28);
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--ring));
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: none;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -66,7 +97,8 @@
   .bg-base { background: rgb(var(--bg)); }
   .bg-base-2 { background: rgb(var(--bg-2)); }
   .bg-base-3 { background: rgb(var(--bg-3)); }
-  .text-base { color: rgb(var(--fg)); }
+  .bg-shell { background: rgb(var(--shell)); }
+  .text-fg { color: rgb(var(--fg)); }
   .text-muted { color: rgb(var(--fg-2)); }
   .text-subtle { color: rgb(var(--fg-3)); }
   .border-base { border-color: rgb(var(--border)); }
@@ -81,7 +113,20 @@
   .bg-bad { background: rgb(var(--bad)); }
 }
 
-::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgb(var(--border)); border-radius: 3px; }
+::-webkit-scrollbar-thumb { background: rgb(var(--border)); border-radius: 4px; border: 2px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background: rgb(var(--fg-3)); }
+
+/* Panel grid: quiet resize corner that matches the palette. */
+.react-grid-item > .react-resizable-handle::after {
+  border-color: rgb(var(--fg-3)) !important;
+}
+.react-grid-item.react-grid-placeholder {
+  background: rgb(var(--accent)) !important;
+  opacity: 0.12 !important;
+  border-radius: 12px;
+}
+
+/* Terminal scrollbars follow the theme too. */
+.xterm .xterm-viewport::-webkit-scrollbar-thumb { background: rgb(var(--border)); }

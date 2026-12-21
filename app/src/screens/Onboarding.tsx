@@ -13,14 +13,14 @@ const STEPS = ["You", "Business", "Accounts", "Website", "Money", "Investors"];
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return (
     <label className="block">
-      <span className="text-sm font-medium text-base">{label}</span>
+      <span className="text-sm font-medium text-fg">{label}</span>
       <div className="mt-1.5">{children}</div>
       {hint && <span className="mt-1 block text-xs text-subtle">{hint}</span>}
     </label>
   );
 }
 
-const input = "w-full rounded-xl border border-base bg-base px-4 py-2.5 text-sm text-base focus:border-accent focus:outline-none";
+const input = "w-full rounded-xl border border-base bg-base px-4 py-2.5 text-sm text-fg focus:border-accent focus:outline-none";
 
 export default function Onboarding() {
   const { me, setMe } = useApp();
@@ -71,7 +71,7 @@ export default function Onboarding() {
       <div className="w-full max-w-lg">
         <div className="mb-8 flex items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-md bg-accent text-xs font-black text-on-accent">F</div>
-          <span className="font-bold text-base">FundaOS</span>
+          <span className="font-bold text-fg">FundaOS</span>
         </div>
         <div className="mb-6 flex gap-1.5">
           {STEPS.map((s, i) => (
@@ -89,7 +89,7 @@ export default function Onboarding() {
           >
             {step === 0 && (
               <>
-                <h1 className="text-2xl font-semibold text-base">Let's set up your command center.</h1>
+                <h1 className="text-2xl font-semibold text-fg">Let's set up your command center.</h1>
                 <Field label="Your name">
                   <input className={input} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
                 </Field>
@@ -100,7 +100,7 @@ export default function Onboarding() {
             )}
             {step === 1 && (
               <>
-                <h1 className="text-2xl font-semibold text-base">What kind of company is it?</h1>
+                <h1 className="text-2xl font-semibold text-fg">What kind of company is it?</h1>
                 <p className="text-sm text-muted">We'll set up your home board with the panels that fit. You can add, move and remove any of them later.</p>
                 <div className="grid grid-cols-2 gap-2">
                   {BUSINESS_TYPES.map((b) => (
@@ -112,7 +112,7 @@ export default function Onboarding() {
                         business === b.id ? "border-accent bg-accent-soft" : "border-base bg-base-2 hover:border-accent/50",
                       )}
                     >
-                      <div className="text-sm font-medium text-base">{b.name}</div>
+                      <div className="text-sm font-medium text-fg">{b.name}</div>
                       <div className="mt-0.5 text-xs leading-snug text-muted">{b.blurb}</div>
                     </button>
                   ))}
@@ -121,14 +121,14 @@ export default function Onboarding() {
             )}
             {step === 2 && (
               <>
-                <h1 className="text-2xl font-semibold text-base">Connect your accounts.</h1>
+                <h1 className="text-2xl font-semibold text-fg">Connect your accounts.</h1>
                 <p className="text-sm text-muted">Gmail and Stripe are enough to start. GitHub is optional. You can do this later in Settings.</p>
                 <Connections />
               </>
             )}
             {step === 3 && (
               <>
-                <h1 className="text-2xl font-semibold text-base">Which website should we watch?</h1>
+                <h1 className="text-2xl font-semibold text-fg">Which website should we watch?</h1>
                 <Field label="Website or API address" hint="Checked every minute. You'll hear about outages in your brief.">
                   <input className={input} value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://yourstartup.com" />
                 </Field>
@@ -136,7 +136,7 @@ export default function Onboarding() {
             )}
             {step === 4 && (
               <>
-                <h1 className="text-2xl font-semibold text-base">Runway math.</h1>
+                <h1 className="text-2xl font-semibold text-fg">Runway math.</h1>
                 <p className="text-sm text-muted">Stays on your server. Runway = cash ÷ (monthly expenses − MRR).</p>
                 <Field label="Cash in the bank (USD)">
                   <input className={input} value={cash} onChange={(e) => setCash(e.target.value)} placeholder="1,200,000" inputMode="decimal" />
@@ -148,7 +148,7 @@ export default function Onboarding() {
             )}
             {step === 5 && (
               <>
-                <h1 className="text-2xl font-semibold text-base">Who gets your investor update?</h1>
+                <h1 className="text-2xl font-semibold text-fg">Who gets your investor update?</h1>
                 <Field label="Investor emails" hint="Separate with commas. You'll review every update before it sends.">
                   <textarea className={input} rows={3} value={investors} onChange={(e) => setInvestors(e.target.value)} />
                 </Field>

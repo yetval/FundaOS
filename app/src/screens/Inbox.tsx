@@ -84,14 +84,14 @@ export default function Inbox() {
           </Button>
         }
       />
-      <div className="flex gap-2 px-8 pb-4">
+      <div className="flex gap-2 px-5 pb-4">
         {LANES.map((l) => (
           <button
             key={l.id}
             onClick={() => setLane(l.id)}
             className={cn(
               "flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm transition-colors",
-              lane === l.id ? "border-accent/50 bg-accent-soft text-accent" : "border-base text-muted hover:text-base",
+              lane === l.id ? "border-accent/50 bg-accent-soft text-accent" : "border-base text-muted hover:text-fg",
             )}
             title={l.hint}
           >
@@ -101,7 +101,7 @@ export default function Inbox() {
         ))}
       </div>
       {error && (
-        <div className="px-8 pb-3">
+        <div className="px-5 pb-3">
           <ErrorNote error={error instanceof ApiError && error.code === "not_connected" ? "Gmail isn't connected yet. Connect it in Settings." : error} />
         </div>
       )}
@@ -126,7 +126,7 @@ export default function Inbox() {
               )}
             >
               <div className="flex items-center gap-2">
-                <span className="flex-1 truncate text-sm font-semibold text-base">{e.from_name || e.from_email}</span>
+                <span className="flex-1 truncate text-sm font-semibold text-fg">{e.from_name || e.from_email}</span>
                 <span className="shrink-0 text-[11px] text-subtle">{timeAgo(e.received_at)}</span>
               </div>
               <div className="mt-0.5 truncate text-sm text-muted">{e.subject}</div>
@@ -229,10 +229,10 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-8 py-6">
+    <div className="mx-auto max-w-3xl px-5 py-6">
       <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
-          <h2 className="text-xl font-semibold text-base">{email.subject}</h2>
+          <h2 className="text-xl font-semibold text-fg">{email.subject}</h2>
           <div className="mt-1 text-sm text-muted">
             {email.from_name} <span className="text-subtle">&lt;{email.from_email}&gt;</span> · {timeAgo(email.received_at)}
           </div>
@@ -247,14 +247,14 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
           {email.reason}
         </div>
       )}
-      <div className="selectable mt-5 whitespace-pre-wrap rounded-2xl border border-base bg-base-2 px-5 py-4 text-sm leading-relaxed text-base">
+      <div className="selectable mt-5 whitespace-pre-wrap rounded-xl border border-base bg-base-2 px-5 py-4 text-sm leading-relaxed text-fg">
         {email.body || email.snippet}
       </div>
 
-      <div className="mt-6 rounded-2xl border border-accent/40 bg-base-2">
+      <div className="mt-6 rounded-xl border border-accent/40 bg-base-2">
         <div className="flex items-center gap-2 border-b border-base px-4 py-2.5">
           <Sparkles className="h-4 w-4 text-accent" />
-          <span className="text-sm font-medium text-base">Reply</span>
+          <span className="text-sm font-medium text-fg">Reply</span>
           <div className="flex flex-1 flex-wrap gap-1">
             {email.draft_sources.map((s) => (
               <Chip key={s} tone="accent">
@@ -278,7 +278,7 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
             onChange={(e) => setDraft(e.target.value)}
             rows={10}
             placeholder="Write a reply…"
-            className="block w-full resize-y bg-transparent px-4 py-3 text-sm leading-relaxed text-base placeholder:text-subtle focus:outline-none"
+            className="block w-full resize-y bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none"
           />
         )}
         <div className="flex items-center justify-between border-t border-base px-4 py-2.5">

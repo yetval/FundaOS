@@ -77,15 +77,15 @@ export default function CommandBar() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]"
+            className="fixed inset-0 z-50 bg-black/45"
             onClick={() => setCommandOpen(false)}
           />
           <motion.div
             initial={{ opacity: 0, y: -12, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -12, scale: 0.98 }}
-            transition={{ duration: 0.16 }}
-            className="fixed left-1/2 top-[14vh] z-50 w-[640px] max-w-[92vw] -translate-x-1/2 overflow-hidden rounded-2xl border border-base bg-base-2 shadow-2xl"
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed left-1/2 top-[10vh] z-50 w-[640px] max-w-[92vw] -translate-x-1/2 overflow-hidden rounded-xl border border-base bg-base-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
           >
             <div className="flex items-center gap-3 border-b border-base px-4 py-3.5">
               <Search className="h-5 w-5 text-subtle" />
@@ -95,7 +95,7 @@ export default function CommandBar() {
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={onKey}
                 placeholder="Ask about your business, or jump somewhere…"
-                className="flex-1 bg-transparent text-base text-[15px] placeholder:text-subtle focus:outline-none"
+                className="flex-1 bg-transparent text-fg text-[15px] placeholder:text-subtle focus:outline-none"
               />
               <kbd className="rounded border border-base px-1.5 text-[10px] text-subtle">esc</kbd>
             </div>
@@ -108,8 +108,8 @@ export default function CommandBar() {
                     onMouseEnter={() => setIndex(i)}
                     onClick={() => run(i)}
                     className={cn(
-                      "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm",
-                      i === index ? "bg-accent-soft text-base" : "text-muted",
+                      "flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-[13px]",
+                      i === index ? "bg-base-3 text-fg" : "text-muted",
                     )}
                   >
                     <Icon className={cn("h-4 w-4 shrink-0", opt.kind === "ask" ? "text-accent" : "text-subtle")} />

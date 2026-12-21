@@ -17,10 +17,10 @@ export function Button({
       {...rest}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
+        "inline-flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed",
         variant === "primary" && "bg-accent text-on-accent hover:brightness-110",
-        variant === "secondary" && "border border-base bg-base-2 text-muted hover:text-base hover:bg-base-3",
-        variant === "ghost" && "text-muted hover:text-base hover:bg-base-3",
+        variant === "secondary" && "border border-base bg-base-2 text-muted hover:text-fg hover:bg-base-3",
+        variant === "ghost" && "text-muted hover:text-fg hover:bg-base-3",
         variant === "danger" && "bg-bad text-white hover:brightness-110",
         className,
       )}
@@ -32,7 +32,7 @@ export function Button({
 }
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("rounded-2xl border border-base bg-base-2", className)}>{children}</div>;
+  return <div className={cn("rounded-xl border border-base bg-base-2", className)}>{children}</div>;
 }
 
 export function Spinner({ className }: { className?: string }) {
@@ -84,9 +84,9 @@ export function StatusDot({ status }: { status: "up" | "down" | "unknown" }) {
 
 export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4 px-8 pt-8 pb-5">
+    <div className="flex flex-wrap items-end justify-between gap-4 px-5 pb-5 pt-7">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight text-base">{title}</h1>
+        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-fg">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}

@@ -1,9 +1,9 @@
-import { CheckCircle2, FileText, Send, Sparkles } from "lucide-react";
+import { CheckCircle2, Send, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button, Card, Chip, ErrorNote, PageHeader, Spinner } from "../components/ui";
 import { api, type InvestorUpdate } from "../lib/api";
-import { cn, money } from "../lib/utils";
+import { money } from "../lib/utils";
 
 export default function Updates() {
   const [params, setParams] = useSearchParams();
@@ -57,27 +57,27 @@ export default function Updates() {
           </Button>
         }
       />
-      <div className="flex min-h-0 flex-1 border-t border-base">
-        <div className="w-64 shrink-0 overflow-y-auto border-r border-base p-3">
-          {updates === null && <Spinner className="m-4" />}
-          {updates?.length === 0 && <div className="p-4 text-sm text-subtle">No updates yet.</div>}
-          {updates?.map((u) => (
-            <button
-              key={u.id}
-              onClick={() => setCurrent(u)}
-              className={cn(
-                "mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm",
-                current?.id === u.id ? "bg-accent-soft text-accent" : "text-muted hover:bg-base-2",
-              )}
-            >
-              <FileText className="h-4 w-4 shrink-0" />
-              <span className="flex-1 truncate">{u.period}</span>
-              {u.status === "sent" ? <Chip tone="good">sent</Chip> : <Chip>draft</Chip>}
-            </button>
-          ))}
-        </div>
-        <div className="min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-3xl px-8 py-6">
+      <div className="min-h-0 flex-1 overflow-y-auto border-t border-base">
+          <div className="mx-auto max-w-3xl px-5 py-6">
+            {updates === null && (
+              <div className="mb-4 h-8 w-64 animate-pulse rounded-lg bg-base-3" aria-busy="true" />
+            )}
+            {updates && updates.length > 1 && (
+              <label className="mb-4 flex items-center gap-2 text-[13px] text-subtle">
+                Version
+                <select
+                  value={current?.id ?? ""}
+                  onChange={(e) => setCurrent(updates.find((u) => u.id === Number(e.target.value)) ?? null)}
+                  className="rounded-md border border-base bg-base-2 px-2 py-1 text-[13px] text-fg outline-none focus:border-[rgb(var(--accent))]"
+                >
+                  {updates.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.period} · {u.status === "sent" ? "sent" : "draft"} · {new Date(u.created_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <ErrorNote error={error} className="mb-4" />
             {generating && (
               <Card className="flex items-center gap-3 px-5 py-6 text-sm text-muted">
@@ -96,12 +96,11 @@ export default function Updates() {
             )}
             {!generating && !current && updates?.length === 0 && (
               <Card className="px-6 py-10 text-center">
-                <div className="text-base font-medium text-base">Your first update takes one click.</div>
+                <div className="text-fg font-medium text-fg">Your first update takes one click.</div>
                 <p className="mt-1 text-sm text-muted">FundaOS writes it from real data: metrics, wins, lowlights and asks.</p>
               </Card>
             )}
           </div>
-        </div>
       </div>
     </div>
   );
@@ -160,7 +159,7 @@ function Editor({ update, onChange }: { update: InvestorUpdate; onChange: (u: In
         onChange={(e) => setSubject(e.target.value)}
         onBlur={() => !sent && void save()}
         disabled={sent}
-        className="w-full rounded-xl border border-base bg-base-2 px-4 py-3 text-lg font-semibold text-base focus:outline-none"
+        className="w-full rounded-xl border border-base bg-base-2 px-4 py-3 text-lg font-semibold text-fg focus:outline-none"
       />
       <textarea
         value={body}
@@ -168,7 +167,7 @@ function Editor({ update, onChange }: { update: InvestorUpdate; onChange: (u: In
         onBlur={() => !sent && void save()}
         disabled={sent}
         rows={22}
-        className="mt-3 w-full resize-y rounded-xl border border-base bg-base-2 px-4 py-3 text-sm leading-relaxed text-base focus:outline-none"
+        className="mt-3 w-full resize-y rounded-xl border border-base bg-base-2 px-4 py-3 text-sm leading-relaxed text-fg focus:outline-none"
       />
       <div className="mt-3">
         <label className="text-xs font-medium text-subtle">Send to (investors are Bcc'd)</label>
@@ -178,7 +177,7 @@ function Editor({ update, onChange }: { update: InvestorUpdate; onChange: (u: In
           onBlur={() => !sent && void save()}
           disabled={sent}
           placeholder="dana@fund.vc, alex@angel.com"
-          className="mt-1 w-full rounded-xl border border-base bg-base-2 px-4 py-2.5 text-sm text-base focus:outline-none"
+          className="mt-1 w-full rounded-xl border border-base bg-base-2 px-4 py-2.5 text-sm text-fg focus:outline-none"
         />
       </div>
       <ErrorNote error={error} className="mt-3" />

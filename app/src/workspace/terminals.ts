@@ -70,7 +70,7 @@ function session(panelId: string): Session {
   const host = document.createElement("div");
   host.className = "h-full w-full";
   const term = new Terminal({
-    fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+    fontFamily: '"Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace',
     fontSize: 13,
     lineHeight: 1.2,
     cursorBlink: true,

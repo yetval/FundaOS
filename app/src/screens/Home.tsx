@@ -7,7 +7,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, ErrorNote } from "../components/ui";
 import { api, type BusinessType, type Workspace, type WorkspaceLayoutItem, type WorkspacePanel } from "../lib/api";
 import { useApp } from "../lib/app";
-import { greeting } from "../lib/utils";
+import { cn, greeting } from "../lib/utils";
 import {
   BUSINESS_BY_ID,
   BUSINESS_TYPES,
@@ -83,10 +83,10 @@ function PanelFrame({
   const full = FULL_PAGE[panel.type];
 
   return (
-    <div className="group/panel flex h-full flex-col overflow-hidden rounded-2xl border border-base bg-base-2">
-      <div className="panel-drag flex cursor-grab items-center gap-2 px-3 pb-2 pt-2.5 active:cursor-grabbing">
-        <GripVertical className="h-3.5 w-3.5 shrink-0 text-subtle opacity-0 transition-opacity group-hover/panel:opacity-100" />
-        <Icon className="h-3.5 w-3.5 shrink-0 text-accent" />
+    <div className="group/panel flex h-full flex-col overflow-hidden rounded-xl border border-base bg-base-2">
+      <div className="panel-drag flex h-10 shrink-0 cursor-grab items-center gap-2 px-3 active:cursor-grabbing">
+        <Icon className="h-4 w-4 shrink-0 text-subtle group-hover/panel:hidden" />
+        <GripVertical className="hidden h-4 w-4 shrink-0 text-subtle group-hover/panel:block" />
         {editing ? (
           <input
             autoFocus
@@ -101,20 +101,20 @@ function PanelFrame({
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
               if (e.key === "Escape") setEditing(false);
             }}
-            className="panel-no-drag min-w-0 flex-1 rounded border border-accent bg-base px-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-base outline-none"
+            className="panel-no-drag min-w-0 flex-1 rounded border border-accent bg-base px-1 text-[13px] font-semibold text-fg outline-none"
           />
         ) : (
           <span
             onDoubleClick={() => setEditing(true)}
             title="Double-click to rename"
-            className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-subtle"
+            className="min-w-0 flex-1 truncate text-[13px] font-semibold text-fg"
           >
             {title}
           </span>
         )}
         <div className="panel-no-drag flex items-center gap-0.5 opacity-0 transition-opacity group-hover/panel:opacity-100">
           {full && (
-            <button onClick={() => navigate(full)} title="Open full page" className="rounded p-1 text-subtle hover:bg-base-3 hover:text-base">
+            <button onClick={() => navigate(full)} title="Open full page" className="rounded p-1 text-subtle hover:bg-base-3 hover:text-fg">
               <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           )}
@@ -123,12 +123,12 @@ function PanelFrame({
               <button onClick={onRemove} className="rounded bg-bad px-1.5 py-0.5 font-medium text-white">
                 Remove
               </button>
-              <button onClick={() => setConfirming(false)} className="rounded px-1 py-0.5 text-subtle hover:text-base">
+              <button onClick={() => setConfirming(false)} className="rounded px-1 py-0.5 text-subtle hover:text-fg">
                 Keep
               </button>
             </span>
           ) : (
-            <button onClick={() => setConfirming(true)} title="Remove panel" className="rounded p-1 text-subtle hover:bg-base-3 hover:text-base">
+            <button onClick={() => setConfirming(true)} title="Remove panel" className="rounded p-1 text-subtle hover:bg-base-3 hover:text-fg">
               <X className="h-3.5 w-3.5" />
             </button>
           )}
@@ -141,150 +141,112 @@ function PanelFrame({
   );
 }
 
-// ---- Add panel sheet ----
+// ---- Panel library (inline, above the board) ----
 
-function PanelCard({ def, onAdd, disabled }: { def: PanelDef; onAdd: () => void; disabled: boolean }) {
-  const Icon = def.icon;
-  return (
-    <div className="flex items-start gap-3 rounded-xl border border-base bg-base px-3 py-3">
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
-        <Icon className="h-4 w-4" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium text-base">{def.name}</div>
-        <div className="mt-0.5 text-xs leading-relaxed text-muted">{def.description}</div>
-      </div>
-      <button
-        onClick={onAdd}
-        disabled={disabled}
-        className="shrink-0 rounded-lg border border-base px-2.5 py-1 text-xs text-muted hover:border-accent/60 hover:text-base disabled:cursor-default disabled:opacity-50"
-      >
-        {disabled ? (
-          <span className="flex items-center gap-1">
-            <Check className="h-3 w-3" /> Added
-          </span>
-        ) : (
-          "Add"
-        )}
-      </button>
-    </div>
-  );
-}
-
-function AddPanelSheet({
-  open,
-  onClose,
+function PanelLibrary({
   workspace,
   business,
   onBusiness,
   onAdd,
   onReset,
+  onClose,
 }: {
-  open: boolean;
-  onClose: () => void;
   workspace: Workspace;
   business: BusinessType;
   onBusiness: (b: BusinessType) => void;
   onAdd: (def: PanelDef) => void;
   onReset: () => void;
+  onClose: () => void;
 }) {
   const [confirmReset, setConfirmReset] = useState(false);
   const present = new Set(workspace.panels.map((p) => p.type));
-  const suggestedTypes = [...new Set(BUSINESS_BY_ID[business].panels.map((p) => p.type))];
-  const suggested = suggestedTypes.map((t) => PANEL_BY_TYPE[t]).filter(Boolean);
-  const others = PANELS.filter((p) => !suggestedTypes.includes(p.type));
+  const suggestedTypes = new Set(BUSINESS_BY_ID[business].panels.map((p) => p.type));
+  const ordered = [...PANELS.filter((p) => suggestedTypes.has(p.type)), ...PANELS.filter((p) => !suggestedTypes.has(p.type))];
   const isAdded = (d: PanelDef) => !d.multiple && present.has(d.type);
 
-  useEffect(() => {
-    if (!open) setConfirmReset(false);
-  }, [open]);
-
   return (
-    <AnimatePresence>
-      {open && (
-        <>
-          <motion.div
-            className="fixed inset-0 z-30 bg-black/30"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-          />
-          <motion.aside
-            initial={{ x: 420 }}
-            animate={{ x: 0 }}
-            exit={{ x: 420 }}
-            transition={{ type: "spring", damping: 30, stiffness: 300 }}
-            className="fixed bottom-0 right-0 top-0 z-40 flex w-[400px] flex-col border-l border-base bg-base-2"
-          >
-            <div className="flex items-center justify-between border-b border-base px-5 py-4">
-              <div className="font-semibold text-base">Add a panel</div>
-              <button onClick={onClose} className="rounded p-1 text-subtle hover:text-base">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
-              <label className="block">
-                <span className="text-xs font-medium text-muted">Your business</span>
-                <select
-                  value={business}
-                  onChange={(e) => onBusiness(e.target.value as BusinessType)}
-                  className="mt-1 w-full rounded-lg border border-base bg-base px-3 py-2 text-sm text-base outline-none focus:border-accent"
+    <motion.section
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: "auto" }}
+      exit={{ opacity: 0, height: 0 }}
+      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+      className="overflow-hidden"
+      aria-label="Add a panel"
+    >
+      <div className="mb-4 rounded-xl border border-base bg-base-2">
+        <div className="flex flex-wrap items-center gap-3 border-b border-base px-4 py-3">
+          <h2 className="text-[14px] font-semibold text-fg">Add a panel</h2>
+          <label className="ml-2 flex items-center gap-2 text-[13px] text-subtle">
+            Suggestions for
+            <select
+              value={business}
+              onChange={(e) => onBusiness(e.target.value as BusinessType)}
+              className="rounded-md border border-base bg-base px-2 py-1 text-[13px] text-fg outline-none focus:border-[rgb(var(--accent))]"
+            >
+              {BUSINESS_TYPES.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="ml-auto flex items-center gap-2">
+            {confirmReset ? (
+              <>
+                <span className="text-[13px] text-muted">Replace this board? Notes and links on it are lost.</span>
+                <Button variant="danger" onClick={() => { onReset(); setConfirmReset(false); }}>
+                  Replace board
+                </Button>
+                <Button variant="ghost" onClick={() => setConfirmReset(false)}>
+                  Cancel
+                </Button>
+              </>
+            ) : (
+              <Button variant="ghost" onClick={() => setConfirmReset(true)}>
+                Start over with this layout
+              </Button>
+            )}
+            <button onClick={onClose} title="Close" className="rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+        <ul className="grid grid-cols-1 divide-y divide-[rgb(var(--border))] md:grid-cols-2 md:divide-y-0 xl:grid-cols-3">
+          {ordered.map((d) => {
+            const Icon = d.icon;
+            const added = isAdded(d);
+            const suggested = suggestedTypes.has(d.type);
+            return (
+              <li key={d.type}>
+                <button
+                  onClick={() => onAdd(d)}
+                  disabled={added}
+                  className="group flex h-full w-full items-start gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-base-3 disabled:cursor-default disabled:hover:bg-transparent"
                 >
-                  {BUSINESS_TYPES.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <section>
-                <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-subtle">
-                  Suggested for {BUSINESS_BY_ID[business].name}
-                </div>
-                <div className="space-y-2">
-                  {suggested.map((d) => (
-                    <PanelCard key={d.type} def={d} disabled={isAdded(d)} onAdd={() => onAdd(d)} />
-                  ))}
-                </div>
-              </section>
-              <section>
-                <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-subtle">More panels</div>
-                <div className="space-y-2">
-                  {others.map((d) => (
-                    <PanelCard key={d.type} def={d} disabled={isAdded(d)} onAdd={() => onAdd(d)} />
-                  ))}
-                </div>
-              </section>
-            </div>
-            <div className="border-t border-base px-5 py-4">
-              {confirmReset ? (
-                <div className="flex items-center gap-2 text-sm">
-                  <span className="flex-1 text-muted">Replace your board? Notes and links on it will be lost.</span>
-                  <Button
-                    variant="danger"
-                    className="px-2.5 py-1 text-xs"
-                    onClick={() => {
-                      onReset();
-                      setConfirmReset(false);
-                    }}
-                  >
-                    Replace
-                  </Button>
-                  <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setConfirmReset(false)}>
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <button onClick={() => setConfirmReset(true)} className="text-sm text-muted hover:text-base">
-                  Reset board to the {BUSINESS_BY_ID[business].name} layout
+                  <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", suggested ? "text-accent" : "text-subtle")} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2 text-[13px] font-medium text-fg">
+                      {d.name}
+                      {suggested && !added && <span className="text-[11px] font-normal text-accent">Suggested</span>}
+                    </span>
+                    <span className="mt-0.5 block text-[12px] leading-snug text-subtle">{d.description}</span>
+                  </span>
+                  <span className="mt-0.5 shrink-0 text-[12px] text-subtle group-enabled:group-hover:text-fg">
+                    {added ? (
+                      <span className="flex items-center gap-1">
+                        <Check className="h-3.5 w-3.5" /> On board
+                      </span>
+                    ) : (
+                      <Plus className="h-4 w-4" />
+                    )}
+                  </span>
                 </button>
-              )}
-            </div>
-          </motion.aside>
-        </>
-      )}
-    </AnimatePresence>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </motion.section>
   );
 }
 
@@ -402,39 +364,51 @@ export default function Home() {
 
   const firstName = (me?.name || "").split(" ")[0];
 
+  const today = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+
   return (
-    <div className="px-6 pb-16 pt-8">
-      <div className="mb-4 flex items-end justify-between gap-4 px-1">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-base">
+    <div className="px-5 pb-16 pt-6">
+      <div className="mb-4 flex items-center justify-between gap-4">
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-fg">
             {greeting()}
-            {firstName ? `, ${firstName}` : ""}.
+            {firstName ? `, ${firstName}` : ""}
           </h1>
-          <p className="mt-1 text-sm text-muted">
-            {me?.company_name ? `${me.company_name} · ` : ""}Drag panels by their title, resize from the corner.
-          </p>
+          <span className="text-[13px] text-subtle">{today}</span>
         </div>
-        <Button variant="primary" onClick={() => setSheetOpen(true)}>
+        <Button variant={sheetOpen ? "secondary" : "primary"} onClick={() => setSheetOpen((o) => !o)} aria-expanded={sheetOpen}>
           <Plus className="h-4 w-4" /> Add panel
         </Button>
       </div>
+      <AnimatePresence initial={false}>
+        {sheetOpen && (
+          <PanelLibrary
+            workspace={workspace}
+            business={business}
+            onBusiness={(b) => void changeBusiness(b)}
+            onAdd={addPanel}
+            onReset={resetBoard}
+            onClose={() => setSheetOpen(false)}
+          />
+        )}
+      </AnimatePresence>
       <ErrorNote error={saveError} className="mb-3" />
 
       <div ref={containerRef} className="select-none">
         {workspace.panels.length === 0 && (
           <button
             onClick={() => setSheetOpen(true)}
-            className="flex h-60 w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-base text-sm text-subtle hover:border-accent/50 hover:text-base"
+            className="flex h-60 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-base text-[13px] text-subtle transition-colors duration-150 hover:text-fg"
           >
             <LayoutGrid className="h-5 w-5" />
-            Your board is empty. Add a panel.
+            Your board is empty. Add the panels you check every day, like revenue, inbox or a terminal.
           </button>
         )}
         {mounted && workspace.panels.length > 0 && (
           <ReactGridLayout
             width={width}
             layout={layout}
-            gridConfig={{ cols: GRID_COLS, rowHeight: 36, margin: [12, 12], containerPadding: [0, 0] }}
+            gridConfig={{ cols: GRID_COLS, rowHeight: 36, margin: [10, 10], containerPadding: [0, 0] }}
             dragConfig={{ enabled: true, handle: ".panel-drag", cancel: ".panel-no-drag", enableUserSelectHack: false }}
             resizeConfig={{ enabled: true, handles: ["se"], enableUserSelectHack: false }}
             compactor={verticalCompactor}
@@ -454,15 +428,6 @@ export default function Home() {
         )}
       </div>
 
-      <AddPanelSheet
-        open={sheetOpen}
-        onClose={() => setSheetOpen(false)}
-        workspace={workspace}
-        business={business}
-        onBusiness={(b) => void changeBusiness(b)}
-        onAdd={addPanel}
-        onReset={resetBoard}
-      />
     </div>
   );
 }

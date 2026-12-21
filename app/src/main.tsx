@@ -14,6 +14,8 @@ import SignIn from "./screens/SignIn";
 import Systems from "./screens/Systems";
 import Home from "./screens/Home";
 import Updates from "./screens/Updates";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./index.css";
 
 if (localStorage.getItem("fundaos.theme") === "light") {
@@ -71,7 +73,6 @@ function Boot() {
       <Center>
         <StatusPanel
           icon={<ServerCrash className="h-7 w-7" />}
-          eyebrow="Server"
           title="Can't reach your FundaOS server"
           description={error.message}
           detail={`API address: ${apiUrl()}. Start the backend (docker compose up) or change the address in Settings.`}
@@ -88,9 +89,9 @@ function Boot() {
           <input
             value={server}
             onChange={(e) => setServer(e.target.value)}
-            className="flex-1 rounded-xl border border-base bg-base-2 px-4 py-2.5 text-sm text-base focus:outline-none"
+            className="flex-1 rounded-xl border border-base bg-base-2 px-4 py-2.5 text-sm text-fg focus:outline-none"
           />
-          <button type="submit" className="rounded-xl border border-base bg-base-2 px-4 text-sm text-muted hover:text-base">
+          <button type="submit" className="rounded-xl border border-base bg-base-2 px-4 text-sm text-muted hover:text-fg">
             Use this server
           </button>
         </form>

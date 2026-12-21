@@ -31,7 +31,7 @@ export function NotesPanel({ panel, setConfig }: PanelProps) {
         }, 700);
       }}
       placeholder="Write anything. It saves as you type."
-      className="h-full w-full resize-none bg-transparent px-4 pb-4 text-sm leading-relaxed text-base outline-none placeholder:text-subtle"
+      className="h-full w-full resize-none bg-transparent px-4 pb-4 text-sm leading-relaxed text-fg outline-none placeholder:text-subtle"
     />
   );
 }

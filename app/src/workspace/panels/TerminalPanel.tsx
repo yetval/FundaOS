@@ -48,7 +48,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
           {cfg.cwd ? ` · ${cfg.cwd}` : ""}
         </span>
         {running && (
-          <button onClick={() => void terminals.stop(panel.id)} title="Stop" className="rounded p-1 hover:bg-base-3 hover:text-base">
+          <button onClick={() => void terminals.stop(panel.id)} title="Stop" className="rounded p-1 hover:bg-base-3 hover:text-fg">
             <Square className="h-3 w-3" />
           </button>
         )}
@@ -56,7 +56,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
           <>
             <button
               onClick={() => void terminals.start(panel.id, { command: cfg.command, cwd: cfg.cwd })}
-              className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-base"
+              className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg"
             >
               <RotateCcw className="h-3 w-3" /> Restart
             </button>
@@ -67,7 +67,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                   if (host.current) terminals.attach(panel.id, host.current);
                 });
               }}
-              className="rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-base"
+              className="rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg"
             >
               Change
             </button>
@@ -89,7 +89,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                       key={p.id}
                       onClick={() => launch(p.id, p.command)}
                       className={cn(
-                        "flex items-center gap-1.5 rounded-lg border border-base px-3 py-1.5 text-sm text-base hover:border-accent/60",
+                        "flex items-center gap-1.5 rounded-lg border border-base px-3 py-1.5 text-sm text-fg hover:border-accent/60",
                         p.id === "claude" && "border-accent/50 bg-accent-soft",
                       )}
                     >
@@ -108,7 +108,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                     value={custom}
                     onChange={(e) => setCustom(e.target.value)}
                     placeholder="Or run a command, e.g. npm run dev"
-                    className="min-w-0 flex-1 rounded-lg border border-base bg-base px-3 py-1.5 font-mono text-xs text-base outline-none focus:border-accent"
+                    className="min-w-0 flex-1 rounded-lg border border-base bg-base px-3 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
                   />
                   <button type="submit" disabled={!custom.trim()} className="rounded-lg bg-accent px-3 text-xs font-medium text-on-accent disabled:opacity-40">
                     Run
@@ -120,7 +120,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                     value={cwd}
                     onChange={(e) => setCwd(e.target.value)}
                     placeholder="Folder (defaults to your home folder)"
-                    className="min-w-0 flex-1 bg-transparent font-mono text-xs text-base outline-none placeholder:text-subtle"
+                    className="min-w-0 flex-1 bg-transparent font-mono text-xs text-fg outline-none placeholder:text-subtle"
                   />
                 </label>
                 <p className="max-w-sm text-center text-[11px] text-subtle">

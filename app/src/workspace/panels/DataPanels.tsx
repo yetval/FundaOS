@@ -1,7 +1,7 @@
 import { Activity, ArrowRight, Code2, GitCommit, GitPullRequest, Mail, RefreshCw, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Button, Chip, ErrorNote, Spinner, StatusDot } from "../../components/ui";
+import { Button, Chip, ErrorNote, StatusDot } from "../../components/ui";
 import { api, type BriefItem, type Metrics } from "../../lib/api";
 import { useApp } from "../../lib/app";
 import { useAsync } from "../../lib/useAsync";
@@ -15,8 +15,13 @@ function Empty({ children }: { children: React.ReactNode }) {
 
 function Loading() {
   return (
-    <div className="flex h-full items-center justify-center">
-      <Spinner />
+    <div className="space-y-3 px-4 pt-1" aria-busy="true">
+      {[78, 62, 70].map((w, i) => (
+        <div key={i} className="space-y-1.5">
+          <div className="h-3 animate-pulse rounded bg-base-3" style={{ width: `${w}%` }} />
+          <div className="h-2.5 animate-pulse rounded bg-base-3" style={{ width: `${w - 25}%` }} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -50,24 +55,26 @@ export function BriefPanel() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-start justify-between gap-3 px-4 pb-2">
-        <p className="text-[15px] font-medium leading-snug text-base">
+        <p className="text-[15px] font-medium leading-snug tracking-[-0.01em] text-fg">
           {brief.data ? brief.data.headline : brief.loading ? "Putting your day together…" : "No brief yet today."}
         </p>
         <button
           onClick={refresh}
           disabled={refreshing}
           title="Refresh"
-          className="shrink-0 rounded-md p-1 text-subtle hover:bg-base-3 hover:text-base disabled:opacity-50"
+          className="shrink-0 rounded-md p-1 text-subtle hover:bg-base-3 hover:text-fg disabled:opacity-50"
         >
           <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
         </button>
       </div>
       <ErrorNote error={error || brief.error} className="mx-4 mb-2" />
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {!brief.data && !brief.loading && (
-          <Button variant="secondary" onClick={refresh} loading={refreshing} className="w-full">
-            Generate today's brief
-          </Button>
+          <div className="px-2">
+            <Button variant="secondary" onClick={refresh} loading={refreshing} className="w-full">
+              Generate today's brief
+            </Button>
+          </div>
         )}
         {brief.data?.items.map((item, i) => {
           const Icon = KIND_ICON[item.kind] ?? Sparkles;
@@ -77,21 +84,30 @@ export function BriefPanel() {
               key={`${brief.data!.id}-${i}`}
               onClick={() => target && navigate(target)}
               className={cn(
-                "group flex w-full items-start gap-3 rounded-xl border border-base bg-base px-3 py-2.5 text-left",
-                target && "hover:border-accent/50",
-                item.priority === "high" && "border-l-[3px] border-l-[rgb(var(--accent))]",
+                "group flex w-full items-start gap-3 rounded-lg px-2 py-2.5 text-left transition-colors duration-150",
+                target ? "hover:bg-base-3" : "cursor-default",
               )}
             >
-              <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", item.priority === "high" ? "text-accent" : "text-subtle")} />
+              <span
+                className={cn(
+                  "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
+                  item.priority === "high" ? "bg-accent-soft text-accent" : "bg-base-3 text-subtle",
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" />
+              </span>
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold text-base">{item.title}</div>
-                <div className="mt-0.5 text-xs leading-relaxed text-muted">{item.detail}</div>
+                <div className="flex items-center gap-2 text-[13px] font-semibold text-fg">
+                  {item.title}
+                  {item.priority === "high" && <span className="text-[11px] font-medium text-accent">Needs you</span>}
+                </div>
+                <div className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-muted">{item.detail}</div>
               </div>
               {target && <ArrowRight className="mt-1 h-3.5 w-3.5 shrink-0 text-subtle opacity-0 group-hover:opacity-100" />}
             </button>
           );
         })}
-        {brief.data && <div className="pt-1 text-[11px] text-subtle">Updated {timeAgo(brief.data.created_at)}</div>}
+        {brief.data && <div className="px-2 pt-1 text-[11px] text-subtle">Updated {timeAgo(brief.data.created_at)}</div>}
       </div>
     </div>
   );
@@ -101,10 +117,10 @@ export function BriefPanel() {
 
 function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: React.ReactNode; tone?: "bad" }) {
   return (
-    <div className="min-w-[130px] flex-1 rounded-xl border border-base bg-base px-4 py-2.5">
-      <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-subtle">{label}</div>
-      <div className={cn("mt-1 text-xl font-semibold tabular-nums text-base", tone === "bad" && "text-bad")}>{value}</div>
-      {sub && <div className="mt-0.5 truncate text-[11px] text-muted">{sub}</div>}
+    <div className="min-w-[140px] flex-1 px-4 py-1">
+      <div className="text-[12px] text-subtle">{label}</div>
+      <div className={cn("tabular mt-0.5 text-[22px] font-semibold tracking-[-0.02em] text-fg", tone === "bad" && "text-bad")}>{value}</div>
+      {sub && <div className="mt-0.5 truncate text-[12px] text-muted">{sub}</div>}
     </div>
   );
 }
@@ -123,7 +139,7 @@ export function MetricsPanel() {
   if (!m.connected) return <Empty>Connect Stripe in Settings to see MRR, new customers and churn.</Empty>;
   const change = m.mrr_change_pct;
   return (
-    <div className="flex h-full flex-wrap content-start gap-2 overflow-y-auto px-4 pb-4">
+    <div className="flex h-full flex-wrap content-start gap-y-3 divide-x divide-[rgb(var(--border))] overflow-y-auto pb-3">
       <Tile
         label="MRR"
         value={money(m.mrr, m.currency)}
@@ -177,7 +193,7 @@ export function RunwayPanel() {
   const pct = months === null ? 100 : Math.min(100, (months / 24) * 100);
   return (
     <div className="flex h-full flex-col justify-center px-4 pb-4">
-      <div className={cn("text-4xl font-semibold tabular-nums text-base", low && "text-bad")}>{runwayLabel(m)}</div>
+      <div className={cn("tabular text-[34px] font-semibold tracking-[-0.03em] text-fg", low && "text-bad")}>{runwayLabel(m)}</div>
       <div className="mt-1 text-xs text-muted">
         {money(m.cash_on_hand)} cash · {m.net_burn !== undefined && m.net_burn > 0 ? `${money(m.net_burn)} net burn / mo` : "not burning cash"}
       </div>
@@ -215,7 +231,7 @@ export function InboxPanel() {
           <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", e.lane === "urgent" ? "bg-accent" : "bg-base-3")} />
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline justify-between gap-2">
-              <span className="truncate text-sm font-medium text-base">{e.from_name || e.from_email}</span>
+              <span className="truncate text-[13px] font-medium text-fg">{e.from_name || e.from_email}</span>
               <span className="shrink-0 text-[11px] text-subtle">{timeAgo(e.received_at)}</span>
             </div>
             <div className="truncate text-xs text-muted">{e.summary || e.subject}</div>
@@ -251,8 +267,8 @@ export function SystemsPanel() {
         {d.monitors.map((m) => (
           <button key={m.id} onClick={() => navigate("/systems")} className="flex w-full items-center gap-2.5 text-left">
             <StatusDot status={m.status} />
-            <span className="flex-1 truncate text-sm text-base">{m.name}</span>
-            <span className="text-xs tabular-nums text-subtle">
+            <span className="flex-1 truncate text-[13px] text-fg">{m.name}</span>
+            <span className="tabular text-[12px] text-subtle">
               {m.uptime_24h !== null ? `${m.uptime_24h}%` : ""} {m.latency_ms !== null ? `· ${m.latency_ms}ms` : ""}
             </span>
           </button>
@@ -264,9 +280,9 @@ export function SystemsPanel() {
             <button
               key={i.id}
               onClick={() => navigate(`/systems?incident=${i.id}`)}
-              className="block w-full rounded-lg bg-base px-3 py-2 text-left text-xs text-muted hover:text-base"
+              className="-mx-2 block w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left text-[12px] text-muted transition-colors duration-150 hover:bg-base-3 hover:text-fg"
             >
-              <span className={cn("font-medium", i.resolved_at ? "text-base" : "text-bad")}>
+              <span className={cn("font-medium", i.resolved_at ? "text-fg" : "text-bad")}>
                 {i.monitor} {i.resolved_at ? "was down" : "is down"}
               </span>{" "}
               · {timeAgo(i.started_at)}
@@ -293,9 +309,7 @@ export function GithubPanel() {
   if (prs.length === 0 && commits.length === 0) return <Empty>Nothing shipped in the last 7 days.</Empty>;
   return (
     <div className="h-full overflow-y-auto px-2 pb-3">
-      <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-subtle">
-        {prs.length} merged this week
-      </div>
+      <div className="px-2 pb-1 text-[12px] text-subtle">{prs.length} merged this week</div>
       {prs.map((p) => (
         <button
           key={`${p.repo}#${p.number}`}
@@ -304,14 +318,14 @@ export function GithubPanel() {
         >
           <GitPullRequest className="mt-0.5 h-3.5 w-3.5 shrink-0 text-good" />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm text-base">{p.title}</div>
+            <div className="truncate text-[13px] text-fg">{p.title}</div>
             <div className="text-[11px] text-subtle">
               #{p.number} · {p.repo} · {timeAgo(p.merged_at)}
             </div>
           </div>
         </button>
       ))}
-      {commits.length > 0 && <div className="px-2 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-subtle">Commits</div>}
+      {commits.length > 0 && <div className="px-2 pb-1 pt-3 text-[12px] text-subtle">Recent commits</div>}
       {commits.slice(0, 10).map((c) => (
         <button
           key={`${c.repo}-${c.sha}`}
@@ -320,7 +334,7 @@ export function GithubPanel() {
         >
           <GitCommit className="mt-0.5 h-3.5 w-3.5 shrink-0 text-subtle" />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm text-base">{c.message.split("\n")[0]}</div>
+            <div className="truncate text-[13px] text-fg">{c.message.split("\n")[0]}</div>
             <div className="text-[11px] text-subtle">
               {c.author ?? "unknown"} · {timeAgo(c.date)}
             </div>
@@ -345,12 +359,12 @@ export function InvestorsPanel() {
       <div className="text-sm text-muted">
         {latest?.status === "draft" ? (
           <>
-            <div className="font-medium text-base">{latest.subject}</div>
+            <div className="font-medium text-fg">{latest.subject}</div>
             <div className="mt-0.5 text-xs">Draft ready, waiting for your review.</div>
           </>
         ) : lastSent ? (
           <>
-            Last update sent <span className="text-base">{timeAgo(lastSent.sent_at)}</span> to {lastSent.recipients.length} investor
+            Last update sent <span className="text-fg">{timeAgo(lastSent.sent_at)}</span> to {lastSent.recipients.length} investor
             {lastSent.recipients.length === 1 ? "" : "s"}.
           </>
         ) : (
@@ -391,13 +405,13 @@ export function AskPanel() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Ask anything about the business"
-          className="min-w-0 flex-1 bg-transparent text-sm text-base outline-none placeholder:text-subtle"
+          className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
         />
         <kbd className="rounded border border-base px-1.5 text-[10px] text-subtle">{modKey}K</kbd>
       </form>
       <div className="mt-2 flex min-h-0 flex-wrap gap-1.5 overflow-hidden">
         {SUGGESTIONS.map((s) => (
-          <button key={s} onClick={() => void ask(s)} className="rounded-full border border-base px-2.5 py-1 text-xs text-muted hover:text-base">
+          <button key={s} onClick={() => void ask(s)} className="rounded-full border border-base px-2.5 py-1 text-xs text-muted hover:text-fg">
             {s}
           </button>
         ))}
