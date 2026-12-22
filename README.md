@@ -12,13 +12,15 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | Smart inbox | Triages email into Urgent / Reply / FYI, drafts replies with Stripe and GitHub context, sends on approval (⌘↵) | Gmail |
 | Command bar (⌘K) | Ask anything about the business; the agent calls tools and cites sources | Everything |
 | Revenue panel | MRR and weekly change, new customers, churn, runway | Stripe + your cash number |
-| Real runway | Cash across your Mercury accounts and the 90-day average burn, so runway is exact instead of typed in | Mercury |
+| Real runway | Cash across your Mercury accounts and the 90-day average burn, so runway is exact instead of typed in. Add planned hires to see what they do to it | Mercury |
 | Meeting prep | Today's meetings, each with who they are (investor, customer), their open emails, their Stripe plan and related PRs. One click for an AI briefing | Google Calendar, Gmail, Stripe, GitHub |
-| Email to fix | On a bug report, "Fix in terminal" opens Claude Code in your repo with the report, the customer and related PRs as context. Claude Code still asks before it changes anything | Gmail, Stripe, GitHub, your computer |
+| Email to fix | On a bug report, "Fix in terminal" opens Claude Code in your repo with the report, the customer and related PRs as context. Claude Code starts in the mode that asks you before it edits a file or runs a command that could change something. When the fix is done, "Reply with the fix" drafts the answer to the customer from what changed | Gmail, Stripe, GitHub, your computer |
 | Systems | Uptime checks every minute, incidents explained in plain English | Your website URL |
 | Investor update | Drafts the monthly update from real data and sends it to your list | Stripe, GitHub, Gmail |
 
 Trust rule: nothing leaves the app (an email, an update) without one human click.
+
+"Fix in terminal" hands text a customer wrote to a coding agent on your computer. The report is labelled as data and edits and commands that could change something need your approval, which lowers the risk of a malicious email but does not remove it. Read what you approve. "Reply with the fix" sends the change (up to 12,000 characters of diff) to your FundaOS server, and from there to the AI model when one is set up.
 
 ## Layout
 
@@ -96,14 +98,21 @@ The builds are unsigned for now. On a Mac, right-click the app and choose Open t
 
 ## The 3-minute demo
 
-Run with `DEMO_MODE=true` for a safe, seeded startup, or on your own accounts.
+Run the backend with `DEMO_MODE=true` for a safe, seeded startup. Set `ANTHROPIC_API_KEY` too, or the replies use fixed wording.
 
-1. **Cold open.** Home board: "N things need you today", MRR up this week, a 3 AM API incident that recovered. Drag a panel, add the Terminal panel, click Claude Code.
-2. **Meeting prep.** The Meetings panel shows the 2 PM with Dana: she's an investor, here are MRR and runway (live from Mercury). The 4 PM with Priya: Brightpath, $799 MRR, an open email about CSV exports, PR #142.
-3. **Inbox triage.** Open Priya's email about CSV exports. The reply is drafted using her Stripe plan and PR #142 that fixed the bug. Edit a word, press ⌘↵. Or press "Fix in terminal" and Claude Code opens in the repo with the whole bug report.
-4. **Ask anything.** ⌘K, "Why did signups drop on Tuesday?" The agent checks GitHub, finds the signup validation refactor that went out Tuesday and the fix that followed.
-5. **Systems.** Click the 3 AM incident: the plain-English explanation and the check log.
-6. **The closer.** ⌘K, "Draft this month's investor update". Review it, press Send.
+Before you start:
+
+```bash
+node demo/setup.mjs           # creates ~/lumen-app, a small app with a real export bug
+node demo/setup.mjs --reset   # undoes the fix, ready for the next run
+```
+
+The demo account opens on the B2B SaaS board. Drag the Runway panel to the top of Home. Install Claude Code, sign in, and open it once in `~/lumen-app` to accept its folder prompt.
+
+1. **Runway (30 seconds).** Runway is 15.5 months, from the bank balance and burn. Press + to plan a hire and watch it drop to 13.7.
+2. **Bug to reply (2 minutes).** Open Priya's email: Brightpath can't export its data, and pays $799 a month. Press "Fix in terminal", choose `~/lumen-app`, and approve the change. Back in the email, press "Reply with the fix", read the draft, and send.
+   - To show the bug first, run `npm run export -- brightpath` in the terminal. It times out after 5 seconds. PR #142 only raised the limit.
+3. **Investor reply (30 seconds).** Dana asks for revenue and runway. The draft has today's numbers from Stripe and Mercury. Send it.
 
 ## Configuration reference
 

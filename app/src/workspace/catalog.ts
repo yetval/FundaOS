@@ -34,7 +34,7 @@ export interface PanelDef {
 export const PANELS: PanelDef[] = [
   { type: "brief", name: "Morning brief", description: "What needs you today, from email, revenue, uptime and code.", icon: Sparkles, w: 7, h: 8, minW: 4, minH: 4 },
   { type: "metrics", name: "Revenue", description: "MRR, new customers, churn and runway from Stripe.", icon: TrendingUp, w: 12, h: 3, minW: 4, minH: 3 },
-  { type: "runway", name: "Runway", description: "Months of cash left, from your bank balance and burn.", icon: Gauge, w: 4, h: 4, minW: 3, minH: 3 },
+  { type: "runway", name: "Runway", description: "Months of cash left, from your bank balance and burn.", icon: Gauge, w: 4, h: 5, minW: 3, minH: 5 },
   { type: "meetings", name: "Meetings", description: "Today's calendar, with prep from email, Stripe and GitHub for each one.", icon: CalendarDays, w: 5, h: 8, minW: 3, minH: 4 },
   { type: "inbox", name: "Needs a reply", description: "Urgent and reply-needed email, ready to answer.", icon: Inbox, w: 5, h: 8, minW: 3, minH: 4 },
   { type: "systems", name: "Systems", description: "Uptime for your site and API, plus open incidents.", icon: Activity, w: 4, h: 5, minW: 3, minH: 3 },
@@ -69,9 +69,10 @@ export const BUSINESS_TYPES: BusinessDef[] = [
       { type: "brief", w: 4 },
       { type: "meetings", w: 4 },
       { type: "inbox", w: 4 },
+      { type: "runway", w: 4, h: 5 },
       { type: "systems", w: 4, h: 5 },
-      { type: "github", w: 4, h: 7 },
       { type: "investors", w: 4, h: 5 },
+      { type: "github", w: 4, h: 7 },
     ],
   },
   {

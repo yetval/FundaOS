@@ -1,0 +1,11 @@
+{
+  "name": "lumen-app",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "export": "node bin/export.js",
+    "test": "node --test"
+  }
+}

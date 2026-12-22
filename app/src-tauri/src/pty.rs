@@ -33,7 +33,7 @@ pub enum PtyEvent {
 }
 
 /// Expands a leading `~` to the home folder, the way a shell would.
-fn expand_tilde(path: &str) -> String {
+pub(crate) fn expand_tilde(path: &str) -> String {
   if path == "~" {
     return home_dir().unwrap_or_else(|| path.to_string());
   }

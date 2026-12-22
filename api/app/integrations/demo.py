@@ -42,8 +42,8 @@ def demo_emails() -> list[RawEmail]:
             "Dana Whitfield",
             "dana@northside.vc",
             "Quick metrics check before Thursday partner meeting",
-            "Hey, I'm bringing Lumen to our partner meeting Thursday. Could you send current MRR, growth over the "
-            "last month and runway? A short paragraph is perfect. Best, Dana",
+            "Hey, I'm bringing Lumen to our partner meeting Thursday. Could you send current MRR, recent growth "
+            "and runway? A short paragraph is perfect. Best, Dana",
             _ago(hours=5),
         ),
         (
@@ -197,13 +197,13 @@ def demo_github_activity() -> dict[str, Any]:
             {
                 "repo": "lumenlabs/app",
                 "commits": [
-                    {"sha": "9f2c1ab", "message": "Fix CSV export timeout for large workspaces (#142)", "author": "Founder", "date": _ago(hours=9).isoformat(), "url": "https://github.com/lumenlabs/app/commit/9f2c1ab"},
+                    {"sha": "9f2c1ab", "message": "Raise CSV export timeout from 2s to 5s (#142)", "author": "Sam", "date": _ago(days=2).isoformat(), "url": "https://github.com/lumenlabs/app/commit/9f2c1ab"},
                     {"sha": "c41d7e0", "message": "Fix signup email validation regex (#139)", "author": "Founder", "date": (tuesday + timedelta(hours=20)).isoformat(), "url": "https://github.com/lumenlabs/app/commit/c41d7e0"},
                     {"sha": "a7b33f9", "message": "Refactor signup form validation", "author": "Sam", "date": (tuesday + timedelta(hours=9)).isoformat(), "url": "https://github.com/lumenlabs/app/commit/a7b33f9"},
                     {"sha": "5e8d002", "message": "Add usage-based billing meter", "author": "Sam", "date": _ago(days=5).isoformat(), "url": "https://github.com/lumenlabs/app/commit/5e8d002"},
                 ],
                 "merged_pull_requests": [
-                    {"number": 142, "title": "Fix CSV export timeout for large workspaces", "merged_at": _ago(hours=9).isoformat(), "url": "https://github.com/lumenlabs/app/pull/142"},
+                    {"number": 142, "title": "Raise CSV export timeout from 2s to 5s", "merged_at": _ago(days=2).isoformat(), "url": "https://github.com/lumenlabs/app/pull/142"},
                     {"number": 139, "title": "Fix signup email validation regex", "merged_at": (tuesday + timedelta(hours=20)).isoformat(), "url": "https://github.com/lumenlabs/app/pull/139"},
                     {"number": 137, "title": "Usage-based billing meter", "merged_at": _ago(days=5).isoformat(), "url": "https://github.com/lumenlabs/app/pull/137"},
                 ],
@@ -250,8 +250,8 @@ async def seed_user(db: AsyncSession, user: User) -> None:
             summary=(
                 "The API returned 503 errors for about 7 minutes starting at 3:02 AM UTC because its database "
                 "connection pool ran out, which happens when the nightly CSV export job holds connections open. "
-                "The container restarted on its own and the API recovered at 3:09 AM. PR #142 changes exports to "
-                "stream rows instead of holding a connection, so this should not repeat once it is deployed."
+                "The container restarted on its own and the API recovered at 3:09 AM. PR #142 only "
+                "raised the export timeout, so large exports are still slow and this can happen again."
             ),
         )
     )

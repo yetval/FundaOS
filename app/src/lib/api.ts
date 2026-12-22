@@ -119,6 +119,13 @@ export interface EmailFull extends EmailSummary {
   draft_sources: string[];
 }
 
+/** What the coding agent changed in the founder's repo. */
+export interface FixChanges {
+  commits: string[];
+  files: string[];
+  diff: string;
+}
+
 export interface Metrics {
   connected: boolean;
   error: string | null;
@@ -248,7 +255,8 @@ export const api = {
   inbox: (lane?: Lane) => request<{ emails: EmailSummary[] }>("GET", `/inbox${lane ? `?lane=${lane}` : ""}`),
   syncInbox: () => request<{ added: number }>("POST", "/inbox/sync"),
   email: (id: string) => request<EmailFull>("GET", `/inbox/${encodeURIComponent(id)}`),
-  draft: (id: string) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/draft`),
+  draft: (id: string, fix?: FixChanges) =>
+    request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/draft`, fix && { fix }),
   patchEmail: (id: string, patch: Partial<Pick<EmailFull, "draft" | "status" | "lane">>) =>
     request<EmailFull>("PATCH", `/inbox/${encodeURIComponent(id)}`, patch),
   fixPrompt: (id: string) =>
