@@ -2,7 +2,7 @@ import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button, ErrorNote, StatusDot } from "../../components/ui";
-import { api, type AIPrep, type BriefItem, type MeetingPrep, type Metrics } from "../../lib/api";
+import { api, ApiError, type AIPrep, type BriefItem, type MeetingPrep, type Metrics } from "../../lib/api";
 import { useApp } from "../../lib/app";
 import { useAsync } from "../../lib/useAsync";
 import { cn, modKey, money, openExternal, timeAgo } from "../../lib/utils";
@@ -228,16 +228,20 @@ export function RunwayPanel() {
 export function InboxPanel() {
   const navigate = useNavigate();
   const inbox = useAsync(async () => {
-    await api.syncInbox().catch(() => undefined);
+    const problem = await api.syncInbox().then(() => null, (e: Error) =>
+      e instanceof ApiError && e.code === "not_connected" ? "Connect Gmail in Settings to see who needs a reply." : e.message,
+    );
     const [urgent, reply] = await Promise.all([api.inbox("urgent"), api.inbox("reply")]);
-    return [...urgent.emails, ...reply.emails];
+    return { emails: [...urgent.emails, ...reply.emails], problem };
   }, []);
   if (inbox.error) return <ErrorNote error={inbox.error} className="m-4" />;
   if (!inbox.data) return <Loading />;
-  if (inbox.data.length === 0) return <Empty>Inbox zero. Nothing needs a reply.</Empty>;
+  const { emails, problem } = inbox.data;
+  // An empty list only means inbox zero when the mail could be fetched.
+  if (emails.length === 0) return <Empty>{problem ?? "Inbox zero. Nothing needs a reply."}</Empty>;
   return (
     <div className="h-full overflow-y-auto px-3 pb-4">
-      {inbox.data.map((e) => (
+      {emails.map((e) => (
         <button
           key={e.id}
           onClick={() => navigate(`/inbox?id=${encodeURIComponent(e.id)}`)}
@@ -391,7 +395,7 @@ export function SystemsPanel() {
             <StatusDot status={m.status} />
             <span className="flex-1 truncate text-[13px] text-fg">{m.name}</span>
             <span className="tabular text-[12px] text-subtle">
-              {m.uptime_24h !== null ? `${m.uptime_24h}%` : ""} {m.latency_ms !== null ? `· ${m.latency_ms}ms` : ""}
+              {[m.uptime_24h !== null && `${m.uptime_24h}%`, m.latency_ms !== null && `${m.latency_ms}ms`].filter(Boolean).join(" · ")}
             </span>
           </button>
         ))}

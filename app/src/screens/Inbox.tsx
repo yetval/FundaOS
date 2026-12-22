@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Archive, CheckCircle2, Inbox as InboxIcon, RefreshCw, Send, Sparkles, SquareTerminal } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Chip, ErrorNote, PageHeader, Spinner } from "../components/ui";
 import { api, ApiError, type EmailFull, type EmailSummary, type Lane } from "../lib/api";
@@ -115,7 +115,7 @@ export default function Inbox() {
             </div>
           )}
           {emails !== null && visible.length === 0 && (
-            <div className="p-8 text-center text-sm text-subtle">Nothing here. Nice.</div>
+            <div className="p-8 text-center text-sm text-subtle">{syncing && emails.length === 0 ? "Sorting your mail…" : error ? "No mail to show." : "Nothing here. Nice."}</div>
           )}
           {visible.map((e) => (
             <button
@@ -253,19 +253,37 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const { chatOpen, commandOpen } = useApp();
 
   const fix = isDesktop() ? fixFor(id) : null;
+
+  // Keep what the founder typed when they leave the email. `saved` is the text the server has.
+  const saved = useRef("");
+  const typed = useRef("");
+  typed.current = draft;
+  const done = useRef(false);
+  const keep = useCallback(async () => {
+    if (done.current || typed.current === saved.current) return;
+    const before = saved.current;
+    saved.current = typed.current;
+    await api.patchEmail(id, { draft: typed.current }).catch(() => {
+      saved.current = before; // not saved, so the next chance tries again
+    });
+  }, [id]);
+  useEffect(() => () => void keep(), [keep]);
 
   const generate = useCallback(async (withFix = false) => {
     setDrafting(true);
     setError(null);
     try {
+      await keep();
       const start = withFix ? fixFor(id) : null;
       const changes = start ? await fixChanges(start) : undefined;
       if (changes && !changes.files.length && !changes.commits.length) {
         throw new Error(`Nothing has changed in ${start!.cwd} yet. Finish the fix in the terminal first.`);
       }
       const e = await api.draft(id, changes);
+      saved.current = e.draft || "";
       setEmail(e);
       setDraft(e.draft || "");
     } catch (err) {
@@ -273,12 +291,13 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
     } finally {
       setDrafting(false);
     }
-  }, [id]);
+  }, [id, keep]);
 
   useEffect(() => {
     api
       .email(id)
       .then((e) => {
+        saved.current = e.draft || "";
         setEmail(e);
         setDraft(e.draft || "");
         if (!e.draft && aiEnabled && e.lane !== "fyi" && e.status !== "sent") void generate();
@@ -287,30 +306,33 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
   }, [id, aiEnabled, generate]);
 
   const send = useCallback(async () => {
-    if (!draft.trim() || sending || sent) return;
+    if (!draft.trim() || drafting || sending || sent) return;
     setSending(true);
     setError(null);
     try {
+      done.current = true;
       await api.send(id, draft);
       setSent(true);
       setTimeout(() => onDone(id), 900);
     } catch (err) {
+      done.current = false;
       setError(err as Error);
     } finally {
       setSending(false);
     }
-  }, [draft, id, onDone, sending, sent]);
+  }, [draft, drafting, id, onDone, sending, sent]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      // ⌘↵ in the ask window or the command bar must not send the email behind it.
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !chatOpen && !commandOpen) {
         e.preventDefault();
         void send();
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [send]);
+  }, [send, chatOpen, commandOpen]);
 
   async function archive() {
     await api.patchEmail(id, { status: "archived" }).catch(() => undefined);
@@ -381,11 +403,15 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
           <textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => void keep()}
+            maxLength={20000}
             rows={10}
             placeholder="Write a reply…"
             className="block w-full resize-y bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none"
           />
         )}
+        {/* Next to the button that failed, so it's on screen in a small window too. */}
+        <ErrorNote error={error} className="mx-4 mb-3" />
         <div className="flex items-center justify-between border-t border-base px-4 py-2.5">
           <span className="text-xs text-subtle">Nothing sends until you press Send.</span>
           <AnimatePresence mode="wait">
@@ -399,14 +425,13 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
                 <CheckCircle2 className="h-4 w-4" /> Sent
               </motion.span>
             ) : (
-              <Button key="send" variant="primary" onClick={send} loading={sending} disabled={!draft.trim()}>
+              <Button key="send" variant="primary" onClick={send} loading={sending} disabled={drafting || !draft.trim()}>
                 <Send className="h-4 w-4" /> Send <kbd className="ml-1 text-[10px] opacity-70">{modKey}↵</kbd>
               </Button>
             )}
           </AnimatePresence>
         </div>
       </div>
-      <ErrorNote error={error} className="mt-3" />
     </div>
   );
 }

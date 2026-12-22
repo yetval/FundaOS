@@ -39,7 +39,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const detail = typeof data.detail === "string" ? data.detail : `Request failed (${res.status})`;
+    // A rejected field comes back as a list, each entry with its own message.
+    const first = Array.isArray(data.detail) ? data.detail[0]?.msg : data.detail;
+    const detail = typeof first === "string" ? first : `Request failed (${res.status})`;
     throw new ApiError(res.status, detail, data.code, data.provider);
   }
   return data as T;
@@ -278,7 +280,7 @@ export const api = {
   ask: (question: string, history: ChatTurn[]) =>
     request<{ answer: string; sources: string[] }>("POST", "/ask", {
       question,
-      history: history.map(({ role, content }) => ({ role, content })),
+      history: history.slice(-20).map(({ role, content }) => ({ role, content })),
     }),
 
   updates: () => request<{ updates: InvestorUpdate[] }>("GET", "/updates"),

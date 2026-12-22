@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import worker
+from .agent import llm
 from .agent.llm import LLMUnavailable, Refused
 from .config import get_settings
 from .db import init_db
@@ -41,6 +42,13 @@ app.add_middleware(
 @app.exception_handler(NotConnected)
 async def _not_connected(_: Request, exc: NotConnected):
     return JSONResponse(status_code=409, content={"detail": str(exc), "provider": exc.provider, "code": "not_connected"})
+
+
+@app.exception_handler(llm.APIError)
+@app.exception_handler(llm.NoAnswer)
+async def _ai_error(_: Request, exc: Exception):
+    print(f"[ai] {exc.__class__.__name__}")
+    return JSONResponse(status_code=502, content={"detail": llm.explain(exc), "code": "ai_error"})
 
 
 @app.exception_handler(ProviderError)

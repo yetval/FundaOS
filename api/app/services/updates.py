@@ -62,14 +62,20 @@ async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
         )
     else:
         mrr = metrics.get("mrr")
-        lines = [f"Hi all,\n\nHere's our update for {data['period']}.\n", "Metrics"]
+        lines = [f"Hi all,\n\nHere's our update for {data['period']}."]
+        numbers = []
         if mrr is not None:
-            lines.append(f"- MRR: ${mrr:,.0f}")
+            numbers.append(f"- MRR: ${mrr:,.0f}")
         if metrics.get("new_customers_30d") is not None:
-            lines.append(f"- New customers (30d): {metrics['new_customers_30d']}")
+            numbers.append(f"- New customers (30d): {metrics['new_customers_30d']}")
         if metrics.get("runway_months") is not None:
-            lines.append(f"- Runway: {metrics['runway_months']} months")
-        lines += ["\nWins\n- ", "\nAsks\n- ", f"\nThanks,\n{(user.name or '').split(' ')[0]}"]
+            numbers.append(f"- Runway: {metrics['runway_months']} months")
+        if numbers:
+            lines += ["\nMetrics", *numbers]
+        shipped = [p["title"] for r in (code or {}).get("repos", []) for p in r["merged_pull_requests"]]
+        if shipped:
+            lines += ["\nShipped", *(f"- {title}" for title in shipped[:5])]
+        lines.append(f"\nThanks,\n{(user.name or '').split(' ')[0]}")
         draft = UpdateDraft(subject=f"{user.company_name or 'Company'} update: {data['period']}", body="\n".join(lines))
     update = InvestorUpdate(
         user_id=user.id,

@@ -5,7 +5,7 @@ import Connections from "../components/Connections";
 import { Button, ErrorNote } from "../components/ui";
 import { api, type BusinessType } from "../lib/api";
 import { useApp } from "../lib/app";
-import { cn } from "../lib/utils";
+import { cn, parseAmount, parseEmails } from "../lib/utils";
 import { BUSINESS_TYPES } from "../workspace/catalog";
 
 const STEPS = ["You", "Business", "Accounts", "Website", "Money", "Investors"];
@@ -48,13 +48,15 @@ export default function Onboarding() {
       if (step === 4)
         setMe({
           ...(await api.updateMe({
-            cash_on_hand: cash ? Number(cash.replace(/[^0-9.]/g, "")) : null,
-            monthly_expenses: expenses ? Number(expenses.replace(/[^0-9.]/g, "")) : null,
+            cash_on_hand: parseAmount(cash, "Cash in the bank"),
+            monthly_expenses: parseAmount(expenses, "Monthly expenses"),
           })),
           server: me?.server,
         });
       if (step === 5) {
-        const updated = await api.updateMe({ investor_emails: investors.split(/[,\s]+/).filter(Boolean), onboarded: true });
+        const { valid, invalid } = parseEmails(investors);
+        if (invalid.length) throw new Error(`Check this email: ${invalid.join(", ")}`);
+        const updated = await api.updateMe({ investor_emails: valid, onboarded: true });
         setMe({ ...updated, server: me?.server });
         return;
       }

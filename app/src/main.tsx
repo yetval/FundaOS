@@ -4,9 +4,9 @@ import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ServerCrash } from "lucide-react";
 import Shell from "./components/Shell";
 import StatusPanel from "./components/StatusPanel";
-import { api, apiUrl, setApiUrl, type Me } from "./lib/api";
+import { api, ApiError, apiUrl, setApiUrl, type Me } from "./lib/api";
 import { AppProvider, useApp } from "./lib/app";
-import { AuthProvider, useAuth } from "./lib/auth";
+import { AuthProvider, devToken, firebaseEnabled, setDevToken, useAuth } from "./lib/auth";
 import Inbox from "./screens/Inbox";
 import Onboarding from "./screens/Onboarding";
 import Settings from "./screens/Settings";
@@ -53,6 +53,7 @@ function Boot() {
   const [error, setError] = useState<Error | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [server, setServer] = useState(apiUrl());
+  const [token, setToken] = useState(devToken());
 
   useEffect(() => {
     if (!auth.ready || !auth.signedIn) return;
@@ -69,28 +70,46 @@ function Boot() {
   }
   if (!auth.signedIn) return <SignIn />;
   if (error) {
+    const refused = error instanceof ApiError && error.status === 401;
+    const offline = error instanceof ApiError && error.status === 0;
     return (
       <Center>
         <StatusPanel
           icon={<ServerCrash className="h-7 w-7" />}
-          title="Can't reach your FundaOS server"
+          title={refused ? "Your FundaOS server didn't accept the access token" : offline ? "Can't reach your FundaOS server" : "Your FundaOS server had a problem"}
           description={error.message}
-          detail={`API address: ${apiUrl()}. Start the backend (docker compose up) or change the address in Settings.`}
+          detail={
+            refused
+              ? "Use the same value as DEV_TOKEN on the server."
+              : `API address: ${apiUrl()}. ${offline ? "Start the backend, or enter another address below." : "Check the server's log."}`
+          }
           primaryAction={{ label: "Try again", onClick: () => setAttempt((a) => a + 1) }}
         />
         <form
-          className="mt-4 flex gap-2"
+          className="mt-4 flex flex-wrap gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             setApiUrl(server);
+            if (!firebaseEnabled) setDevToken(token);
             setAttempt((a) => a + 1);
           }}
         >
           <input
             value={server}
             onChange={(e) => setServer(e.target.value)}
+            aria-label="API address"
             className="flex-1 rounded-xl border border-base bg-base-2 px-4 py-2.5 text-sm text-fg focus:outline-none"
           />
+          {refused && !firebaseEnabled && (
+            <input
+              type="password"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              aria-label="Access token"
+              placeholder="Access token"
+              className="flex-1 rounded-xl border border-base bg-base-2 px-4 py-2.5 text-sm text-fg focus:outline-none"
+            />
+          )}
           <button type="submit" className="rounded-xl border border-base bg-base-2 px-4 text-sm text-muted hover:text-fg">
             Use this server
           </button>

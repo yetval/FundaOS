@@ -52,8 +52,8 @@ async def me(user: User = Depends(current_user)):
 class ProfilePatch(BaseModel):
     name: str | None = Field(None, max_length=200)
     company_name: str | None = Field(None, max_length=200)
-    cash_on_hand: float | None = Field(None, ge=0)
-    monthly_expenses: float | None = Field(None, ge=0)
+    cash_on_hand: float | None = Field(None, ge=0, le=1e12)
+    monthly_expenses: float | None = Field(None, ge=0, le=1e12)
     voice_notes: str | None = Field(None, max_length=2000)
     investor_emails: list[str] | None = None
     github_repos: list[str] | None = None

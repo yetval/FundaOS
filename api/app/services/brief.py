@@ -84,9 +84,10 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
         change = m.get("mrr_change_pct")
         trend = f", {'up' if (change or 0) >= 0 else 'down'} {abs(change)}% this week" if change is not None else ""
         items.append(BriefItem(title="Revenue", detail=f"MRR is ${m['mrr']:,.0f}{trend}.", kind="metric", priority="low"))
+    items = items[:6]
     high = sum(1 for i in items if i.priority == "high")
     headline = f"{high} thing{'s' if high != 1 else ''} need{'s' if high == 1 else ''} you today." if high else "Nothing urgent today."
-    return BriefResult(headline=headline, items=items[:6])
+    return BriefResult(headline=headline, items=items)
 
 
 async def generate(db: AsyncSession, user: User) -> Brief:
@@ -97,17 +98,19 @@ async def generate(db: AsyncSession, user: User) -> Brief:
     except (NotConnected, ProviderError):
         pass
     data = await gather(db, user)
+    result = fallback_brief(data)
     if llm.available():
         import json
 
-        result = await llm.parse(
-            system_prompt(user, BRIEF_RULES),
-            f"Here is today's data as JSON:\n{json.dumps(data, default=str)}",
-            BriefResult,
-            effort="low",
-        )
-    else:
-        result = fallback_brief(data)
+        try:
+            result = await llm.parse(
+                system_prompt(user, BRIEF_RULES),
+                f"Here is today's data as JSON:\n{json.dumps(data, default=str)}",
+                BriefResult,
+                effort="low",
+            )
+        except llm.ERRORS as exc:
+            print(f"[brief] AI brief failed, using rules: {exc.__class__.__name__}")
     brief = Brief(user_id=user.id, headline=result.headline, items=[i.model_dump() for i in result.items])
     db.add(brief)
     await db.commit()

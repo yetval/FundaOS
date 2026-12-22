@@ -4,7 +4,7 @@ import os
 from functools import lru_cache
 from typing import TypeVar
 
-from anthropic import AsyncAnthropic
+from anthropic import APIError, APITimeoutError, AsyncAnthropic, AuthenticationError, PermissionDeniedError, RateLimitError
 from pydantic import BaseModel
 
 from ..config import get_settings
@@ -24,6 +24,30 @@ class Refused(RuntimeError):
     pass
 
 
+class NoAnswer(RuntimeError):
+    """The model replied, but not with anything usable."""
+
+
+# Everything that can go wrong with an AI call once a key is set.
+ERRORS = (APIError, Refused, NoAnswer)
+
+# The SDK's default is ten minutes, far longer than anyone watches a spinner. One retry can double this.
+TIMEOUT_SECONDS = 60.0
+
+
+def explain(exc: Exception) -> str:
+    """What went wrong, for the founder. Never includes the provider's raw response."""
+    if isinstance(exc, (AuthenticationError, PermissionDeniedError)):
+        return "The AI key on your server was rejected. Check ANTHROPIC_API_KEY."
+    if isinstance(exc, RateLimitError):
+        return "The AI is over its usage limit right now. Try again in a minute."
+    if isinstance(exc, APITimeoutError):
+        return "The AI took too long to answer. Try again."
+    if isinstance(exc, Refused):
+        return "The AI declined this request."
+    return "The AI didn't answer. Try again in a moment."
+
+
 def available() -> bool:
     return bool(get_settings().anthropic_api_key or os.getenv("ANTHROPIC_API_KEY"))
 
@@ -32,7 +56,7 @@ def available() -> bool:
 def client() -> AsyncAnthropic:
     if not available():
         raise LLMUnavailable("ANTHROPIC_API_KEY is not set on the server")
-    return AsyncAnthropic(api_key=get_settings().anthropic_api_key or None)
+    return AsyncAnthropic(api_key=get_settings().anthropic_api_key or None, timeout=TIMEOUT_SECONDS, max_retries=1)
 
 
 def model() -> str:
@@ -55,5 +79,5 @@ async def parse(system: str, prompt: str, schema: type[T], *, effort: str = "low
         raise Refused("The model declined this request")
     parsed = response.parsed_output
     if parsed is None:
-        raise RuntimeError(f"No structured output (stop_reason={response.stop_reason})")
+        raise NoAnswer(f"No structured output (stop_reason={response.stop_reason})")
     return parsed

@@ -14,6 +14,27 @@ export function money(value: number | null | undefined, currency = "usd"): strin
   }).format(value);
 }
 
+/**
+ * Reads an amount the way people type it: "1,200,000", "$1.2M", "85k". Empty is null.
+ * Throws on anything else, so a typo never turns into a different number.
+ */
+export function parseAmount(text: string, label: string): number | null {
+  const clean = text.replace(/[$,\s]/g, "");
+  if (!clean) return null;
+  const match = /^(\d+\.?\d*|\.\d+)([kmb]?)$/i.exec(clean);
+  if (!match) throw new Error(`${label} should be a number, like 1,200,000 or 1.2M.`);
+  const scale = { "": 1, k: 1e3, m: 1e6, b: 1e9 }[match[2].toLowerCase()]!;
+  return Math.round(Number(match[1]) * scale * 100) / 100;
+}
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** Splits a typed list of addresses into the ones that can be mailed and the ones that can't. */
+export function parseEmails(text: string): { valid: string[]; invalid: string[] } {
+  const all = text.split(/[,;\s]+/).filter(Boolean);
+  return { valid: all.filter((a) => EMAIL.test(a)), invalid: all.filter((a) => !EMAIL.test(a)) };
+}
+
 export function timeAgo(iso: string | null | undefined): string {
   if (!iso) return "";
   const diff = (Date.now() - new Date(iso).getTime()) / 1000;

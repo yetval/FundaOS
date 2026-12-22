@@ -3,6 +3,7 @@ import Connections from "../components/Connections";
 import { Button, Card, ErrorNote, PageHeader } from "../components/ui";
 import { api, apiUrl, setApiUrl } from "../lib/api";
 import { useApp } from "../lib/app";
+import { parseAmount, parseEmails } from "../lib/utils";
 import { devToken, firebaseEnabled, setDevToken, useAuth } from "../lib/auth";
 
 const input = "w-full rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none";
@@ -41,14 +42,15 @@ export default function Settings() {
   async function save() {
     setError(null);
     try {
-      const num = (v: string) => (v.trim() ? Number(v.replace(/[^0-9.]/g, "")) : null);
+      const investors = parseEmails(form.investor_emails);
+      if (investors.invalid.length) throw new Error(`Check this investor email: ${investors.invalid.join(", ")}`);
       const updated = await api.updateMe({
         name: form.name,
         company_name: form.company_name,
-        cash_on_hand: num(form.cash_on_hand),
-        monthly_expenses: num(form.monthly_expenses),
+        cash_on_hand: parseAmount(form.cash_on_hand, "Cash in the bank"),
+        monthly_expenses: parseAmount(form.monthly_expenses, "Monthly expenses"),
         voice_notes: form.voice_notes,
-        investor_emails: form.investor_emails.split(/[,\s]+/).filter(Boolean),
+        investor_emails: investors.valid,
         github_repos: form.github_repos.split(/[,\s]+/).filter(Boolean),
       });
       setMe({ ...updated, server: me?.server });

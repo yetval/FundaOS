@@ -54,21 +54,22 @@ def heuristic_lane(e: Email) -> TriageItem:
 async def triage(db: AsyncSession, user: User, emails: list[Email]) -> None:
     if not emails:
         return
-    items: list[TriageItem]
+    items = [heuristic_lane(e) for e in emails]
     if llm.available():
         listing = "\n\n".join(
             f"<email id=\"{e.id}\">\nFrom: {e.from_name} <{e.from_email}>\nSubject: {e.subject}\n\n{(e.body or e.snippet or '')[:1500]}\n</email>"
             for e in emails
         )
-        result = await llm.parse(
-            system_prompt(user, TRIAGE_RULES),
-            f"Triage these {len(emails)} emails. Return one item per email id.\n\n{listing}",
-            TriageResult,
-            effort="low",
-        )
-        items = result.items
-    else:
-        items = [heuristic_lane(e) for e in emails]
+        try:
+            result = await llm.parse(
+                system_prompt(user, TRIAGE_RULES),
+                f"Triage these {len(emails)} emails. Return one item per email id.\n\n{listing}",
+                TriageResult,
+                effort="low",
+            )
+            items = result.items
+        except llm.ERRORS as exc:  # simple rules beat an inbox with the new mail missing
+            print(f"[inbox] AI triage failed, using rules: {exc.__class__.__name__}")
     by_id = {e.id: e for e in emails}
     for item in items:
         e = by_id.get(item.id)
@@ -118,7 +119,11 @@ async def _sync(db: AsyncSession, user: User) -> int:
         db.add(e)
         fresh.append(e)
     await db.commit()
-    await triage(db, user, fresh)
+    # Mail that was saved but never sorted, because an earlier sync stopped halfway.
+    unsorted = (
+        await db.execute(select(Email).where(Email.user_id == user.id, Email.lane.is_(None), Email.id.not_in([e.id for e in fresh])).limit(50))
+    ).scalars().all()
+    await triage(db, user, [*fresh, *unsorted])
     return len(fresh)
 
 

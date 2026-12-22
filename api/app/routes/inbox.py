@@ -102,7 +102,7 @@ async def patch_email(email_id: str, patch: EmailPatch, user: User = Depends(cur
 
 
 class SendRequest(BaseModel):
-    body: str = Field(min_length=1, max_length=20000)
+    body: str = Field(max_length=20000, pattern=r"\S")
 
 
 @router.post("/{email_id}/send")

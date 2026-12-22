@@ -1,3 +1,11 @@
+import anthropic
+import httpx
+import pytest
+
+from app.agent import llm
+from app.db import SessionLocal
+from app.models import Email
+from app.services import inbox as inbox_service
 from tests.conftest import AUTH
 
 
@@ -197,3 +205,82 @@ def test_investor_draft_has_real_numbers_without_ai(client):
     out = client.post("/inbox/demo-2/draft", headers=AUTH).json()
     assert "$18,420" in out["draft"] and "15.5 months" in out["draft"]
     assert out["draft_sources"] == ["Stripe", "Mercury"]
+
+
+# ---- rough handling: bad input, and an AI that fails
+
+
+@pytest.mark.parametrize("url", ["http://[bad", "https://exa mple.com", "http://localhost:99999", "https://a..b", "http://", "not a site", "javascript:alert(1)", ""])
+def test_bad_site_address_is_refused_and_not_saved(client, url):
+    before = len(client.get("/systems", headers=AUTH).json()["monitors"])
+    r = client.post("/systems/monitors", headers=AUTH, json={"name": "x", "url": url})
+    assert r.status_code == 400 and "website address" in r.json()["detail"]
+    assert len(client.get("/systems", headers=AUTH).json()["monitors"]) == before
+
+
+def test_removing_a_site_removes_its_outages(client):
+    m = client.post("/systems/monitors", headers=AUTH, json={"name": "  ", "url": "http://127.0.0.1:9"}).json()
+    assert m["name"] == "Website" and m["status"] == "down"
+    count = lambda: len(client.get("/systems", headers=AUTH).json()["incidents"])  # noqa: E731
+    before = count()
+    client.delete(f"/systems/monitors/{m['id']}", headers=AUTH)
+    assert count() == before - 1
+
+
+def test_blank_reply_is_refused(client):
+    assert client.post("/inbox/demo-3/send", headers=AUTH, json={"body": " \n "}).status_code == 422
+
+
+def _ai_error(kind):
+    request = httpx.Request("POST", "https://ai.invalid")
+    if kind == "timeout":
+        return anthropic.APITimeoutError(request)
+    if kind == "offline":
+        return anthropic.APIConnectionError(request=request)
+    status, cls = {"key": (401, anthropic.AuthenticationError), "limit": (429, anthropic.RateLimitError)}[kind]
+    return cls("secret provider text", response=httpx.Response(status, request=request), body=None)
+
+
+@pytest.fixture
+def broken_ai(monkeypatch):
+    def use(kind):
+        async def fail(*_, **__):
+            raise _ai_error(kind)
+
+        monkeypatch.setattr(llm, "available", lambda: True)
+        monkeypatch.setattr(llm, "parse", fail)
+        monkeypatch.setattr(inbox_service, "run_agent", fail)
+
+    return use
+
+
+@pytest.mark.parametrize("kind,words", [("key", "ANTHROPIC_API_KEY"), ("limit", "usage limit"), ("timeout", "too long"), ("offline", "didn't answer")])
+def test_ai_failure_is_explained(client, broken_ai, kind, words):
+    broken_ai(kind)
+    r = client.post("/inbox/demo-1/draft", headers={**AUTH, "Origin": "http://localhost:1420"})
+    assert r.status_code == 502 and words in r.json()["detail"] and "secret" not in r.text
+    # Without this header the app can't read the error and says the server is unreachable.
+    assert r.headers["access-control-allow-origin"]
+
+
+def test_brief_falls_back_when_ai_fails(client, broken_ai):
+    broken_ai("offline")
+    r = client.post("/brief/refresh", headers=AUTH)
+    assert r.status_code == 200 and r.json()["brief"]["items"]
+
+
+async def test_triage_falls_back_and_picks_up_unsorted_mail(client, broken_ai):
+    broken_ai("offline")
+    async with SessionLocal() as db:
+        email = await db.get(Email, "demo-5")
+        email.lane = None
+        await db.commit()
+    assert client.post("/inbox/sync", headers=AUTH).status_code == 200
+    lanes = {e["id"]: e["lane"] for e in client.get("/inbox", headers=AUTH).json()["emails"]}
+    assert lanes["demo-5"] in {"urgent", "reply", "fyi"}
+
+
+def test_plain_investor_update_has_no_empty_bullets(client):
+    body = client.post("/updates/generate", headers=AUTH).json()["body"]
+    assert "Raise CSV export timeout" in body
+    assert not [line for line in body.splitlines() if line.strip() == "-"]

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button, Card, Chip, ErrorNote, PageHeader, Spinner } from "../components/ui";
 import { api, type InvestorUpdate } from "../lib/api";
-import { money } from "../lib/utils";
+import { money, parseEmails } from "../lib/utils";
 
 export default function Updates() {
   const [params, setParams] = useSearchParams();
@@ -113,10 +113,7 @@ function Editor({ update, onChange }: { update: InvestorUpdate; onChange: (u: In
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const sent = update.status === "sent";
-  const list = recipients
-    .split(/[,\s]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const { valid: list, invalid } = parseEmails(recipients);
 
   async function save(): Promise<InvestorUpdate | null> {
     try {
@@ -179,6 +176,9 @@ function Editor({ update, onChange }: { update: InvestorUpdate; onChange: (u: In
           className="mt-1 w-full rounded-xl border border-base bg-base-2 px-4 py-2.5 text-sm text-fg focus:outline-none"
         />
       </div>
+      {!sent && invalid.length > 0 && (
+        <p className="mt-1.5 text-xs text-bad">Not an email address: {invalid.join(", ")}</p>
+      )}
       <ErrorNote error={error} className="mt-3" />
       <div className="mt-4 flex items-center justify-end gap-2">
         {sent ? (
@@ -191,12 +191,12 @@ function Editor({ update, onChange }: { update: InvestorUpdate; onChange: (u: In
               Send to {list.length} investor{list.length === 1 ? "" : "s"}?
             </span>
             <Button onClick={() => setConfirming(false)}>Cancel</Button>
-            <Button variant="primary" onClick={send} loading={busy}>
+            <Button variant="primary" onClick={send} loading={busy} disabled={list.length === 0 || invalid.length > 0}>
               <Send className="h-4 w-4" /> Yes, send
             </Button>
           </>
         ) : (
-          <Button variant="primary" onClick={() => setConfirming(true)} disabled={list.length === 0}>
+          <Button variant="primary" onClick={() => setConfirming(true)} disabled={list.length === 0 || invalid.length > 0}>
             <Send className="h-4 w-4" /> Send update
           </Button>
         )}

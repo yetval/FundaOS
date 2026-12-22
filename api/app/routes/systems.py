@@ -1,16 +1,18 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import current_user
 from ..db import get_db
-from ..models import Incident, Monitor, User
+from ..models import Check, Incident, Monitor, User
 from ..services import uptime
 
 router = APIRouter(prefix="/systems", tags=["systems"])
@@ -60,18 +62,32 @@ async def overview(user: User = Depends(current_user), db: AsyncSession = Depend
 
 class MonitorIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    url: str = Field(min_length=4, max_length=2000)
+    url: str = Field(max_length=2000)
+
+
+def _site_url(raw: str) -> str | None:
+    """A web address that can really be requested, or None."""
+    url = raw.strip()
+    if "://" not in url:
+        url = f"https://{url}"
+    try:
+        parsed = urlparse(url)
+        parsed.port  # raises when it isn't a number from 0 to 65535
+        httpx.URL(url)
+    except (ValueError, httpx.InvalidURL):
+        return None
+    host = parsed.hostname or ""
+    if parsed.scheme not in {"http", "https"} or not re.fullmatch(r"[^\s.]+(\.[^\s.]+)*\.?", host):
+        return None
+    return url
 
 
 @router.post("/monitors")
 async def add_monitor(body: MonitorIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    url = body.url.strip()
-    if "://" not in url:
-        url = f"https://{url}"
-    parsed = urlparse(url)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise HTTPException(status_code=400, detail="Enter a full website address")
-    m = Monitor(user_id=user.id, name=body.name.strip(), url=url)
+    url = _site_url(body.url)
+    if url is None:
+        raise HTTPException(status_code=400, detail="Enter a full website address, like https://yourstartup.com")
+    m = Monitor(user_id=user.id, name=body.name.strip() or "Website", url=url)
     db.add(m)
     await db.commit()
     await uptime.check_monitor(db, m)
@@ -83,6 +99,9 @@ async def delete_monitor(monitor_id: int, user: User = Depends(current_user), db
     m = await db.get(Monitor, monitor_id)
     if not m or m.user_id != user.id:
         raise HTTPException(status_code=404, detail="Monitor not found")
+    # Postgres would cascade. SQLite doesn't, and it reuses ids, so a new site would inherit the old one's outages.
+    await db.execute(delete(Check).where(Check.monitor_id == m.id))
+    await db.execute(delete(Incident).where(Incident.monitor_id == m.id))
     await db.delete(m)
     await db.commit()
     return {"ok": True}
@@ -94,7 +113,7 @@ async def check_now(user: User = Depends(current_user), db: AsyncSession = Depen
     for m in monitors:
         resolved = await uptime.check_monitor(db, m)
         if resolved:
-            await uptime.summarize_incident(db, user, resolved)
+            await uptime.summarize_recovery(db, user, resolved)
     return {"checked": len(monitors)}
 
 

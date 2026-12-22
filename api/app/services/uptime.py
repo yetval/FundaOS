@@ -28,7 +28,7 @@ async def probe(url: str) -> tuple[bool, int | None, int, str | None]:
         latency = int((time.monotonic() - start) * 1000)
         ok = resp.status_code < 400
         return ok, resp.status_code, latency, None if ok else f"HTTP {resp.status_code} {resp.reason_phrase}"
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
         latency = int((time.monotonic() - start) * 1000)
         return False, None, latency, f"{exc.__class__.__name__}: {str(exc)[:200]}"
 
@@ -79,12 +79,12 @@ Check github_activity for deploys shortly before the incident started and mentio
 Reply with the explanation only."""
 
 
-async def summarize_incident(db: AsyncSession, user: User, incident: Incident) -> Incident:
+async def summarize_incident(db: AsyncSession, user: User, incident: Incident, *, ai: bool = True) -> Incident:
     m = await db.get(Monitor, incident.monitor_id)
     duration = None
     if incident.resolved_at:
         duration = int((incident.resolved_at - incident.started_at).total_seconds() // 60)
-    if llm.available():
+    if ai and llm.available():
         log_lines = "\n".join(
             f"{e['at']} ok={e['ok']} status={e['status']} latency={e['latency_ms']}ms {e['error'] or ''}" for e in (incident.log or [])
         )
@@ -102,6 +102,15 @@ async def summarize_incident(db: AsyncSession, user: User, incident: Incident) -
     return incident
 
 
+async def summarize_recovery(db: AsyncSession, user: User, incident: Incident) -> Incident:
+    """The automatic summary when a site comes back. Plain wording if the AI fails, so there is always one."""
+    try:
+        return await summarize_incident(db, user, incident)
+    except llm.ERRORS as exc:
+        print(f"[uptime] AI summary failed: {exc.__class__.__name__}")
+        return await summarize_incident(db, user, incident, ai=False)
+
+
 async def run_all_checks(db: AsyncSession) -> None:
     monitors = (await db.execute(select(Monitor))).scalars().all()
     for m in monitors:
@@ -110,7 +119,7 @@ async def run_all_checks(db: AsyncSession) -> None:
             if resolved:
                 user = await db.get(User, m.user_id)
                 if user:
-                    await summarize_incident(db, user, resolved)
+                    await summarize_recovery(db, user, resolved)
         except Exception as exc:
             print(f"[uptime] monitor {m.id} check failed: {exc.__class__.__name__}: {exc}")
             await db.rollback()
