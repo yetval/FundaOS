@@ -5,7 +5,7 @@ import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ServerCrash } from "lucide-react";
 import Shell from "./components/Shell";
 import StatusPanel from "./components/StatusPanel";
-import { api, ApiError, apiUrl, setApiUrl, type Me } from "./lib/api";
+import { api, ApiError, isOffline, apiUrl, setApiUrl, type Me } from "./lib/api";
 import { AppProvider, useApp } from "./lib/app";
 import { AuthProvider, devToken, firebaseEnabled, setDevToken, useAuth } from "./lib/auth";
 import Inbox from "./screens/Inbox";
@@ -61,6 +61,18 @@ function Boot() {
     setError(null);
     api.me().then(setMe).catch(setError);
   }, [auth.ready, auth.signedIn, attempt]);
+
+  // Opened before the server was ready: carry on as soon as it is.
+  useEffect(() => {
+    if (!isOffline(error)) return;
+    const t = window.setInterval(() => {
+      api.me().then((m) => {
+        setMe(m);
+        setError(null);
+      }).catch(() => undefined);
+    }, 3000);
+    return () => window.clearInterval(t);
+  }, [error]);
 
   if (!auth.ready) {
     return (

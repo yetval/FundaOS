@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { isOffline } from "./api";
 import * as cache from "./cache";
+import { useReconnect } from "./online";
 
 /** Loads data under a cache key: what was there last time shows at once, then it refreshes. */
 export function useAsync<T>(key: string, fn: () => Promise<T>) {
@@ -35,5 +37,8 @@ export function useAsync<T>(key: string, fn: () => Promise<T>) {
     void run(false);
   }, [run]);
 
-  return { data, setData, error, loading, reload };
+  useReconnect(() => void run(true));
+
+  // With the server away, the last numbers are worth more than an error in their place.
+  return { data, setData, error: data !== null && isOffline(error) ? null : error, loading, reload };
 }

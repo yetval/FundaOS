@@ -1,4 +1,5 @@
 import { getToken } from "./auth";
+import { setReachable } from "./online";
 
 const API_URL_KEY = "fundaos.apiUrl";
 
@@ -35,8 +36,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
+    setReachable(false);
     throw new ApiError(0, `Can't reach the FundaOS server at ${apiUrl()}`, "offline");
   }
+  setReachable(true);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     // A rejected field comes back as a list, each entry with its own message.
@@ -46,6 +49,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   return data as T;
 }
+
+/** True when the server couldn't be reached at all. The top bar already says so. */
+export const isOffline = (error: Error | null) => error instanceof ApiError && error.code === "offline";
 
 // ---- Types ----
 

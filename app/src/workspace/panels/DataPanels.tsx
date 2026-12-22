@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Roll from "../../components/Roll";
 import { Bone, Button, ErrorNote, StatusDot } from "../../components/ui";
-import { api, ApiError, type AIPrep, type BriefItem, type MeetingPrep, type Metrics } from "../../lib/api";
+import { api, ApiError, isOffline, type AIPrep, type BriefItem, type MeetingPrep, type Metrics } from "../../lib/api";
 import { useApp } from "../../lib/app";
 import { loadInbox, syncInbox, useInbox, warmEmail } from "../../lib/inbox";
 import { useAsync } from "../../lib/useAsync";
@@ -84,7 +84,7 @@ export function BriefPanel() {
           </button>
         )}
       </div>
-      <ErrorNote error={error || brief.error} className="mx-4 mb-2" />
+      <ErrorNote error={error || (isOffline(brief.error) ? null : brief.error)} className="mx-4 mb-2" />
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         {!brief.data && !brief.loading && (
           <div className="px-2">

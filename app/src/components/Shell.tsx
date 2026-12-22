@@ -7,6 +7,7 @@ import * as cache from "../lib/cache";
 import { loadInbox, useInbox } from "../lib/inbox";
 import { useAsync } from "../lib/useAsync";
 import { NAV, shortcutTarget } from "../lib/nav";
+import { useReachable, useReconnect } from "../lib/online";
 import { cn, isMac, modKey } from "../lib/utils";
 import AskOverlay from "./AskOverlay";
 import CommandBar from "./CommandBar";
@@ -36,6 +37,14 @@ export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     void loadInbox().catch(() => undefined);
   }, [location.pathname]);
+  useReconnect(() => void loadInbox(true).catch(() => undefined));
+
+  const reachable = useReachable();
+  useEffect(() => {
+    if (reachable) return;
+    const t = window.setInterval(() => void api.me().catch(() => undefined), 3000);
+    return () => window.clearInterval(t);
+  }, [reachable]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -95,6 +104,11 @@ export default function Shell({ children }: { children: ReactNode }) {
                 <span className="h-1.5 w-1.5 rounded-full bg-bad" />
                 {down.map((m) => m.name).join(", ")} down
               </button>
+            )}
+            {!reachable && (
+              <span role="status" className="appear mr-2 text-[12px] text-muted" title="Your FundaOS server can't be reached. What you see is from the last time it could.">
+                Reconnecting…
+              </span>
             )}
             {me?.server?.demo_mode && <span className="mr-2 text-[12px] text-subtle">Demo</span>}
             <button
