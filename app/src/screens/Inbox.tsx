@@ -5,7 +5,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { Bone, Button, Chip, ErrorNote, Kbd, PageHeader, Spinner } from "../components/ui";
 import { api, ApiError, type EmailFull, type Lane } from "../lib/api";
 import { useApp } from "../lib/app";
-import { keepEmail, loadInbox, peekEmail, syncInbox, takeOut, useInbox, warmEmail } from "../lib/inbox";
+import { fetchEmail, keepEmail, loadInbox, peekEmail, saveDraft, syncInbox, takeOut, useInbox, warmEmail } from "../lib/inbox";
 import { useKeys } from "../lib/keys";
 import { cn, modKey, timeAgo } from "../lib/utils";
 import { isDesktop } from "../workspace/catalog";
@@ -25,7 +25,16 @@ export default function Inbox() {
   const [error, setError] = useState<Error | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [undo, setUndo] = useState<{ name: string; run: () => Promise<void> } | null>(null);
-  const selectedId = params.get("id");
+  const [selectedId, select] = useState<string | null>(() => params.get("id"));
+  const opened = params.get("id");
+
+  // Home and the brief open an email through the address. After that the choice lives here,
+  // because address changes arrive a moment late and quick key presses would act on the old one.
+  useEffect(() => {
+    if (!opened) return;
+    select(opened);
+    setParams({}, { replace: true });
+  }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sync = useCallback(async () => {
     setSyncing(true);
@@ -58,10 +67,6 @@ export default function Inbox() {
 
   const visible = (emails ?? []).filter((e) => e.lane === lane);
   const selected = visible.findIndex((e) => e.id === selectedId);
-
-  function select(id: string | null) {
-    setParams(id ? { id } : {}, { replace: true });
-  }
 
   function changeLane(next: Lane) {
     if (next === lane) return;
@@ -353,7 +358,7 @@ function FixButton({ email }: { email: EmailFull }) {
   return (
     <div className="relative">
       <Button
-        variant="ghost"
+        variant="secondary"
         onClick={click}
         loading={busy}
         title={desktop ? "Open Claude Code in your repo with this bug as context" : "Copy a Claude Code command for this bug"}
@@ -362,7 +367,8 @@ function FixButton({ email }: { email: EmailFull }) {
       </Button>
       {asking && (
         <form
-          className="absolute right-0 top-full z-10 mt-2 w-80 rounded-xl bg-base-2 p-3 shadow-lg ring-1 ring-[rgb(var(--border))]"
+          onKeyDown={(e) => e.key === "Escape" && setAsking(false)}
+          className="appear absolute right-0 top-full z-10 mt-2 w-80 rounded-xl bg-base-2 p-3 shadow-lg ring-1 ring-[rgb(var(--border))]"
           onSubmit={(e) => {
             e.preventDefault();
             if (!folder.trim()) return;
@@ -400,6 +406,7 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
   const [email, setEmailState] = useState<EmailFull | null>(() => peekEmail(id));
   const [draft, setDraft] = useState(() => peekEmail(id)?.draft || "");
   const [drafting, setDrafting] = useState(false);
+  const [drafts, setDrafts] = useState(0);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -423,7 +430,7 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
     const before = saved.current;
     saved.current = typed.current;
     if (latest.current) keepEmail({ ...latest.current, draft: typed.current });
-    await api.patchEmail(id, { draft: typed.current }).catch(() => {
+    await saveDraft(id, typed.current).catch(() => {
       saved.current = before; // not saved, so the next chance tries again
     });
   }, [id]);
@@ -440,6 +447,7 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
         throw new Error(`Nothing has changed in ${start!.cwd} yet. Finish the fix in the terminal first.`);
       }
       const e = await api.draft(id, changes);
+      setDrafts((n) => n + 1);
       saved.current = e.draft || "";
       setEmail(e);
       setDraft(e.draft || "");
@@ -452,9 +460,11 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
 
   useEffect(() => {
     const before = saved.current;
-    api
-      .email(id)
+    let open = true;
+    fetchEmail(id)
       .then((e) => {
+        // The email was closed, and may have been opened again and typed in since.
+        if (!open) return;
         // Typing started before this arrived, so what is on screen is newer.
         if (saved.current !== before || typed.current !== before) return;
         saved.current = e.draft || "";
@@ -463,6 +473,9 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
         if (!e.draft && aiEnabled && e.lane !== "fyi" && e.status !== "sent") void generate();
       })
       .catch((err) => setError(err as Error));
+    return () => {
+      open = false;
+    };
   }, [id, aiEnabled, generate, setEmail]);
 
   const sentRef = useRef(onSent);
@@ -516,7 +529,7 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
       </div>
       {email.reason && (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-subtle">
-          <Chip tone={email.lane === "urgent" ? "accent" : "default"}>{email.lane}</Chip>
+          <Chip tone={email.lane === "urgent" ? "accent" : "default"}>{LANES.find((l) => l.id === email.lane)?.label}</Chip>
           {email.reason}
         </div>
       )}
@@ -524,7 +537,7 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
         {email.body || email.snippet}
       </div>
 
-      <div className="mt-6 rounded-xl border border-accent/40 bg-base-2">
+      <div className="mt-6 rounded-xl border border-base bg-base-2 transition-colors duration-150 focus-within:border-accent/50">
         <div className="flex items-center gap-2 border-b border-base px-4 py-2.5">
           
           <span className="text-sm font-medium text-fg">Reply</span>
@@ -547,7 +560,7 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
             </Button>
           )}
           {!sent && (
-            <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => void generate()} disabled={drafting}>
+            <Button variant={draft || fix ? "ghost" : "secondary"} className="px-2 py-1 text-xs" onClick={() => void generate()} disabled={drafting}>
               {drafting ? "Drafting…" : draft ? "Redraft" : "Draft"}
             </Button>
           )}
@@ -559,6 +572,7 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
         ) : (
           <textarea
             id="reply"
+            key={drafts}
             aria-label="Your reply"
             onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
             value={draft}
@@ -567,7 +581,7 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
             maxLength={20000}
             rows={10}
             placeholder="Write a reply…"
-            className="block w-full resize-y bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none"
+            className={cn("block w-full resize-y bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none", drafts > 0 && "appear")}
           />
         )}
         {/* Next to the button that failed, so it's on screen in a small window too. */}

@@ -46,6 +46,23 @@ export function keepEmail(email: EmailFull) {
   }
 }
 
+const saving = new Map<string, Promise<unknown>>();
+
+/** Saves a typed reply on the server. */
+export function saveDraft(id: string, draft: string): Promise<unknown> {
+  const request = api.patchEmail(id, { draft }).finally(() => {
+    if (saving.get(id) === request) saving.delete(id);
+  });
+  saving.set(id, request);
+  return request;
+}
+
+/** Fetches an email, after any reply still being saved, so the answer never has the old text. */
+export async function fetchEmail(id: string): Promise<EmailFull> {
+  await saving.get(id)?.catch(() => undefined);
+  return api.email(id);
+}
+
 /** Fetches an email before it is opened, so opening it is instant. */
 export function warmEmail(id: string) {
   if (!peekEmail(id)) void cache.load(emailKey(id), () => api.email(id)).catch(() => undefined);

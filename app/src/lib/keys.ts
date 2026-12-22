@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 
 /** True while the person is typing, when single-letter shortcuts have to stay out of the way. */
 export function isTyping(target: EventTarget | null): boolean {
@@ -9,14 +10,15 @@ export function isTyping(target: EventTarget | null): boolean {
 export function useKeys(keys: Record<string, () => void>, enabled = true) {
   const ref = useRef(keys);
   ref.current = keys;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) return;
     function onKey(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || isTyping(e.target)) return;
       const action = ref.current[e.key.length === 1 ? e.key.toLowerCase() : e.key];
       if (!action) return;
       e.preventDefault();
-      action();
+      // Show the result before the next key arrives, so a fast typist never acts on an old screen.
+      flushSync(action);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

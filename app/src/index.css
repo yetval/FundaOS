@@ -118,6 +118,7 @@
 
 /* Placeholders wait a moment, so a quick load never flashes one. */
 .appear-late { animation: appear 160ms ease-out 140ms both; }
+.appear { animation: appear 220ms ease-out both; }
 @keyframes appear { from { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
