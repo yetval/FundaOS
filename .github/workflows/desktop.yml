@@ -26,7 +26,8 @@ jobs:
           - platform: macos-latest
             args: --target aarch64-apple-darwin
             name: macos-arm64
-          - platform: macos-latest
+          # The packed server only runs on the kind of computer it was built on, so Intel gets its own.
+          - platform: macos-15-intel
             args: --target x86_64-apple-darwin
             name: macos-x64
           - platform: windows-latest
@@ -48,7 +49,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.name == 'macos-arm64' && 'aarch64-apple-darwin' || matrix.name == 'macos-x64' && 'x86_64-apple-darwin' || '' }}
 
       - uses: swatinem/rust-cache@v2
         with:
@@ -57,6 +58,16 @@ jobs:
       - name: Install frontend dependencies
         working-directory: app
         run: pnpm install --frozen-lockfile
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Pack the server that runs inside the app
+        working-directory: app
+        env:
+          PYTHON: python
+        run: pnpm build:server
 
       - uses: tauri-apps/tauri-action@v1
         env:
@@ -69,7 +80,7 @@ jobs:
         with:
           projectPath: app
           tauriScript: pnpm tauri
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} --config src-tauri/tauri.server.conf.json
           uploadWorkflowArtifacts: true
           workflowArtifactNamePattern: "FundaOS-${{ matrix.name }}-[bundle]"
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && 'v__VERSION__' || '' }}

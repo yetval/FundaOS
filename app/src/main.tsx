@@ -5,9 +5,10 @@ import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ServerCrash } from "lucide-react";
 import Shell from "./components/Shell";
 import StatusPanel from "./components/StatusPanel";
-import { api, ApiError, isOffline, apiUrl, setApiUrl, type Me } from "./lib/api";
+import { api, ApiError, isOffline, type Me } from "./lib/api";
 import { AppProvider, useApp } from "./lib/app";
 import { AuthProvider, devToken, firebaseEnabled, setDevToken, useAuth } from "./lib/auth";
+import { apiUrl, findServer, forgetServer, localServer, openRemote, usingLocal } from "./lib/server";
 import Inbox from "./screens/Inbox";
 import Onboarding from "./screens/Onboarding";
 import Settings from "./screens/Settings";
@@ -15,6 +16,7 @@ import SignIn from "./screens/SignIn";
 import Systems from "./screens/Systems";
 import Home from "./screens/Home";
 import Updates from "./screens/Updates";
+import Welcome from "./screens/Welcome";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./index.css";
@@ -53,13 +55,25 @@ function Boot() {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [chosen, setChosen] = useState<boolean | null>(null); // null while finding the server
   const [server, setServer] = useState(apiUrl());
   const [token, setToken] = useState(devToken());
 
   useEffect(() => {
     if (!auth.ready || !auth.signedIn) return;
+    let current = true;
     setError(null);
-    api.me().then(setMe).catch(setError);
+    findServer()
+      .then(async (found) => {
+        if (!current) return;
+        setChosen(found);
+        setServer(apiUrl());
+        if (found) setMe(await api.me());
+      })
+      .catch((e) => current && setError(e));
+    return () => {
+      current = false;
+    };
   }, [auth.ready, auth.signedIn, attempt]);
 
   // Opened before the server was ready: carry on as soon as it is.
@@ -82,6 +96,28 @@ function Boot() {
     );
   }
   if (!auth.signedIn) return <SignIn />;
+  if (chosen === false) return <Welcome onReady={() => setAttempt((a) => a + 1)} />;
+  // The server that comes with the app didn't start. The message says why.
+  if (error && !(error instanceof ApiError)) {
+    return (
+      <Center>
+        <StatusPanel
+          icon={<ServerCrash className="h-7 w-7" />}
+          title="FundaOS couldn't start"
+          description="Your data is still on this computer."
+          detail={error.message}
+          primaryAction={{ label: "Try again", onClick: () => setAttempt((a) => a + 1) }}
+        />
+      </Center>
+    );
+  }
+  if (error && isOffline(error) && usingLocal()) {
+    return (
+      <Center>
+        <StatusPanel loading title="Starting FundaOS" description="Your server on this computer stopped. Starting it again." />
+      </Center>
+    );
+  }
   if (error) {
     const refused = error instanceof ApiError && error.status === 401;
     const offline = error instanceof ApiError && error.status === 0;
@@ -97,14 +133,24 @@ function Boot() {
               : `API address: ${apiUrl()}. ${offline ? "Start the backend, or enter another address below." : "Check the server's log."}`
           }
           primaryAction={{ label: "Try again", onClick: () => setAttempt((a) => a + 1) }}
+          secondaryAction={
+            localServer().available && !usingLocal()
+              ? {
+                  label: "Use this computer instead",
+                  onClick: () => {
+                    forgetServer();
+                    setAttempt((a) => a + 1);
+                  },
+                }
+              : undefined
+          }
         />
         <form
           className="mt-4 flex flex-wrap gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            setApiUrl(server);
             if (!firebaseEnabled) setDevToken(token);
-            setAttempt((a) => a + 1);
+            void openRemote(server).then(() => setAttempt((a) => a + 1), setError);
           }}
         >
           <input
@@ -133,7 +179,7 @@ function Boot() {
   if (!me) {
     return (
       <Center>
-        <StatusPanel loading title="Loading your workspace" description="Connecting to your FundaOS server." />
+        <StatusPanel loading title="Loading your workspace" description={chosen ? "Connecting to your FundaOS server." : "One moment."} />
       </Center>
     );
   }

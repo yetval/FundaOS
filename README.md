@@ -45,7 +45,24 @@ Desktop app ──HTTPS──▶ FundaOS API (FastAPI) ──▶ Postgres
 
 The app never talks to Gmail or Stripe directly. It asks the API; the API's agent calls tools; tools reach providers through Nango, which holds the OAuth tokens on your own server. Anything outbound comes back to the app for approval.
 
-## Run it locally (5 minutes, demo data)
+## Run it with nothing to set up
+
+The installers include the server. Open the app and pick one:
+
+- **Look around with a sample company**: made-up data. Nothing to connect, and nothing is sent.
+- **Set up my company**: starts empty. Paste keys for Stripe, Mercury, GitHub and Anthropic in the app. Gmail and Google Calendar still need your own server (below).
+
+The server runs on your computer only while the app is open, and other computers can't reach it. Data, keys and the log are in the app's data folder, under `server` (on a Mac, `~/Library/Application Support/com.fundaos.desktop/server`). Keys are in a plain file that only your account can read. To use your own server instead, go to Settings.
+
+To build that app on this computer (Python 3.12+, Node 20+, pnpm and Rust):
+
+```bash
+cd app
+pnpm install
+pnpm build:app
+```
+
+## Develop it locally (demo data)
 
 You need Python 3.12+, Node 20+, pnpm and Rust (`rustup`).
 
@@ -63,6 +80,8 @@ cd app
 pnpm install
 pnpm tauri dev
 ```
+
+On the first screen, choose "I run my own FundaOS server" and enter `http://localhost:8000` with the token `dev`. Or skip the last command in step 1 and choose the sample company, and the app starts the code in `api/` itself.
 
 Add `ANTHROPIC_API_KEY=...` to the backend's environment to turn on AI triage, drafts, the brief, ⌘K and the investor update. Without it the app still runs on simple rules so you can click through every screen.
 
@@ -94,7 +113,7 @@ GitHub Actions builds the apps on every push to `main` (`.github/workflows/deskt
 
 Download them from the run's Artifacts. Push a tag like `v0.1.0` to also get a draft GitHub Release. To bake in your server address, set repository variables `FUNDAOS_API_URL` (and the `FIREBASE_*` ones if you use Firebase).
 
-The builds are unsigned for now. On a Mac, right-click the app and choose Open the first time. On Windows, choose More info, then Run anyway. Signing (Apple Developer ID, Azure Artifact Signing) comes after the demo.
+The builds are unsigned for now. On a Mac, the first open is blocked: go to System Settings, Privacy & Security, and choose Open Anyway. On Windows, choose More info, then Run anyway. Signing (Apple Developer ID, Azure Artifact Signing) comes after the demo.
 
 ## The 3-minute demo
 
@@ -109,7 +128,7 @@ node demo/setup.mjs           # creates ~/lumen-app, a small app with a real exp
 node demo/setup.mjs --reset   # undoes the fix, ready for the next run
 ```
 
-To rehearse again with every email unanswered, stop the backend, delete `api/fundaos.db` and start it again. Set `DEV_USER_NAME` to your name, or replies are signed "Founder".
+To rehearse again with every email unanswered, open Settings and press **Start the sample over**. If you run the backend yourself, stop it, delete `api/fundaos.db` and start it again. Set `DEV_USER_NAME` to your name, or replies are signed "Founder".
 
 The demo account opens on the B2B SaaS board. Runway is right under Revenue. Install Claude Code, sign in, and open it once in `~/lumen-app` to accept its folder prompt.
 

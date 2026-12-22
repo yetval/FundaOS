@@ -2,7 +2,9 @@ import { CalendarDays, CheckCircle2, CreditCard, ExternalLink, GitBranch, Landma
 import { useEffect, useState } from "react";
 import { api, type Connections as ConnectionsT, type Provider } from "../lib/api";
 import * as cache from "../lib/cache";
+import { localServer, usingLocal } from "../lib/server";
 import { openExternal } from "../lib/utils";
+import Keys from "./Keys";
 import { Button, ErrorNote, Spinner } from "./ui";
 
 // `env` is the server setting that works without Nango, if there is one.
@@ -14,7 +16,7 @@ const PROVIDERS: { id: Provider; label: string; why: string; icon: typeof Mail; 
   { id: "github", label: "GitHub", why: "What shipped, and fixes for customer bugs", icon: GitBranch, env: "GITHUB_TOKEN" },
 ];
 
-export default function Connections() {
+export default function Connections({ onKeys }: { onKeys?: () => Promise<unknown> }) {
   const [status, setStatus] = useState<ConnectionsT | null>(null);
   const [nango, setNango] = useState(false);
   const [waiting, setWaiting] = useState<Provider | null>(null);
@@ -67,7 +69,8 @@ export default function Connections() {
 
   if (!status) return error ? <ErrorNote error={error} /> : <Spinner />;
 
-  return (
+  const local = usingLocal();
+  const list = (
     <div className="divide-y divide-[rgb(var(--border))]">
       {PROVIDERS.map(({ id, label, why, icon: Icon, env }) => {
         const s = status[id] ?? { connected: false, via: null };
@@ -80,7 +83,7 @@ export default function Connections() {
             </div>
             {s.connected ? (
               <span className="flex items-center gap-1.5 text-xs text-subtle">
-                <CheckCircle2 className="h-4 w-4" /> Connected{s.via && s.via !== "nango" ? ` (${s.via})` : ""}
+                <CheckCircle2 className="h-4 w-4" /> {local ? "Key saved" : `Connected${s.via && s.via !== "nango" ? ` (${s.via})` : ""}`}
               </span>
             ) : waiting === id ? (
               <span className="flex items-center gap-2 text-xs text-subtle">
@@ -92,7 +95,9 @@ export default function Connections() {
               </Button>
             ) : (
               <span className="text-xs text-subtle">
-                {env ? (
+                {local ? (
+                  env ? "Add its key below" : "Needs your own server for now"
+                ) : env ? (
                   <>
                     Set <code className="font-mono">{env}</code> on the server
                   </>
@@ -106,5 +111,12 @@ export default function Connections() {
       })}
       <ErrorNote error={error} />
     </div>
+  );
+  if (!local) return list;
+  return (
+    <>
+      {localServer().mode === "company" && <div className="mb-4">{list}</div>}
+      <Keys onSaved={() => Promise.all([load(), onKeys?.()])} />
+    </>
   );
 }

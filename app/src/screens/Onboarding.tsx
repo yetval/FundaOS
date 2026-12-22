@@ -3,6 +3,7 @@ import { ArrowRight } from "lucide-react";
 import { useState } from "react";
 import Connections from "../components/Connections";
 import { Button, ErrorNote } from "../components/ui";
+import { usingLocal } from "../lib/server";
 import { api, type BusinessType } from "../lib/api";
 import { useApp } from "../lib/app";
 import { cn, parseAmount, parseEmails } from "../lib/utils";
@@ -23,7 +24,7 @@ function Field({ label, children, hint }: { label: string; children: React.React
 const input = "w-full rounded-xl border border-base bg-base px-4 py-2.5 text-sm text-fg focus:border-accent focus:outline-none";
 
 export default function Onboarding() {
-  const { me, setMe } = useApp();
+  const { me, setMe, refreshMe } = useApp();
   const [step, setStep] = useState(0);
   const [name, setName] = useState(me?.name || "");
   const [company, setCompany] = useState(me?.company_name || "");
@@ -69,8 +70,8 @@ export default function Onboarding() {
   }
 
   return (
-    <div className="flex h-full items-center justify-center bg-base px-6">
-      <div className="w-full max-w-lg">
+    <div className="flex h-full overflow-y-auto bg-base px-6">
+      <div className="m-auto w-full max-w-lg py-8">
         <div className="mb-8 flex items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-md bg-fg text-xs font-black text-bg">F</div>
           <span className="font-bold text-fg">FundaOS</span>
@@ -124,8 +125,12 @@ export default function Onboarding() {
             {step === 2 && (
               <>
                 <h1 className="text-2xl font-semibold text-fg">Connect your accounts.</h1>
-                <p className="text-sm text-muted">Gmail and Stripe are enough to start. GitHub is optional. You can do this later in Settings.</p>
-                <Connections />
+                <p className="text-sm text-muted">
+                  {usingLocal()
+                    ? "Paste a key for anything you want to see here. All of them are optional, and you can do this later in Settings."
+                    : "Gmail and Stripe are enough to start. GitHub is optional. You can do this later in Settings."}
+                </p>
+                <Connections onKeys={refreshMe} />
               </>
             )}
             {step === 3 && (
@@ -139,7 +144,7 @@ export default function Onboarding() {
             {step === 4 && (
               <>
                 <h1 className="text-2xl font-semibold text-fg">Runway math.</h1>
-                <p className="text-sm text-muted">Stays on your server. Runway = cash ÷ (monthly expenses − MRR).</p>
+                <p className="text-sm text-muted">{usingLocal() ? "Stays on this computer." : "Stays on your server."} Runway = cash ÷ (monthly expenses − MRR).</p>
                 <Field label="Cash in the bank (USD)">
                   <input className={input} value={cash} onChange={(e) => setCash(e.target.value)} placeholder="1,200,000" inputMode="decimal" />
                 </Field>

@@ -8,6 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "node --test",
+    "build:server": "node scripts/build-server.mjs",
+    "build:app": "node scripts/build-server.mjs && tauri build --config src-tauri/tauri.server.conf.json",
     "tauri": "tauri"
   },
   "dependencies": {

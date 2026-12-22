@@ -10,6 +10,7 @@ import {
 } from "@firebase/auth";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import * as cache from "./cache";
+import { localServer, usingLocal } from "./server";
 
 const DEV_TOKEN_KEY = "fundaos.devToken";
 
@@ -38,6 +39,7 @@ export function setDevToken(token: string) {
 }
 
 export async function getToken(): Promise<string | null> {
+  if (usingLocal()) return localServer().token;
   if (auth) {
     return auth.currentUser ? auth.currentUser.getIdToken() : null;
   }

@@ -1,15 +1,6 @@
 import { getToken } from "./auth";
 import { setReachable } from "./online";
-
-const API_URL_KEY = "fundaos.apiUrl";
-
-export function apiUrl(): string {
-  return (localStorage.getItem(API_URL_KEY) || import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/$/, "");
-}
-
-export function setApiUrl(url: string) {
-  localStorage.setItem(API_URL_KEY, url.trim());
-}
+import { apiUrl, revive } from "./server";
 
 export class ApiError extends Error {
   status: number;
@@ -37,6 +28,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     });
   } catch {
     setReachable(false);
+    revive();
     throw new ApiError(0, `Can't reach the FundaOS server at ${apiUrl()}`, "offline");
   }
   setReachable(true);
