@@ -17,6 +17,8 @@ export function useKeys(keys: Record<string, () => void>, enabled = true) {
       const action = ref.current[e.key.length === 1 ? e.key.toLowerCase() : e.key];
       if (!action) return;
       e.preventDefault();
+      // Holding a key keeps moving through a list, but never acts twice, such as clearing the whole inbox.
+      if (e.repeat && !/^(Arrow(Up|Down)|[jk])$/i.test(e.key)) return;
       // Show the result before the next key arrives, so a fast typist never acts on an old screen.
       flushSync(action);
     }

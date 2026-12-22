@@ -3,10 +3,11 @@ import { Archive, CheckCircle2, PenLine, RefreshCw, Send, SquareTerminal } from 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Bone, Button, Chip, ErrorNote, Kbd, PageHeader, Spinner } from "../components/ui";
-import { api, ApiError, type EmailFull, type Lane } from "../lib/api";
+import { api, ApiError, isOffline, type EmailFull, type Lane } from "../lib/api";
 import { useApp } from "../lib/app";
 import { fetchEmail, keepEmail, loadInbox, peekEmail, saveDraft, syncInbox, takeOut, useInbox, warmEmail } from "../lib/inbox";
 import { useKeys } from "../lib/keys";
+import { useReconnect } from "../lib/online";
 import { cn, modKey, timeAgo } from "../lib/utils";
 import { isDesktop } from "../workspace/catalog";
 import { fixChanges, fixCommand, fixFor, rememberFix, repoPath, withFixTerminal } from "../workspace/fix";
@@ -52,6 +53,7 @@ export default function Inbox() {
     void loadInbox().catch((e) => setError(e as Error));
     void sync();
   }, [sync]);
+  useReconnect(() => void sync());
 
   const counts = useMemo(() => {
     const c: Record<Lane, number> = { urgent: 0, reply: 0, fyi: 0 };
@@ -180,7 +182,7 @@ export default function Inbox() {
           </Button>
         }
       />
-      {error && (
+      {error && !(emails && isOffline(error)) && (
         <div className="px-8 pb-3">
           <ErrorNote error={error instanceof ApiError && error.code === "not_connected" ? "Gmail isn't connected yet. Connect it in Settings." : error} />
         </div>
@@ -190,7 +192,7 @@ export default function Inbox() {
         <div className="w-[360px] shrink-0 overflow-y-auto border-r border-base">
           {emails === null && !error && <ListSkeleton />}
           {emails !== null && visible.length === 0 && (
-            <div className="p-8 text-center text-sm text-subtle">{syncing && emails.length === 0 ? "Sorting your mail…" : error ? "No mail to show." : "Nothing here. Nice."}</div>
+            <div className="p-8 text-center text-sm text-subtle">{syncing && emails.every((e) => !e.lane) ? "Sorting your mail…" : error ? "No mail to show." : "Nothing here. Nice."}</div>
           )}
           {/* A handled email folds away. Switching lanes changes the whole list at once. */}
           <AnimatePresence key={lane} initial={false}>
@@ -402,6 +404,8 @@ function FixButton({ email }: { email: EmailFull }) {
   );
 }
 
+let lastSent = 0;
+
 function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabled: boolean; onArchive: () => void; onSent: () => void }) {
   const [email, setEmailState] = useState<EmailFull | null>(() => peekEmail(id));
   const [draft, setDraft] = useState(() => peekEmail(id)?.draft || "");
@@ -458,6 +462,12 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
     }
   }, [id, keep, setEmail]);
 
+  const [tries, setTries] = useState(0);
+  useReconnect(() => {
+    setError((e) => (isOffline(e) ? null : e));
+    setTries((n) => n + 1);
+  });
+
   useEffect(() => {
     const before = saved.current;
     let open = true;
@@ -476,7 +486,7 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
     return () => {
       open = false;
     };
-  }, [id, aiEnabled, generate, setEmail]);
+  }, [id, aiEnabled, generate, setEmail, tries]);
 
   const sentRef = useRef(onSent);
   sentRef.current = onSent;
@@ -488,6 +498,7 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
       done.current = true;
       await api.send(id, draft);
       setSent(true);
+      lastSent = Date.now();
       setTimeout(() => sentRef.current(), 700);
     } catch (err) {
       done.current = false;
@@ -502,6 +513,8 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
       // ⌘↵ in the ask window or the command bar must not send the email behind it.
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !chatOpen && !commandOpen) {
         e.preventDefault();
+        // After a send the next email opens by itself. A held or second press was meant for the last one.
+        if (e.repeat || Date.now() - lastSent < 1700) return;
         void send();
       }
     }
@@ -584,26 +597,28 @@ function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabl
             className={cn("block w-full resize-y bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none", drafts > 0 && "appear")}
           />
         )}
-        {/* Next to the button that failed, so it's on screen in a small window too. */}
-        <ErrorNote error={error} className="mx-4 mb-3" />
-        <div className="flex items-center justify-between border-t border-base px-4 py-2.5">
-          <span className="text-xs text-subtle">Nothing sends until you press Send.</span>
-          <AnimatePresence mode="wait">
-            {sent ? (
-              <motion.span
-                key="sent"
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className="flex items-center gap-1.5 text-sm font-medium text-good"
-              >
-                <CheckCircle2 className="h-4 w-4" /> Sent
-              </motion.span>
-            ) : (
-              <Button key="send" variant="primary" onClick={send} loading={sending} disabled={drafting || !draft.trim()}>
-                <Send className="h-4 w-4" /> Send <kbd className="ml-1 text-[10px] opacity-70">{modKey}↵</kbd>
-              </Button>
-            )}
-          </AnimatePresence>
+        {/* Stays on screen in a small window, so Send, "Sent" and any problem are always in view. */}
+        <div className="sticky bottom-0 rounded-b-xl bg-base-2">
+          <ErrorNote error={error} className="mx-4 mb-3" />
+          <div className="flex items-center justify-between border-t border-base px-4 py-2.5">
+            <span className="text-xs text-subtle">Nothing sends until you press Send.</span>
+            <AnimatePresence mode="wait">
+              {sent ? (
+                <motion.span
+                  key="sent"
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="flex items-center gap-1.5 text-sm font-medium text-good"
+                >
+                  <CheckCircle2 className="h-4 w-4" /> Sent
+                </motion.span>
+              ) : (
+                <Button key="send" variant="primary" onClick={send} loading={sending} disabled={drafting || !draft.trim()}>
+                  <Send className="h-4 w-4" /> Send <kbd className="ml-1 text-[10px] opacity-70">{modKey}↵</kbd>
+                </Button>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
       </div>
     </div>
