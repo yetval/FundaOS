@@ -37,14 +37,16 @@ export default function Updates() {
     }
   }
 
+  useEffect(() => void load(), []);
+
+  // Asked for from Home or the command bar, which can happen while this screen is already open.
+  const wanted = params.has("new");
   useEffect(() => {
-    void load();
-    if (params.get("new") && !started.current) {
-      started.current = true;
-      setParams({}, { replace: true });
-      void generate();
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!wanted || started.current) return;
+    started.current = true;
+    setParams({}, { replace: true });
+    void generate().finally(() => (started.current = false));
+  }, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="flex h-full flex-col">

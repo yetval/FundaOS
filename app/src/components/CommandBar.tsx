@@ -1,17 +1,19 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, ArrowRight, Inbox, LayoutDashboard, Plus, Search, Send, Settings, Sparkles } from "lucide-react";
+import { Activity, Inbox, LayoutDashboard, PenLine, Plus, Search, Send, Settings, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "../lib/app";
-import { cn } from "../lib/utils";
+import { cn, modKey } from "../lib/utils";
+import { Kbd } from "./ui";
 
 const COMMANDS = [
-  { label: "Go to Home", to: "/", icon: LayoutDashboard },
+  { label: "Go to Home", to: "/", icon: LayoutDashboard, keys: "1" },
+  { label: "Go to Inbox", to: "/inbox", icon: Inbox, keys: "2" },
+  { label: "Go to Systems", to: "/systems", icon: Activity, keys: "3" },
+  { label: "Go to Investor update", to: "/updates", icon: Send, keys: "4" },
+  { label: "Draft this month's investor update", to: "/updates?new=1", icon: PenLine },
   { label: "Add a panel to Home", to: "/?add=1", icon: Plus },
-  { label: "Go to Inbox", to: "/inbox", icon: Inbox },
-  { label: "Go to Systems", to: "/systems", icon: Activity },
-  { label: "Draft this month's investor update", to: "/updates?new=1", icon: Send },
-  { label: "Open Settings", to: "/settings", icon: Settings },
+  { label: "Open Settings", to: "/settings", icon: Settings, keys: "," },
 ];
 
 const SUGGESTIONS = [
@@ -27,6 +29,7 @@ export default function CommandBar() {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const options = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -41,11 +44,18 @@ export default function CommandBar() {
     if (commandOpen) {
       setQuery("");
       setIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 10);
+      inputRef.current?.focus();
+      const onKey = (e: KeyboardEvent) => e.key === "Escape" && setCommandOpen(false);
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
     }
-  }, [commandOpen]);
+  }, [commandOpen, setCommandOpen]);
 
   useEffect(() => setIndex(0), [query]);
+
+  useEffect(() => {
+    listRef.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+  }, [index]);
 
   function run(i: number) {
     const opt = options[i];
@@ -56,13 +66,12 @@ export default function CommandBar() {
   }
 
   function onKey(e: React.KeyboardEvent) {
-    if (e.key === "Escape") setCommandOpen(false);
-    else if (e.key === "ArrowDown") {
+    if (e.key === "ArrowDown") {
       e.preventDefault();
-      setIndex((i) => Math.min(i + 1, options.length - 1));
+      setIndex((i) => (i + 1) % options.length);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setIndex((i) => Math.max(i - 1, 0));
+      setIndex((i) => (i - 1 + options.length) % options.length);
     } else if (e.key === "Enter") {
       e.preventDefault();
       run(index);
@@ -77,14 +86,17 @@ export default function CommandBar() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
             className="fixed inset-0 z-50 bg-black/45"
             onClick={() => setCommandOpen(false)}
           />
           <motion.div
-            initial={{ opacity: 0, y: -12, scale: 0.98 }}
+            initial={{ opacity: 0, y: -6, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -12, scale: 0.98 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.08 } }}
+            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+            role="dialog"
+            aria-label="Ask or jump"
             className="fixed left-1/2 top-[10vh] z-50 w-[640px] max-w-[92vw] -translate-x-1/2 overflow-hidden rounded-xl border border-base bg-base-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
           >
             <div className="flex items-center gap-3 border-b border-base px-4 py-3.5">
@@ -94,18 +106,32 @@ export default function CommandBar() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={onKey}
+                role="combobox"
+                aria-expanded
+                aria-controls="command-options"
+                aria-activedescendant={`command-${index}`}
                 placeholder="Ask about your business, or jump somewhere…"
                 className="flex-1 bg-transparent text-fg text-[15px] placeholder:text-subtle focus:outline-none"
               />
-              <kbd className="rounded border border-base px-1.5 text-[10px] text-subtle">esc</kbd>
+              <Kbd>esc</Kbd>
             </div>
-            <div className="max-h-[50vh] overflow-y-auto p-2">
+            <div ref={listRef} id="command-options" role="listbox" aria-label="Commands" className="max-h-[56vh] overflow-y-auto p-2">
               {options.map((opt, i) => {
                 const Icon = opt.icon;
+                const heading = i === 0 || options[i - 1].kind !== opt.kind;
                 return (
+                  <div key={`${opt.kind}-${opt.label}`} role="presentation">
+                  {heading && (
+                    <div role="presentation" className={cn("px-3 pb-1 text-[11px] text-subtle", i === 0 ? "pt-1" : "pt-3")}>
+                      {opt.kind === "nav" ? "Actions" : "Ask"}
+                    </div>
+                  )}
                   <button
-                    key={`${opt.kind}-${opt.label}`}
-                    onMouseEnter={() => setIndex(i)}
+                    id={`command-${i}`}
+                    role="option"
+                    aria-selected={i === index}
+                    tabIndex={-1}
+                    onMouseMove={() => i !== index && setIndex(i)}
                     onClick={() => run(i)}
                     className={cn(
                       "flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-[13px]",
@@ -114,8 +140,10 @@ export default function CommandBar() {
                   >
                     <Icon className={cn("h-4 w-4 shrink-0", "text-subtle")} />
                     <span className="flex-1 truncate">{opt.kind === "ask" && query ? `Ask: ${opt.label}` : opt.label}</span>
-                    {i === index && <ArrowRight className="h-3.5 w-3.5 text-subtle" />}
+                    {opt.kind === "nav" && opt.keys && <span className="text-[11px] text-subtle">{modKey}{opt.keys}</span>}
+                    {i === index && !(opt.kind === "nav" && opt.keys) && <Kbd>↵</Kbd>}
                   </button>
+                  </div>
                 );
               })}
             </div>

@@ -1,11 +1,12 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Archive, CheckCircle2, Inbox as InboxIcon, RefreshCw, Send, Sparkles, SquareTerminal } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Archive, CheckCircle2, PenLine, RefreshCw, Send, SquareTerminal } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Button, Chip, ErrorNote, PageHeader, Spinner } from "../components/ui";
+import { Bone, Button, Chip, ErrorNote, Kbd, PageHeader, Spinner } from "../components/ui";
 import { api, ApiError, type EmailFull, type Lane } from "../lib/api";
 import { useApp } from "../lib/app";
 import { keepEmail, loadInbox, peekEmail, syncInbox, takeOut, useInbox, warmEmail } from "../lib/inbox";
+import { useKeys } from "../lib/keys";
 import { cn, modKey, timeAgo } from "../lib/utils";
 import { isDesktop } from "../workspace/catalog";
 import { fixChanges, fixCommand, fixFor, rememberFix, repoPath, withFixTerminal } from "../workspace/fix";
@@ -17,12 +18,13 @@ const LANES: { id: Lane; label: string; hint: string }[] = [
 ];
 
 export default function Inbox() {
-  const { me } = useApp();
+  const { me, chatOpen, commandOpen } = useApp();
   const [params, setParams] = useSearchParams();
   const emails = useInbox();
   const [lane, setLane] = useState<Lane>("urgent");
   const [error, setError] = useState<Error | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [undo, setUndo] = useState<{ name: string; run: () => Promise<void> } | null>(null);
   const selectedId = params.get("id");
 
   const sync = useCallback(async () => {
@@ -55,44 +57,124 @@ export default function Inbox() {
   }, [selectedId, emails]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const visible = (emails ?? []).filter((e) => e.lane === lane);
+  const selected = visible.findIndex((e) => e.id === selectedId);
 
   function select(id: string | null) {
     setParams(id ? { id } : {}, { replace: true });
   }
 
+  function changeLane(next: Lane) {
+    if (next === lane) return;
+    setLane(next);
+    select(null);
+  }
+
+  /** Takes a handled email off the list and opens the next one. Returns a way to put it back. */
   function onDone(id: string) {
     const idx = visible.findIndex((e) => e.id === id);
     const next = visible[idx + 1] ?? visible[idx - 1];
-    takeOut(id);
-    select(next && next.id !== id ? next.id : null);
+    const putBack = takeOut(id);
+    if (selectedId === id) select(next?.id ?? null);
+    return putBack;
   }
 
+  function archive(id: string) {
+    const email = emails?.find((e) => e.id === id);
+    if (!email) return;
+    const putBack = onDone(id);
+    const saved = api.patchEmail(id, { status: "archived" });
+    setUndo({
+      name: email.from_name || email.from_email || "Email",
+      run: async () => {
+        setUndo(null);
+        putBack();
+        select(id);
+        try {
+          await saved;
+          await api.patchEmail(id, { status: email.status === "drafted" ? "drafted" : "new" });
+        } catch (e) {
+          setError(e as Error);
+        }
+      },
+    });
+    saved.catch((e) => {
+      putBack();
+      setUndo(null);
+      setError(e as Error);
+    });
+  }
+
+  useEffect(() => {
+    if (!undo) return;
+    const t = window.setTimeout(() => setUndo(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [undo]);
+
+  function move(by: number) {
+    const next = visible[selected < 0 ? 0 : Math.min(visible.length - 1, Math.max(0, selected + by))];
+    if (!next) return;
+    (document.activeElement as HTMLElement | null)?.blur();
+    select(next.id);
+    // Get the one after it ready too, so holding the key stays instant.
+    const after = visible[visible.indexOf(next) + by];
+    if (after) warmEmail(after.id);
+  }
+
+  function moveLane(by: number) {
+    const next = LANES[LANES.findIndex((l) => l.id === lane) + by];
+    if (next) changeLane(next.id);
+  }
+
+  useEffect(() => {
+    if (selectedId) document.getElementById(`email-${selectedId}`)?.scrollIntoView({ block: "nearest" });
+  }, [selectedId]);
+
+  useKeys(
+    {
+      ArrowDown: () => move(1),
+      j: () => move(1),
+      ArrowUp: () => move(-1),
+      k: () => move(-1),
+      ArrowRight: () => moveLane(1),
+      ArrowLeft: () => moveLane(-1),
+      r: () => document.getElementById("reply")?.focus(),
+      e: () => selected >= 0 && archive(visible[selected].id),
+      z: () => void undo?.run(),
+      Escape: () => select(null),
+    },
+    !chatOpen && !commandOpen,
+  );
+
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       <PageHeader
         title="Inbox"
+        beside={
+          <div className="flex gap-1" role="tablist" aria-label="Inbox lanes">
+            {LANES.map((l) => (
+              <button
+                key={l.id}
+                role="tab"
+                aria-selected={lane === l.id}
+                onClick={() => changeLane(l.id)}
+                className={cn(
+                  "flex items-center gap-2 rounded-lg px-2.5 py-1 text-[13px] transition-colors duration-150",
+                  lane === l.id ? "bg-base-3 text-fg" : "text-subtle hover:text-fg",
+                )}
+                title={l.hint}
+              >
+                {l.label}
+                <span className="tabular text-xs opacity-70">{counts[l.id]}</span>
+              </button>
+            ))}
+          </div>
+        }
         actions={
-          <Button onClick={sync} disabled={syncing}>
-            <RefreshCw className={cn("h-4 w-4", syncing && "animate-spin")} /> {syncing ? "Syncing…" : "Sync"}
+          <Button variant="ghost" onClick={sync} disabled={syncing} className="-mr-3">
+            <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin")} /> Sync
           </Button>
         }
       />
-      <div className="flex gap-2 px-8 pb-4">
-        {LANES.map((l) => (
-          <button
-            key={l.id}
-            onClick={() => setLane(l.id)}
-            className={cn(
-              "flex items-center gap-2 rounded-full px-3 py-1 text-[13px] transition-colors duration-150",
-              lane === l.id ? "bg-base-3 text-fg" : "text-subtle hover:text-fg",
-            )}
-            title={l.hint}
-          >
-            {l.label}
-            <span className="text-xs tabular-nums opacity-70">{counts[l.id]}</span>
-          </button>
-        ))}
-      </div>
       {error && (
         <div className="px-8 pb-3">
           <ErrorNote error={error instanceof ApiError && error.code === "not_connected" ? "Gmail isn't connected yet. Connect it in Settings." : error} />
@@ -101,54 +183,129 @@ export default function Inbox() {
 
       <div className="flex min-h-0 flex-1 border-t border-base">
         <div className="w-[360px] shrink-0 overflow-y-auto border-r border-base">
-          {emails === null && (
-            <div className="flex justify-center p-8">
-              <Spinner />
-            </div>
-          )}
+          {emails === null && !error && <ListSkeleton />}
           {emails !== null && visible.length === 0 && (
             <div className="p-8 text-center text-sm text-subtle">{syncing && emails.length === 0 ? "Sorting your mail…" : error ? "No mail to show." : "Nothing here. Nice."}</div>
           )}
-          {visible.map((e) => (
-            <button
-              key={e.id}
-              onClick={() => select(e.id)}
-              onMouseEnter={() => warmEmail(e.id)}
-              className={cn(
-                "block w-full border-b border-base px-5 py-3.5 text-left transition-colors",
-                selectedId === e.id ? "bg-base-2" : "hover:bg-base-2",
-              )}
-            >
-              <div className="flex items-center gap-2">
-                <span className="flex-1 truncate text-sm font-semibold text-fg">{e.from_name || e.from_email}</span>
-                <span className="shrink-0 text-[11px] text-subtle">{timeAgo(e.received_at)}</span>
-              </div>
-              <div className="mt-0.5 truncate text-sm text-muted">{e.subject}</div>
-              <div className="mt-1 line-clamp-2 text-xs text-subtle">{e.summary || e.snippet}</div>
-              {e.has_draft && (
-                <div className="mt-1.5">
-                  <Chip tone="accent">
-                    <Sparkles className="h-3 w-3" /> Draft ready
-                  </Chip>
-                </div>
-              )}
-            </button>
-          ))}
+          {/* A handled email folds away. Switching lanes changes the whole list at once. */}
+          <AnimatePresence key={lane} initial={false}>
+            {visible.map((e) => (
+              <motion.div
+                key={e.id}
+                id={`email-${e.id}`}
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="overflow-hidden"
+              >
+                <button
+                  onClick={() => select(e.id)}
+                  onMouseEnter={() => warmEmail(e.id)}
+                  aria-current={selectedId === e.id}
+                  className={cn(
+                    "block w-full border-b border-base py-3.5 pl-8 pr-5 text-left -outline-offset-2",
+                    selectedId === e.id ? "bg-base-3" : "hover:bg-base-2",
+                  )}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="flex-1 truncate text-[13px] font-semibold text-fg">{e.from_name || e.from_email}</span>
+                    <span className="shrink-0 text-[11px] text-subtle">{timeAgo(e.received_at)}</span>
+                  </div>
+                  <div className="mt-0.5 truncate text-[13px] text-muted">{e.subject}</div>
+                  <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-subtle">{e.summary || e.snippet}</div>
+                  {e.has_draft && (
+                    <div className="mt-1.5 flex items-center gap-1 text-[11px] text-muted">
+                      <PenLine className="h-3 w-3" /> Draft ready
+                    </div>
+                  )}
+                </button>
+              </motion.div>
+            ))}
+          </AnimatePresence>
         </div>
         <div className="min-w-0 flex-1 overflow-y-auto">
           {selectedId && emails?.some((e) => e.id === selectedId) ? (
-            <EmailDetail key={selectedId} id={selectedId} aiEnabled={Boolean(me?.server?.ai_enabled)} onDone={onDone} />
+            <EmailDetail key={selectedId} id={selectedId} aiEnabled={Boolean(me?.server?.ai_enabled)} onArchive={() => archive(selectedId)} onSent={() => onDone(selectedId)} />
           ) : selectedId && (emails === null || syncing) ? (
-            <div className="flex justify-center p-10">
-              <Spinner />
-            </div>
+            <EmailSkeleton />
           ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-subtle">
-              <InboxIcon className="h-8 w-8" />
-              <div className="text-sm">Pick an email</div>
-            </div>
+            visible.length > 0 && <Hints />
           )}
         </div>
+      </div>
+
+      <AnimatePresence>
+        {undo && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 4 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            role="status"
+            className="absolute bottom-6 left-8 z-10 flex items-center gap-3 rounded-lg border border-base bg-base-3 py-1.5 pl-3 pr-1.5 text-[13px] text-fg shadow-[0_12px_32px_-8px_rgba(0,0,0,0.5)]"
+          >
+            {undo.name} marked done
+            <button onClick={() => void undo.run()} className="flex items-center gap-2 rounded-md px-2 py-1 text-muted hover:bg-base-4 hover:text-fg">
+              Undo <Kbd>Z</Kbd>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+const HINTS: [string[], string][] = [
+  [["↑", "↓"], "Move between emails"],
+  [["←", "→"], "Switch lanes"],
+  [["R"], "Reply"],
+  [["E"], "Mark done"],
+];
+
+function Hints() {
+  return (
+    <div className="flex h-full items-center justify-center">
+      <dl className="grid grid-cols-[auto_auto] items-center gap-x-4 gap-y-2.5 text-[13px] text-subtle">
+        {HINTS.map(([keys, what]) => (
+          <Fragment key={what}>
+            <dt className="flex justify-end gap-1">
+              {keys.map((k) => (
+                <Kbd key={k}>{k}</Kbd>
+              ))}
+            </dt>
+            <dd>{what}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function ListSkeleton() {
+  return (
+    <div className="appear-late" aria-busy="true" aria-label="Loading your mail">
+      {[52, 40, 60].map((w) => (
+        <div key={w} className="space-y-2.5 border-b border-base py-4 pl-8 pr-5">
+          <Bone style={{ width: `${w}%` }} />
+          <Bone style={{ width: `${w + 25}%` }} />
+          <Bone className="w-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Same shape as an open email, so nothing jumps when it arrives. */
+function EmailSkeleton() {
+  return (
+    <div className="appear-late mx-auto max-w-3xl px-6 py-6" aria-busy="true" aria-label="Opening the email">
+      <Bone className="h-5 w-1/2" />
+      <Bone className="mt-3 w-1/3" />
+      <div className="mt-9 space-y-2.5">
+        <Bone className="w-full" />
+        <Bone className="w-11/12" />
+        <Bone className="w-1/4" />
       </div>
     </div>
   );
@@ -239,7 +396,7 @@ function FixButton({ email }: { email: EmailFull }) {
   );
 }
 
-function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean; onDone: (id: string) => void }) {
+function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabled: boolean; onArchive: () => void; onSent: () => void }) {
   const [email, setEmailState] = useState<EmailFull | null>(() => peekEmail(id));
   const [draft, setDraft] = useState(() => peekEmail(id)?.draft || "");
   const [drafting, setDrafting] = useState(false);
@@ -308,6 +465,8 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
       .catch((err) => setError(err as Error));
   }, [id, aiEnabled, generate, setEmail]);
 
+  const sentRef = useRef(onSent);
+  sentRef.current = onSent;
   const send = useCallback(async () => {
     if (!draft.trim() || drafting || sending || sent) return;
     setSending(true);
@@ -316,14 +475,14 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
       done.current = true;
       await api.send(id, draft);
       setSent(true);
-      setTimeout(() => onDone(id), 900);
+      setTimeout(() => sentRef.current(), 700);
     } catch (err) {
       done.current = false;
       setError(err as Error);
     } finally {
       setSending(false);
     }
-  }, [draft, drafting, id, onDone, sending, sent]);
+  }, [draft, drafting, id, sending, sent]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -337,13 +496,8 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
     return () => window.removeEventListener("keydown", onKey);
   }, [send, chatOpen, commandOpen]);
 
-  async function archive() {
-    await api.patchEmail(id, { status: "archived" }).catch(() => undefined);
-    onDone(id);
-  }
-
   if (!email) {
-    return <div className="flex justify-center p-10">{error ? <ErrorNote error={error} /> : <Spinner />}</div>;
+    return error ? <ErrorNote error={error} className="m-8" /> : <EmailSkeleton />;
   }
 
   return (
@@ -356,7 +510,7 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
           </div>
         </div>
         {email.lane !== "fyi" && <FixButton email={email} />}
-        <Button variant="ghost" onClick={archive} title="Archive">
+        <Button variant="ghost" onClick={onArchive} title="Mark done (E)">
           <Archive className="h-4 w-4" /> Done
         </Button>
       </div>
@@ -404,6 +558,9 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
           </div>
         ) : (
           <textarea
+            id="reply"
+            aria-label="Your reply"
+            onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onBlur={() => void keep()}

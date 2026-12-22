@@ -6,16 +6,10 @@ import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { loadInbox, useInbox } from "../lib/inbox";
 import { useAsync } from "../lib/useAsync";
-import { cn, modKey } from "../lib/utils";
+import { NAV, shortcutTarget } from "../lib/nav";
+import { cn, isMac, modKey } from "../lib/utils";
 import AskOverlay from "./AskOverlay";
 import CommandBar from "./CommandBar";
-
-const NAV = [
-  { to: "/", label: "Home" },
-  { to: "/inbox", label: "Inbox" },
-  { to: "/systems", label: "Systems" },
-  { to: "/updates", label: "Investor update" },
-];
 
 /**
  * The top bar's bottom edge is the business's horizon line: a hairline while
@@ -33,7 +27,7 @@ function useHealth(pathname: string): Monitor[] {
 }
 
 export default function Shell({ children }: { children: ReactNode }) {
-  const { me, setCommandOpen } = useApp();
+  const { me, commandOpen, setCommandOpen, setChatOpen } = useApp();
   const location = useLocation();
   const navigate = useNavigate();
   const down = useHealth(location.pathname);
@@ -45,14 +39,24 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setCommandOpen(true);
+        setCommandOpen(!commandOpen);
+        return;
       }
+      // On Windows and Linux, Ctrl belongs to the program running in the terminal.
+      if (!isMac && (e.target as HTMLElement).closest?.(".xterm")) return;
+      const to = shortcutTarget(e.key);
+      if (!to) return;
+      e.preventDefault();
+      setCommandOpen(false);
+      setChatOpen(false);
+      navigate(to);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setCommandOpen]);
+  }, [commandOpen, setCommandOpen, setChatOpen, navigate]);
 
   const outage = down.length > 0;
 
@@ -65,8 +69,8 @@ export default function Shell({ children }: { children: ReactNode }) {
           </button>
 
           <nav className="flex h-full items-stretch gap-5" aria-label="Main">
-            {NAV.map(({ to, label }) => (
-              <NavLink key={to} to={to} end={to === "/"} className="group relative flex items-center">
+            {NAV.map(({ to, label }, i) => (
+              <NavLink key={to} to={to} end={to === "/"} title={`${label} (${modKey}${i + 1})`} className="group relative flex items-center">
                 {({ isActive }) => (
                   <span
                     className={cn(
@@ -102,7 +106,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             </button>
             <NavLink
               to="/settings"
-              title="Settings"
+              title={`Settings (${modKey},)`}
               className={({ isActive }) =>
                 cn("rounded-lg p-2 transition-colors duration-150 hover:bg-base-3 hover:text-fg", isActive ? "text-fg" : "text-subtle")
               }
