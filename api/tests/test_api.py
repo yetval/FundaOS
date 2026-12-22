@@ -1,8 +1,11 @@
+import asyncio
+
 import anthropic
 import httpx
 import pytest
 
 from app.agent import llm
+from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Email
 from app.services import inbox as inbox_service
@@ -23,6 +26,18 @@ def test_me_seeds_demo_founder(client):
     assert me["company_name"] == "Lumen Labs"
     assert me["server"]["demo_mode"] is True
     assert me["server"]["ai_enabled"] is False
+
+
+async def test_first_requests_at_once_all_see_the_demo_account(client, monkeypatch):
+    from app.auth import current_user
+
+    monkeypatch.setattr(get_settings(), "dev_user_id", "first-open")
+
+    async def first():
+        async with SessionLocal() as db:
+            return (await current_user(AUTH["Authorization"], db)).onboarded
+
+    assert await asyncio.gather(*(first() for _ in range(5))) == [True] * 5
 
 
 def test_profile_update_validates(client):
@@ -255,12 +270,36 @@ def broken_ai(monkeypatch):
 
 
 @pytest.mark.parametrize("kind,words", [("key", "ANTHROPIC_API_KEY"), ("limit", "usage limit"), ("timeout", "too long"), ("offline", "didn't answer")])
-def test_ai_failure_is_explained(client, broken_ai, kind, words):
+def test_ai_failure_is_explained(client, broken_ai, monkeypatch, kind, words):
     broken_ai(kind)
+    monkeypatch.setattr(get_settings(), "demo_mode", False)
     r = client.post("/inbox/demo-1/draft", headers={**AUTH, "Origin": "http://localhost:1420"})
     assert r.status_code == 502 and words in r.json()["detail"] and "secret" not in r.text
     # Without this header the app can't read the error and says the server is unreachable.
     assert r.headers["access-control-allow-origin"]
+
+
+@pytest.mark.parametrize("kind", ["key", "offline", "slow"])
+def test_demo_draft_never_waits_on_the_ai(client, broken_ai, monkeypatch, kind):
+    client.post("/inbox/sync", headers=AUTH)
+    broken_ai(kind if kind != "slow" else "offline")
+    if kind == "slow":
+        monkeypatch.setattr(llm, "DEMO_TIMEOUT_SECONDS", 0.05)
+
+        async def hang(*_, **__):
+            await asyncio.sleep(30)
+
+        monkeypatch.setattr(inbox_service, "run_agent", hang)
+    out = client.post("/inbox/demo-2/draft", headers=AUTH).json()
+    assert "$18,420" in out["draft"] and out["draft_sources"] == ["Stripe", "Mercury", inbox_service.NO_AI_SOURCE]
+
+
+def test_sent_mail_cannot_come_back(client):
+    client.post("/inbox/sync", headers=AUTH)
+    client.post("/inbox/demo-4/send", headers=AUTH, json={"body": "Hi"})
+    for status in ("archived", "new"):
+        assert client.patch("/inbox/demo-4", headers=AUTH, json={"status": status}).json()["status"] == "sent"
+    assert client.post("/inbox/demo-4/send", headers=AUTH, json={"body": "Hi"}).status_code == 409
 
 
 def test_brief_falls_back_when_ai_fails(client, broken_ai):

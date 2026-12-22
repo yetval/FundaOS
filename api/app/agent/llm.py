@@ -33,6 +33,8 @@ ERRORS = (APIError, Refused, NoAnswer)
 
 # The SDK's default is ten minutes, far longer than anyone watches a spinner. One retry can double this.
 TIMEOUT_SECONDS = 60.0
+# A demo has an audience. Past this, demo mode uses its fixed wording instead of waiting.
+DEMO_TIMEOUT_SECONDS = 20.0
 
 
 def explain(exc: Exception) -> str:
@@ -56,7 +58,12 @@ def available() -> bool:
 def client() -> AsyncAnthropic:
     if not available():
         raise LLMUnavailable("ANTHROPIC_API_KEY is not set on the server")
-    return AsyncAnthropic(api_key=get_settings().anthropic_api_key or None, timeout=TIMEOUT_SECONDS, max_retries=1)
+    demo = get_settings().demo_mode
+    return AsyncAnthropic(
+        api_key=get_settings().anthropic_api_key or None,
+        timeout=DEMO_TIMEOUT_SECONDS if demo else TIMEOUT_SECONDS,
+        max_retries=0 if demo else 1,
+    )
 
 
 def model() -> str:

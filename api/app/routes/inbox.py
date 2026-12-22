@@ -95,7 +95,10 @@ class EmailPatch(BaseModel):
 @router.patch("/{email_id}")
 async def patch_email(email_id: str, patch: EmailPatch, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     e = await _get(db, user, email_id)
-    for key, value in patch.model_dump(exclude_unset=True).items():
+    changes = patch.model_dump(exclude_unset=True)
+    if e.status == "sent":  # a late Done or Undo must not bring back mail that was already answered
+        changes.pop("status", None)
+    for key, value in changes.items():
         setattr(e, key, value)
     await db.commit()
     return email_out(e, full=True)

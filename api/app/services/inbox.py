@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..agent import llm
 from ..agent.agent import run_agent, system_prompt
+from ..config import get_settings
 from ..integrations import gmail
 from ..models import Email, User
 
@@ -178,9 +179,12 @@ async def _plain_draft(user: User, e: Email, fix: Fix | None) -> tuple[str, list
 
 
 FIX_SOURCE = "Your fix"
+NO_AI_SOURCE = "Fixed wording, AI didn't answer"
 
 
 async def draft(db: AsyncSession, user: User, e: Email, fix: Fix | None = None) -> Email:
+    demo = get_settings().demo_mode
+    result = None
     if llm.available():
         prompt = (
             f"Draft a reply to this email.\n\nFrom: {e.from_name} <{e.from_email}>\nSubject: {e.subject}\n"
@@ -188,13 +192,22 @@ async def draft(db: AsyncSession, user: User, e: Email, fix: Fix | None = None) 
         )
         if fix:
             prompt += _fix_context(fix)
-        result = await run_agent(user, [{"role": "user", "content": prompt}], extra_system=DRAFT_INSTRUCTIONS, effort="medium")
+        writing = run_agent(user, [{"role": "user", "content": prompt}], extra_system=DRAFT_INSTRUCTIONS, effort="medium")
+        try:
+            result = await asyncio.wait_for(writing, llm.DEMO_TIMEOUT_SECONDS if demo else None)
+        except (TimeoutError, *llm.ERRORS) as exc:
+            if not demo:
+                raise
+            print(f"[inbox] AI draft failed, using fixed wording: {exc.__class__.__name__}")
+    if result:
         e.draft, e.draft_sources = result.text, ([FIX_SOURCE] if fix else []) + result.sources
     else:
         first = (e.from_name or "there").split(" ")[0]
         sign = (user.name or "").split(" ")[0]
         text, e.draft_sources = await _plain_draft(user, e, fix)
         e.draft = f"Hi {first},\n\n{text}\n\nBest,\n{sign}".strip()
+        if llm.available():  # say so, or it would pass for the AI's own work
+            e.draft_sources = [*e.draft_sources, NO_AI_SOURCE]
     e.status = "drafted"
     await db.commit()
     return e
