@@ -1,0 +1,34 @@
+# The 60-second demo
+
+Runway, a customer's bug, an investor's question. The live fix takes too long for a minute, so you do it beforehand and show the reply that comes out of it. For the live version, see "The 3-minute demo" in the README.
+
+## Before you go on
+
+1. Reset the sample repo: `node demo/setup.mjs --reset` (leave out `--reset` the first time).
+2. Stop the backend, delete `api/fundaos.db`, and start it again with `DEMO_MODE=true` and `DEV_USER_NAME` set to your name. Then open the app.
+3. Do the fix: Inbox, Priya's email, **Fix in terminal**, choose `~/lumen-app`, and approve the change. Check it with `npm run export -- brightpath` in that folder. It should write the file instead of timing out.
+4. Don't press Send on anything. Remove the "Fix" terminal panel from Home.
+5. On Home, scroll until the **Runway** panel is in view. Stop there.
+
+If you rehearse again, repeat step 2. The app remembers the fix as long as you don't reset the sample repo, so you can skip steps 1 and 3.
+
+## The script
+
+| Time | Click | Say |
+| --- | --- | --- |
+| 0:00 | Nothing yet. Runway shows 15.5 mo. | "This is FundaOS, the first app a founder opens in the morning. We have fifteen and a half months of runway, from our bank balance and what we burn." |
+| 0:10 | **+** in the Runway panel. It drops to 13.7 mo. | "If I hire one more person, it's thirteen point seven. No spreadsheet." |
+| 0:17 | **Inbox**, then **Priya Raman**. | "Two emails need me today. Priya's export keeps failing, and she has a board meeting Friday." |
+| 0:25 | Point at **Fix in terminal**. | "This button opens Claude Code in our repo with her report already loaded. It asks before every change. I ran it earlier, and the fix is ready." |
+| 0:36 | **Reply with the fix**, then **⌘↵**. Dana's email opens by itself. | "So I press reply with the fix, read it, and send." |
+| 0:43 | **Draft**. | "Dana is an investor. She wants revenue, growth and runway. The numbers come straight from Stripe and Mercury." |
+| 0:52 | **⌘↵**. The inbox says "Nothing here. Nice." | "Send. Both emails are done, and nothing went out without me." |
+
+This is sample data for a made-up company, and demo mode emails no one. Say so if anyone asks.
+
+## If something goes wrong
+
+- **No "Reply with the fix" button:** the fix was never started from this email on this computer. Press **Draft** and carry on.
+- **"Nothing has changed in ~/lumen-app yet":** the sample repo was reset after the fix. Press **Draft** and carry on.
+- **"Can't reach your FundaOS server":** the backend isn't running. Start it and press **Try again**.
+- **You already pressed + before starting:** press **−** until it says 0 hires.

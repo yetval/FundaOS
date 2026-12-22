@@ -44,12 +44,17 @@ export default function Shell({ children }: { children: ReactNode }) {
   const [urgent, setUrgent] = useState(0);
   const down = useHealth(location.pathname);
 
+  // The open email is in the query string, so sending or archiving one refreshes the count too.
   useEffect(() => {
+    let alive = true;
     api
       .inbox("urgent")
-      .then((r) => setUrgent(r.emails.length))
-      .catch(() => setUrgent(0));
-  }, [location.pathname]);
+      .then((r) => alive && setUrgent(r.emails.length))
+      .catch(() => alive && setUrgent(0));
+    return () => {
+      alive = false;
+    };
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {

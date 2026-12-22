@@ -426,7 +426,9 @@ export function GithubPanel() {
     return <ErrorNote error={activity.error} className="m-4" />;
   }
   if (!activity.data) return <Loading />;
-  const prs = activity.data.repos.flatMap((r) => r.merged_pull_requests.map((p) => ({ ...p, repo: r.repo })));
+  const prs = activity.data.repos
+    .flatMap((r) => r.merged_pull_requests.map((p) => ({ ...p, repo: r.repo })))
+    .sort((a, b) => Date.parse(b.merged_at) - Date.parse(a.merged_at));
   const commits = activity.data.repos.flatMap((r) => r.commits.map((c) => ({ ...c, repo: r.repo })));
   if (prs.length === 0 && commits.length === 0) return <Empty>Nothing shipped in the last 7 days.</Empty>;
   return (
