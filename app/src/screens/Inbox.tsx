@@ -7,7 +7,7 @@ import { api, ApiError, type EmailFull, type EmailSummary, type Lane } from "../
 import { useApp } from "../lib/app";
 import { cn, modKey, timeAgo } from "../lib/utils";
 import { isDesktop } from "../workspace/catalog";
-import { fixCommand, repoPath, withFixTerminal } from "../workspace/fix";
+import { fixChanges, fixCommand, fixFor, rememberFix, repoPath, withFixTerminal } from "../workspace/fix";
 
 const LANES: { id: Lane; label: string; hint: string }[] = [
   { id: "urgent", label: "Urgent", hint: "Needs you today" },
@@ -184,6 +184,7 @@ function FixButton({ email }: { email: EmailFull }) {
         return;
       }
       repoPath.set(cwd);
+      await rememberFix(email.id, cwd);
       const { workspace } = await api.saveWorkspace(withFixTerminal(me, prompt, cwd, email.subject));
       setMe({ ...me, workspace });
       navigate("/");
@@ -253,11 +254,18 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
-  const generate = useCallback(async () => {
+  const fix = isDesktop() ? fixFor(id) : null;
+
+  const generate = useCallback(async (withFix = false) => {
     setDrafting(true);
     setError(null);
     try {
-      const e = await api.draft(id);
+      const start = withFix ? fixFor(id) : null;
+      const changes = start ? await fixChanges(start) : undefined;
+      if (changes && !changes.files.length && !changes.commits.length) {
+        throw new Error(`Nothing has changed in ${start!.cwd} yet. Finish the fix in the terminal first.`);
+      }
+      const e = await api.draft(id, changes);
       setEmail(e);
       setDraft(e.draft || "");
     } catch (err) {
@@ -348,8 +356,19 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
               </Chip>
             ))}
           </div>
+          {!sent && fix && (
+            <Button
+              variant="secondary"
+              className="px-2 py-1 text-xs"
+              onClick={() => void generate(true)}
+              disabled={drafting}
+              title={`Sends what changed in ${fix.cwd} to your FundaOS server to write the reply`}
+            >
+              Reply with the fix
+            </Button>
+          )}
           {!sent && (
-            <Button variant="ghost" className="px-2 py-1 text-xs" onClick={generate} disabled={drafting}>
+            <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => void generate()} disabled={drafting}>
               {drafting ? "Drafting…" : draft ? "Redraft" : "Draft"}
             </Button>
           )}

@@ -69,9 +69,14 @@ async def get_email(email_id: str, user: User = Depends(current_user), db: Async
     return email_out(await _get(db, user, email_id), full=True)
 
 
+class DraftRequest(BaseModel):
+    fix: inbox.Fix | None = None
+
+
 @router.post("/{email_id}/draft")
-async def draft(email_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    e = await inbox.draft(db, user, await _get(db, user, email_id))
+async def draft(email_id: str, req: DraftRequest | None = None, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Draft a reply, optionally from a fix the founder just made in their repo."""
+    e = await inbox.draft(db, user, await _get(db, user, email_id), req.fix if req else None)
     return email_out(e, full=True)
 
 

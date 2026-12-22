@@ -1,4 +1,4 @@
-import type { Me, Workspace } from "../lib/api";
+import type { FixChanges, Me, Workspace } from "../lib/api";
 import { buildWorkspace, newPanelId, PANEL_BY_TYPE } from "./catalog";
 
 const REPO_KEY = "fundaos.repoPath";
@@ -22,9 +22,52 @@ export function shellQuote(text: string, windows = isWindows()): string {
   return windows ? `'${flat.replace(/'/g, "''")}'` : `'${flat.replace(/'/g, `'\\''`)}'`;
 }
 
-/** The command typed into the terminal. The agent CLI still asks before it edits or runs anything. */
+/**
+ * The command typed into the terminal. The prompt carries text a customer wrote, so the session
+ * starts in the mode that asks the founder before edits and commands that could change something, whatever their usual default is.
+ */
 export function fixCommand(prompt: string): string {
-  return `claude ${shellQuote(prompt)}`;
+  return `claude --permission-mode default ${shellQuote(prompt)}`;
+}
+
+const FIXES_KEY = "fundaos.fixes";
+
+/** Where a fix was started, so its result can be found again from the email. */
+export interface FixStart {
+  cwd: string;
+  base: string;
+}
+
+function fixes(): Record<string, FixStart> {
+  try {
+    return JSON.parse(localStorage.getItem(FIXES_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+export const fixFor = (emailId: string): FixStart | null => fixes()[emailId] ?? null;
+
+/** Remembers the commit the repo was on. A folder without git still gets its terminal, just no link back. */
+export async function rememberFix(emailId: string, cwd: string): Promise<void> {
+  const { [emailId]: _previous, ...rest } = fixes();
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const base = await invoke<string>("repo_head", { cwd });
+    localStorage.setItem(FIXES_KEY, JSON.stringify({ ...rest, [emailId]: { cwd, base } }));
+  } catch {
+    localStorage.setItem(FIXES_KEY, JSON.stringify(rest));
+  }
+}
+
+/** What changed in the repo since the fix started. */
+export async function fixChanges({ cwd, base }: FixStart): Promise<FixChanges> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  try {
+    return await invoke<FixChanges>("repo_changes", { cwd, base });
+  } catch (e) {
+    throw new Error(e instanceof Error ? e.message : String(e));
+  }
 }
 
 /** Puts a terminal running the fix at the top of Home and returns the new workspace. */

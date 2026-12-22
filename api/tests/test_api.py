@@ -155,3 +155,34 @@ def test_fix_prompt(client):
     assert "<<<REPORT" in prompt and "REPORT>>>" in prompt
     assert "CSV" in prompt
     assert client.post("/inbox/nope/fix-prompt", headers=AUTH).status_code == 404
+
+
+def test_reply_uses_the_fix(client, monkeypatch):
+    client.post("/inbox/sync", headers=AUTH)
+    fix = {"commits": ["Fetch owners once per page"], "files": ["src/export.js"], "diff": "+usersByIds"}
+    out = client.post("/inbox/demo-1/draft", headers=AUTH, json={"fix": fix}).json()
+    assert "fix ready" in out["draft"] and out["draft_sources"] == ["Your fix"]
+
+    from app.agent.agent import AgentResult
+    from app.services import inbox
+
+    seen = {}
+
+    async def fake_agent(user, messages, **kwargs):
+        seen["prompt"] = messages[0]["content"]
+        return AgentResult(text="Hi Priya", sources=["Stripe"])
+
+    monkeypatch.setattr(inbox.llm, "available", lambda: True)
+    monkeypatch.setattr(inbox, "run_agent", fake_agent)
+    out = client.post("/inbox/demo-1/draft", headers=AUTH, json={"fix": fix}).json()
+    assert out["draft_sources"] == ["Your fix", "Stripe"]
+    assert "Fetch owners once per page" in seen["prompt"] and "+usersByIds" in seen["prompt"]
+    client.post("/inbox/demo-1/draft", headers=AUTH)
+    assert "CHANGE" not in seen["prompt"]
+
+
+def test_investor_draft_has_real_numbers_without_ai(client):
+    client.post("/inbox/sync", headers=AUTH)
+    out = client.post("/inbox/demo-2/draft", headers=AUTH).json()
+    assert "$18,420" in out["draft"] and "15.5 months" in out["draft"]
+    assert out["draft_sources"] == ["Stripe", "Mercury"]

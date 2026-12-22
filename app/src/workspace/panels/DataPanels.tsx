@@ -158,6 +158,8 @@ export function MetricsPanel() {
 export function RunwayPanel() {
   const navigate = useNavigate();
   const metrics = useAsync(() => api.metrics(), []);
+  const [hires, setHires] = useState(0);
+  const [cost, setCost] = useState("12000");
   const m = metrics.data;
   if (metrics.error) return <ErrorNote error={metrics.error} className="m-4" />;
   if (!m) return <Loading />;
@@ -174,20 +176,48 @@ export function RunwayPanel() {
       </Empty>
     );
   }
-  const months = m.runway_months;
+  // "What if we hire": extra monthly cost on top of today's burn. Never saved.
+  const burn = m.net_burn ?? m.monthly_expenses - (m.mrr ?? 0);
+  const extra = hires * (Number(cost) || 0);
+  const months = extra > 0 ? (burn + extra > 0 ? Math.round((m.cash_on_hand / (burn + extra)) * 10) / 10 : null) : m.runway_months;
   const low = months !== null && months < 9;
   const pct = months === null ? 100 : Math.min(100, (months / 24) * 100);
   return (
     <div className="flex h-full flex-col justify-center px-5 pb-5">
-      <div className={cn("tabular text-[32px] font-medium tracking-[-0.03em] text-fg", low && "text-bad")}>{runwayLabel(m)}</div>
+      <div className={cn("tabular text-[32px] font-medium tracking-[-0.03em] text-fg", low && "text-bad")}>
+        {runwayLabel({ ...m, runway_months: months })}
+        {extra > 0 && <span className="ml-2 text-xs font-normal tracking-normal text-subtle">was {runwayLabel(m)}</span>}
+      </div>
       <div className="mt-1 text-xs text-muted">
-        {money(m.cash_on_hand)} cash · {m.net_burn !== undefined && m.net_burn > 0 ? `${money(m.net_burn)} net burn / mo` : "not burning cash"}
+        {money(m.cash_on_hand)} cash · {burn + extra > 0 ? `${money(burn + extra)} net burn / mo` : "not burning cash"}
       </div>
       <div className="mt-0.5 text-[11px] text-subtle">
         {m.cash_source === "mercury" ? "Live from Mercury, 90-day average burn" : "From the numbers you entered"}
       </div>
       <div className="mt-4 h-1 overflow-hidden rounded-full bg-base-3">
-        <div className={cn("h-full rounded-full", low ? "bg-bad" : "bg-fg")} style={{ width: `${pct}%` }} />
+        <div className={cn("h-full rounded-full transition-[width] duration-300", low ? "bg-bad" : "bg-fg")} style={{ width: `${pct}%` }} />
+      </div>
+      <div className="mt-3 flex items-center gap-2 text-xs text-muted">
+        <button onClick={() => setHires(Math.max(0, hires - 1))} disabled={!hires} aria-label="Remove a planned hire" className="h-6 w-6 rounded-md bg-base-3 text-fg disabled:opacity-40">
+          −
+        </button>
+        <span className="tabular whitespace-nowrap">
+          {hires} {hires === 1 ? "hire" : "hires"}
+        </span>
+        <button onClick={() => setHires(hires + 1)} aria-label="Add a planned hire" className="h-6 w-6 rounded-md bg-base-3 text-fg">
+          +
+        </button>
+        <label className="ml-auto flex items-center gap-1 whitespace-nowrap">
+          at $
+          <input
+            value={cost}
+            onChange={(e) => setCost(e.target.value.replace(/\D/g, ""))}
+            inputMode="numeric"
+            aria-label="Monthly cost per hire"
+            className="tabular w-14 rounded-md bg-base-3 px-1.5 py-0.5 text-right text-fg outline-none focus:ring-1 focus:ring-[rgb(var(--ring))]"
+          />
+          / mo
+        </label>
       </div>
     </div>
   );
