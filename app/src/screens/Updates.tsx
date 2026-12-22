@@ -3,21 +3,26 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button, Card, Chip, ErrorNote, PageHeader, Spinner } from "../components/ui";
 import { api, type InvestorUpdate } from "../lib/api";
+import * as cache from "../lib/cache";
 import { money, parseEmails } from "../lib/utils";
+
+type Saved = { updates: InvestorUpdate[] };
+
+const newest = (list: InvestorUpdate[]) => list.find((u) => u.status === "draft") ?? list[0] ?? null;
 
 export default function Updates() {
   const [params, setParams] = useSearchParams();
-  const [updates, setUpdates] = useState<InvestorUpdate[] | null>(null);
-  const [current, setCurrent] = useState<InvestorUpdate | null>(null);
+  const [updates, setUpdates] = useState<InvestorUpdate[] | null>(() => cache.peek<Saved>("updates")?.updates ?? null);
+  const [current, setCurrent] = useState<InvestorUpdate | null>(() => (updates ? newest(updates) : null));
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const started = useRef(false);
 
   async function load() {
     try {
-      const r = await api.updates();
+      const r = await cache.load("updates", () => api.updates(), true);
       setUpdates(r.updates);
-      setCurrent((c) => c ?? r.updates.find((u) => u.status === "draft") ?? r.updates[0] ?? null);
+      setCurrent((c) => c ?? newest(r.updates));
     } catch (e) {
       setError(e as Error);
     }
@@ -38,6 +43,11 @@ export default function Updates() {
   }
 
   useEffect(() => void load(), []);
+
+  // The panel on Home shows the same list.
+  useEffect(() => {
+    if (updates) cache.put<Saved>("updates", { updates });
+  }, [updates]);
 
   // Asked for from Home or the command bar, which can happen while this screen is already open.
   const wanted = params.has("new");
@@ -97,8 +107,8 @@ export default function Updates() {
             )}
             {!generating && !current && updates?.length === 0 && (
               <Card className="px-6 py-10 text-center">
-                <div className="text-fg font-medium text-fg">Your first update takes one click.</div>
-                <p className="mt-1 text-sm text-muted">FundaOS writes it from real data: metrics, wins, lowlights and asks.</p>
+                <div className="font-medium text-fg">Your first update takes one click.</div>
+                <p className="mt-1 text-[13px] text-muted">FundaOS writes it from real data: metrics, wins, lowlights and asks.</p>
               </Card>
             )}
           </div>
