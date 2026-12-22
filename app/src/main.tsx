@@ -1,3 +1,4 @@
+import { MotionConfig } from "framer-motion";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
@@ -133,10 +134,12 @@ function Boot() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <AuthProvider>
-      <HashRouter>
-        <Boot />
-      </HashRouter>
-    </AuthProvider>
+    <MotionConfig reducedMotion="user">
+      <AuthProvider>
+        <HashRouter>
+          <Boot />
+        </HashRouter>
+      </AuthProvider>
+    </MotionConfig>
   </StrictMode>,
 );

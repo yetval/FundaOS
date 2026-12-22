@@ -1,5 +1,5 @@
 import { Loader2, AlertTriangle } from "lucide-react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
 import { cn } from "../lib/utils";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
@@ -17,9 +17,9 @@ export function Button({
       {...rest}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed",
+        "inline-flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-medium transition-[color,background-color,opacity,scale] duration-150 enabled:active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed",
         variant === "primary" && "bg-fg text-bg hover:opacity-90",
-        variant === "secondary" && "bg-base-2 text-muted hover:text-fg hover:bg-base-3",
+        variant === "secondary" && "bg-base-3 text-fg hover:bg-base-4",
         variant === "ghost" && "text-muted hover:text-fg hover:bg-base-3",
         variant === "danger" && "bg-bad text-white hover:brightness-110",
         className,
@@ -28,6 +28,14 @@ export function Button({
       {loading && <Loader2 className="h-4 w-4 animate-spin" />}
       {children}
     </button>
+  );
+}
+
+export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <kbd className={cn("inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-base px-1 text-[10px] leading-none text-subtle", className)}>
+      {children}
+    </kbd>
   );
 }
 
@@ -66,6 +74,11 @@ export function Chip({ children, tone = "default" }: { children: ReactNode; tone
   );
 }
 
+/** One line of a loading placeholder. */
+export function Bone({ className, style }: { className?: string; style?: CSSProperties }) {
+  return <div className={cn("h-3 animate-pulse rounded bg-base-3", className)} style={style} />;
+}
+
 export function StatusDot({ status }: { status: "up" | "down" | "unknown" }) {
   return (
     <span className="relative inline-flex h-2.5 w-2.5">
@@ -82,12 +95,13 @@ export function StatusDot({ status }: { status: "up" | "down" | "unknown" }) {
   );
 }
 
-export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, subtitle, beside, actions }: { title: ReactNode; subtitle?: ReactNode; beside?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 px-8 pb-6 pt-10">
-      <div className="min-w-0">
+    <div className="flex flex-wrap items-center justify-between gap-4 px-8 pb-5 pt-6">
+      <div className="flex min-h-8 min-w-0 items-center gap-5">
         <h1 className="text-[20px] font-medium tracking-[-0.02em] text-fg">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+        {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
+        {beside}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>
