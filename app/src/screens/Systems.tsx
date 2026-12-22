@@ -14,7 +14,7 @@ function duration(i: Incident): string {
 
 export default function Systems() {
   const [params, setParams] = useSearchParams();
-  const { data, error, loading, reload } = useAsync(() => api.systems(), []);
+  const { data, error, loading, reload } = useAsync("systems", () => api.systems());
   const [checking, setChecking] = useState(false);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
@@ -174,7 +174,7 @@ export default function Systems() {
 }
 
 function IncidentDetail({ id, onClose }: { id: number; onClose: () => void }) {
-  const { data, setData, error } = useAsync(() => api.incident(id), [id]);
+  const { data, setData, error } = useAsync(`incident:${id}`, () => api.incident(id));
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState<Error | null>(null);
 

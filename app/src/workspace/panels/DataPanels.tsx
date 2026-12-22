@@ -1,9 +1,10 @@
 import { RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button, ErrorNote, StatusDot } from "../../components/ui";
 import { api, ApiError, type AIPrep, type BriefItem, type MeetingPrep, type Metrics } from "../../lib/api";
 import { useApp } from "../../lib/app";
+import { loadInbox, syncInbox, useInbox, warmEmail } from "../../lib/inbox";
 import { useAsync } from "../../lib/useAsync";
 import { cn, modKey, money, openExternal, timeAgo } from "../../lib/utils";
 
@@ -35,7 +36,7 @@ function briefTarget(item: BriefItem): string | null {
 
 export function BriefPanel() {
   const navigate = useNavigate();
-  const brief = useAsync(() => api.brief().then((r) => r.brief), []);
+  const brief = useAsync("brief", () => api.brief().then((r) => r.brief));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
@@ -119,7 +120,7 @@ function runwayLabel(m: Metrics): string {
 }
 
 export function MetricsPanel() {
-  const metrics = useAsync(() => api.metrics(), []);
+  const metrics = useAsync("metrics", () => api.metrics());
   const m = metrics.data;
   if (metrics.error) return <ErrorNote error={metrics.error} className="m-4" />;
   if (!m) return <Loading />;
@@ -157,7 +158,7 @@ export function MetricsPanel() {
 
 export function RunwayPanel() {
   const navigate = useNavigate();
-  const metrics = useAsync(() => api.metrics(), []);
+  const metrics = useAsync("metrics", () => api.metrics());
   const [hires, setHires] = useState(0);
   const [cost, setCost] = useState("12000");
   const m = metrics.data;
@@ -227,24 +228,31 @@ export function RunwayPanel() {
 
 export function InboxPanel() {
   const navigate = useNavigate();
-  const inbox = useAsync(async () => {
-    const problem = await api.syncInbox().then(() => null, (e: Error) =>
-      e instanceof ApiError && e.code === "not_connected" ? "Connect Gmail in Settings to see who needs a reply." : e.message,
-    );
-    const [urgent, reply] = await Promise.all([api.inbox("urgent"), api.inbox("reply")]);
-    return { emails: [...urgent.emails, ...reply.emails], problem };
+  const all = useInbox();
+  const [error, setError] = useState<Error | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [synced, setSynced] = useState(false);
+  useEffect(() => {
+    // The stored list shows first. Fetching new mail can take a few seconds.
+    void loadInbox().catch((e) => setError(e as Error));
+    void syncInbox()
+      .catch((e: Error) =>
+        setProblem(e instanceof ApiError && e.code === "not_connected" ? "Connect Gmail in Settings to see who needs a reply." : e.message),
+      )
+      .finally(() => setSynced(true));
   }, []);
-  if (inbox.error) return <ErrorNote error={inbox.error} className="m-4" />;
-  if (!inbox.data) return <Loading />;
-  const { emails, problem } = inbox.data;
+  if (error && !all) return <ErrorNote error={error} className="m-4" />;
+  if (!all) return <Loading />;
+  const emails = [...all.filter((e) => e.lane === "urgent"), ...all.filter((e) => e.lane === "reply")];
   // An empty list only means inbox zero when the mail could be fetched.
-  if (emails.length === 0) return <Empty>{problem ?? "Inbox zero. Nothing needs a reply."}</Empty>;
+  if (emails.length === 0) return synced ? <Empty>{problem ?? "Inbox zero. Nothing needs a reply."}</Empty> : <Loading />;
   return (
     <div className="h-full overflow-y-auto px-3 pb-4">
       {emails.map((e) => (
         <button
           key={e.id}
           onClick={() => navigate(`/inbox?id=${encodeURIComponent(e.id)}`)}
+          onMouseEnter={() => warmEmail(e.id)}
           className="flex w-full items-start gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-base-3"
         >
           <span className={cn("mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full", e.lane === "urgent" ? "bg-accent" : "bg-transparent")} />
@@ -353,7 +361,7 @@ function Meeting({ m, aiOn, past }: { m: MeetingPrep; aiOn: boolean; past: boole
 
 export function MeetingsPanel() {
   const { me } = useApp();
-  const data = useAsync(() => api.meetingsToday(), []);
+  const data = useAsync("meetings", () => api.meetingsToday());
   if (data.error) return <ErrorNote error={data.error} className="m-4" />;
   if (!data.data) return <Loading />;
   if (!data.data.connected) return <Empty>Connect Google Calendar in Settings to prep for meetings.</Empty>;
@@ -373,7 +381,7 @@ export function MeetingsPanel() {
 
 export function SystemsPanel() {
   const navigate = useNavigate();
-  const systems = useAsync(() => api.systems(), []);
+  const systems = useAsync("systems", () => api.systems());
   const d = systems.data;
   if (systems.error) return <ErrorNote error={systems.error} className="m-4" />;
   if (!d) return <Loading />;
@@ -424,7 +432,7 @@ export function SystemsPanel() {
 // ---- Shipping (GitHub) ----
 
 export function GithubPanel() {
-  const activity = useAsync(() => api.githubActivity(7), []);
+  const activity = useAsync("github", () => api.githubActivity(7));
   if (activity.error) {
     if ((activity.error as { status?: number }).status === 409) return <Empty>Connect GitHub in Settings to see what shipped.</Empty>;
     return <ErrorNote error={activity.error} className="m-4" />;
@@ -460,7 +468,7 @@ export function GithubPanel() {
 
 export function InvestorsPanel() {
   const navigate = useNavigate();
-  const updates = useAsync(() => api.updates(), []);
+  const updates = useAsync("updates", () => api.updates());
   if (updates.error) return <ErrorNote error={updates.error} className="m-4" />;
   if (!updates.data) return <Loading />;
   const latest = updates.data.updates[0];

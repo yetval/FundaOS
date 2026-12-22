@@ -1,8 +1,11 @@
 import { Search, Settings } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api, type Monitor } from "../lib/api";
 import { useApp } from "../lib/app";
+import * as cache from "../lib/cache";
+import { loadInbox, useInbox } from "../lib/inbox";
+import { useAsync } from "../lib/useAsync";
 import { cn, modKey } from "../lib/utils";
 import AskOverlay from "./AskOverlay";
 import CommandBar from "./CommandBar";
@@ -18,43 +21,27 @@ const NAV = [
  * The top bar's bottom edge is the business's horizon line: a hairline while
  * everything is up, a red line with the name of what broke when something is down.
  */
-function useHealth(pathname: string) {
-  const [down, setDown] = useState<Monitor[] | null>(null);
+function useHealth(pathname: string): Monitor[] {
+  const { data } = useAsync("systems", () => api.systems());
   useEffect(() => {
-    let alive = true;
-    const load = () =>
-      api
-        .systems()
-        .then((r) => alive && setDown(r.monitors.filter((m) => m.status === "down")))
-        .catch(() => alive && setDown(null));
-    void load();
+    const load = () => void cache.load("systems", () => api.systems()).catch(() => undefined);
+    load();
     const t = window.setInterval(load, 60_000);
-    return () => {
-      alive = false;
-      window.clearInterval(t);
-    };
+    return () => window.clearInterval(t);
   }, [pathname]);
-  return down;
+  return data?.monitors.filter((m) => m.status === "down") ?? [];
 }
 
 export default function Shell({ children }: { children: ReactNode }) {
   const { me, setCommandOpen } = useApp();
   const location = useLocation();
   const navigate = useNavigate();
-  const [urgent, setUrgent] = useState(0);
   const down = useHealth(location.pathname);
+  const urgent = useInbox()?.filter((e) => e.lane === "urgent").length ?? 0;
 
-  // The open email is in the query string, so sending or archiving one refreshes the count too.
   useEffect(() => {
-    let alive = true;
-    api
-      .inbox("urgent")
-      .then((r) => alive && setUrgent(r.emails.length))
-      .catch(() => alive && setUrgent(0));
-    return () => {
-      alive = false;
-    };
-  }, [location.pathname, location.search]);
+    void loadInbox().catch(() => undefined);
+  }, [location.pathname]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -67,7 +54,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [setCommandOpen]);
 
-  const outage = down && down.length > 0;
+  const outage = down.length > 0;
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-base">
@@ -102,7 +89,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                 className="mr-2 flex items-center gap-2 text-[12px] text-bad"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-bad" />
-                {down!.map((m) => m.name).join(", ")} down
+                {down.map((m) => m.name).join(", ")} down
               </button>
             )}
             {me?.server?.demo_mode && <span className="mr-2 text-[12px] text-subtle">Demo</span>}

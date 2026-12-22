@@ -1,6 +1,7 @@
 import { CalendarDays, CheckCircle2, CreditCard, ExternalLink, GitBranch, Landmark, Mail } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type Connections as ConnectionsT, type Provider } from "../lib/api";
+import * as cache from "../lib/cache";
 import { openExternal } from "../lib/utils";
 import { Button, ErrorNote, Spinner } from "./ui";
 
@@ -40,7 +41,10 @@ export default function Connections() {
     if (!waiting) return;
     const id = window.setInterval(async () => {
       const s = await load();
-      if (s?.[waiting].connected) setWaiting(null);
+      if (s?.[waiting].connected) {
+        cache.clear();
+        setWaiting(null);
+      }
     }, 3000);
     const stop = window.setTimeout(() => setWaiting(null), 5 * 60 * 1000);
     return () => {

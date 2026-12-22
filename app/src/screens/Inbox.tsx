@@ -3,8 +3,9 @@ import { Archive, CheckCircle2, Inbox as InboxIcon, RefreshCw, Send, Sparkles, S
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Chip, ErrorNote, PageHeader, Spinner } from "../components/ui";
-import { api, ApiError, type EmailFull, type EmailSummary, type Lane } from "../lib/api";
+import { api, ApiError, type EmailFull, type Lane } from "../lib/api";
 import { useApp } from "../lib/app";
+import { keepEmail, loadInbox, peekEmail, syncInbox, takeOut, useInbox, warmEmail } from "../lib/inbox";
 import { cn, modKey, timeAgo } from "../lib/utils";
 import { isDesktop } from "../workspace/catalog";
 import { fixChanges, fixCommand, fixFor, rememberFix, repoPath, withFixTerminal } from "../workspace/fix";
@@ -18,37 +19,28 @@ const LANES: { id: Lane; label: string; hint: string }[] = [
 export default function Inbox() {
   const { me } = useApp();
   const [params, setParams] = useSearchParams();
-  const [emails, setEmails] = useState<EmailSummary[] | null>(null);
+  const emails = useInbox();
   const [lane, setLane] = useState<Lane>("urgent");
   const [error, setError] = useState<Error | null>(null);
   const [syncing, setSyncing] = useState(false);
   const selectedId = params.get("id");
 
-  const load = useCallback(async () => {
-    try {
-      const r = await api.inbox();
-      setEmails(r.emails);
-      setError(null);
-    } catch (e) {
-      setError(e as Error);
-    }
-  }, []);
-
   const sync = useCallback(async () => {
     setSyncing(true);
     try {
-      await api.syncInbox();
-      await load();
+      await syncInbox();
+      setError(null);
     } catch (e) {
       setError(e as Error);
     } finally {
       setSyncing(false);
     }
-  }, [load]);
+  }, []);
 
   useEffect(() => {
-    void load().then(() => sync());
-  }, [load, sync]);
+    void loadInbox().catch((e) => setError(e as Error));
+    void sync();
+  }, [sync]);
 
   const counts = useMemo(() => {
     const c: Record<Lane, number> = { urgent: 0, reply: 0, fyi: 0 };
@@ -71,7 +63,7 @@ export default function Inbox() {
   function onDone(id: string) {
     const idx = visible.findIndex((e) => e.id === id);
     const next = visible[idx + 1] ?? visible[idx - 1];
-    setEmails((list) => (list ?? []).filter((e) => e.id !== id));
+    takeOut(id);
     select(next && next.id !== id ? next.id : null);
   }
 
@@ -121,6 +113,7 @@ export default function Inbox() {
             <button
               key={e.id}
               onClick={() => select(e.id)}
+              onMouseEnter={() => warmEmail(e.id)}
               className={cn(
                 "block w-full border-b border-base px-5 py-3.5 text-left transition-colors",
                 selectedId === e.id ? "bg-base-2" : "hover:bg-base-2",
@@ -247,8 +240,8 @@ function FixButton({ email }: { email: EmailFull }) {
 }
 
 function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean; onDone: (id: string) => void }) {
-  const [email, setEmail] = useState<EmailFull | null>(null);
-  const [draft, setDraft] = useState("");
+  const [email, setEmailState] = useState<EmailFull | null>(() => peekEmail(id));
+  const [draft, setDraft] = useState(() => peekEmail(id)?.draft || "");
   const [drafting, setDrafting] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
@@ -258,14 +251,21 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
   const fix = isDesktop() ? fixFor(id) : null;
 
   // Keep what the founder typed when they leave the email. `saved` is the text the server has.
-  const saved = useRef("");
-  const typed = useRef("");
+  const saved = useRef(draft);
+  const typed = useRef(draft);
   typed.current = draft;
+  const latest = useRef(email);
+  const setEmail = useCallback((e: EmailFull) => {
+    latest.current = e;
+    keepEmail(e);
+    setEmailState(e);
+  }, []);
   const done = useRef(false);
   const keep = useCallback(async () => {
     if (done.current || typed.current === saved.current) return;
     const before = saved.current;
     saved.current = typed.current;
+    if (latest.current) keepEmail({ ...latest.current, draft: typed.current });
     await api.patchEmail(id, { draft: typed.current }).catch(() => {
       saved.current = before; // not saved, so the next chance tries again
     });
@@ -291,19 +291,22 @@ function EmailDetail({ id, aiEnabled, onDone }: { id: string; aiEnabled: boolean
     } finally {
       setDrafting(false);
     }
-  }, [id, keep]);
+  }, [id, keep, setEmail]);
 
   useEffect(() => {
+    const before = saved.current;
     api
       .email(id)
       .then((e) => {
+        // Typing started before this arrived, so what is on screen is newer.
+        if (saved.current !== before || typed.current !== before) return;
         saved.current = e.draft || "";
         setEmail(e);
         setDraft(e.draft || "");
         if (!e.draft && aiEnabled && e.lane !== "fyi" && e.status !== "sent") void generate();
       })
       .catch((err) => setError(err as Error));
-  }, [id, aiEnabled, generate]);
+  }, [id, aiEnabled, generate, setEmail]);
 
   const send = useCallback(async () => {
     if (!draft.trim() || drafting || sending || sent) return;

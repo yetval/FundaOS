@@ -3,6 +3,7 @@ import Connections from "../components/Connections";
 import { Button, Card, ErrorNote, PageHeader } from "../components/ui";
 import { api, apiUrl, setApiUrl } from "../lib/api";
 import { useApp } from "../lib/app";
+import * as cache from "../lib/cache";
 import { parseAmount, parseEmails } from "../lib/utils";
 import { devToken, firebaseEnabled, setDevToken, useAuth } from "../lib/auth";
 
@@ -53,6 +54,7 @@ export default function Settings() {
         investor_emails: investors.valid,
         github_repos: form.github_repos.split(/[,\s]+/).filter(Boolean),
       });
+      cache.clear();
       setMe({ ...updated, server: me?.server });
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);

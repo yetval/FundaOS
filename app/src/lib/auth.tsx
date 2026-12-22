@@ -9,6 +9,7 @@ import {
   type User as FbUser,
 } from "@firebase/auth";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import * as cache from "./cache";
 
 const DEV_TOKEN_KEY = "fundaos.devToken";
 
@@ -60,6 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!auth) return;
     return onAuthStateChanged(auth, (u) => {
+      cache.clear(); // nothing from one account may show in another
       setUser(u);
       setReady(true);
     });
