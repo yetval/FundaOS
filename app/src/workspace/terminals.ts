@@ -169,12 +169,11 @@ export async function start(panelId: string, opts: { command?: string; cwd?: str
       cols: s.term.cols,
       rows: s.term.rows,
       cwd: opts.cwd?.trim() || null,
+      command: opts.command?.trim() || null,
       onEvent: channel,
     });
     s.ptyId = id;
     setStatus(s, "running");
-    const command = opts.command?.trim();
-    if (command) await invokePty("pty_write", { id, data: `${command}\r` });
     s.term.focus();
   } catch (e) {
     setStatus(s, "error", e instanceof Error ? e.message : String(e));

@@ -6,8 +6,10 @@ without connecting real Gmail, Stripe or GitHub accounts.
 
 from __future__ import annotations
 
+import random
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -217,6 +219,14 @@ def demo_github_search(query: str) -> list[dict[str, Any]]:
     prs = demo_github_activity()["repos"][0]["merged_pull_requests"]
     hits = [p for p in prs if any(w in p["title"].lower() for w in q.split())] or prs
     return [{**p, "state": "closed", "merged": True, "updated_at": p["merged_at"]} for p in hits]
+
+
+def demo_probe(url: str) -> tuple[bool, int, int, None] | None:
+    """The seeded sites don't exist, so report them healthy. None for a real address the founder added."""
+    host = urlsplit(url).hostname or ""
+    if not host.endswith(".example"):
+        return None
+    return True, 200, random.randint(85, 130) if host.startswith("api.") else random.randint(160, 210), None
 
 
 async def seed_user(db: AsyncSession, user: User) -> None:

@@ -68,12 +68,37 @@ fn shell_command() -> CommandBuilder {
   }
 }
 
+/// A terminal that is still starting its shell keeps only the first 1,024 bytes of a typed line on macOS.
+#[cfg(unix)]
+const TYPED_LIMIT: usize = 500;
+
+/// What to type so the shell runs `command`. A long one goes through a private file that deletes itself.
+#[cfg(unix)]
+fn typed_command(command: &str, id: u32) -> std::io::Result<String> {
+  use std::os::unix::fs::OpenOptionsExt;
+  if command.len() <= TYPED_LIMIT {
+    return Ok(format!("{command}\r"));
+  }
+  let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+  let path = std::env::temp_dir().join(format!("fundaos-{}-{id}-{nanos}.sh", std::process::id()));
+  let quoted = format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"));
+  let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?;
+  file.write_all(format!("command rm -f {quoted}\n{command}\n").as_bytes())?;
+  Ok(format!("source {quoted}\r"))
+}
+
+#[cfg(not(unix))]
+fn typed_command(command: &str, _id: u32) -> std::io::Result<String> {
+  Ok(format!("{command}\r"))
+}
+
 #[tauri::command]
 pub fn pty_spawn(
   state: State<'_, Terminals>,
   cols: u16,
   rows: u16,
   cwd: Option<String>,
+  command: Option<String>,
   on_event: Channel<PtyEvent>,
 ) -> Result<u32, String> {
   let pair = native_pty_system()
@@ -98,9 +123,13 @@ pub fn pty_spawn(
   let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
   drop(pair.slave);
   let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-  let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+  let mut writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
   let id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+  if let Some(command) = command.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+    let typed = typed_command(command, id).map_err(|e| e.to_string())?;
+    writer.write_all(typed.as_bytes()).and_then(|()| writer.flush()).map_err(|e| e.to_string())?;
+  }
   state
     .sessions
     .lock()
@@ -184,6 +213,37 @@ mod tests {
   }
 
   use super::*;
+
+  #[test]
+  #[cfg(unix)]
+  fn runs_a_command_longer_than_a_typed_line() {
+    let pair = native_pty_system()
+      .openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })
+      .unwrap();
+    let mut child = pair.slave.spawn_command(shell_command()).unwrap();
+    drop(pair.slave);
+    let mut reader = pair.master.try_clone_reader().unwrap();
+    let mut writer = pair.master.take_writer().unwrap();
+    let typed = typed_command(&format!("printf %s '{}' | wc -c; echo pty-$((40+2))", "x".repeat(3000)), 0).unwrap();
+    assert!(typed.len() < TYPED_LIMIT);
+    writer.write_all(typed.as_bytes()).unwrap();
+    writer.write_all(b"exit\r").unwrap();
+    let mut out = String::new();
+    let mut buf = [0u8; 4096];
+    while let Ok(n) = reader.read(&mut buf) {
+      if n == 0 {
+        break;
+      }
+      out.push_str(&String::from_utf8_lossy(&buf[..n]));
+      if out.contains("pty-42") {
+        break;
+      }
+    }
+    let _ = child.kill();
+    assert!(out.contains("3000"), "output was: {out}");
+    let file = typed.trim().trim_start_matches("source '").trim_end_matches('\'');
+    assert!(!std::path::Path::new(file).exists());
+  }
 
   #[test]
   #[cfg(unix)]

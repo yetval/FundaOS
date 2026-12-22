@@ -80,7 +80,7 @@ export function withFixTerminal(me: Me, prompt: string, cwd: string, subject: st
   return {
     ...current,
     panels: [
-      { id, type: "terminal", title, config: { preset: "claude", command: fixCommand(prompt), cwd, autostart: true } },
+      { id, type: "terminal", title, config: { preset: "claude", command: fixCommand(prompt), cwd, autostart: true, once: true } },
       ...current.panels,
     ],
     layout: [{ i: id, x: 0, y: 0, w: 12, h }, ...current.layout.map((l) => ({ ...l, y: l.y + h }))],

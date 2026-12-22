@@ -48,6 +48,12 @@ def test_inbox_flow(client):
     assert "demo-1" not in [e["id"] for e in client.get("/inbox", headers=AUTH).json()["emails"]]
 
 
+def test_times_carry_their_offset(client):
+    """Without one the app reads UTC as local time and shows the wrong age."""
+    emails = client.get("/inbox?include_done=true", headers=AUTH).json()["emails"]
+    assert emails and all(e["received_at"].endswith("+00:00") for e in emails)
+
+
 def test_metrics_and_runway(client):
     m = client.get("/metrics", headers=AUTH).json()
     assert m["mrr"] == 18420.0
@@ -59,6 +65,11 @@ def test_systems(client):
     data = client.get("/systems", headers=AUTH).json()
     assert len(data["monitors"]) == 2
     assert data["incidents"] and data["incidents"][0]["summary"]
+    checked = client.post("/systems/check", headers=AUTH)
+    assert checked.status_code == 200
+    data = client.get("/systems", headers=AUTH).json()
+    assert [m["status"] for m in data["monitors"]] == ["up", "up"]
+    assert len(data["incidents"]) == 1
     inc = client.get(f"/systems/incidents/{data['incidents'][0]['id']}", headers=AUTH).json()
     assert len(inc["log"]) == 5
     assert client.post("/systems/monitors", headers=AUTH, json={"name": "x", "url": "ftp://nope"}).status_code == 400

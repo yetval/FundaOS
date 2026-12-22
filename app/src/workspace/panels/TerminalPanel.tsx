@@ -7,7 +7,7 @@ import type { PanelProps } from "./types";
 
 export function TerminalPanel({ panel, setConfig }: PanelProps) {
   const host = useRef<HTMLDivElement>(null);
-  const cfg = panel.config as { preset?: string; command?: string; cwd?: string; autostart?: boolean };
+  const cfg = panel.config as { preset?: string; command?: string; cwd?: string; autostart?: boolean; once?: boolean };
   const state = useSyncExternalStore(
     (fn) => terminals.subscribe(panel.id, fn),
     () => {
@@ -26,6 +26,8 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
     terminals.attach(panel.id, host.current);
     if (cfg.autostart && terminals.status(panel.id).status === "idle" && desktop) {
       void terminals.start(panel.id, { command: cfg.command, cwd: cfg.cwd });
+      // A fix runs when it is asked for, not again every time the app opens.
+      if (cfg.once) setConfig({ autostart: false });
     }
     return () => terminals.detach(panel.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps

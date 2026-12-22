@@ -9,12 +9,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..agent import llm
 from ..agent.agent import run_agent
+from ..config import get_settings
 from ..models import Check, Incident, Monitor, User
 
 TIMEOUT = 15.0
 
 
 async def probe(url: str) -> tuple[bool, int | None, int, str | None]:
+    if get_settings().demo_mode:
+        from ..integrations.demo import demo_probe
+
+        if (fake := demo_probe(url)) is not None:
+            return fake
     start = time.monotonic()
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:

@@ -107,6 +107,8 @@ node demo/setup.mjs           # creates ~/lumen-app, a small app with a real exp
 node demo/setup.mjs --reset   # undoes the fix, ready for the next run
 ```
 
+To rehearse again with every email unanswered, stop the backend, delete `api/fundaos.db` and start it again. Set `DEV_USER_NAME` to your name, or replies are signed "Founder".
+
 The demo account opens on the B2B SaaS board. Drag the Runway panel to the top of Home. Install Claude Code, sign in, and open it once in `~/lumen-app` to accept its folder prompt.
 
 1. **Runway (30 seconds).** Runway is 15.5 months, from the bank balance and burn. Press + to plan a hire and watch it drop to 13.7.
