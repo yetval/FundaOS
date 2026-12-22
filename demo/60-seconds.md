@@ -8,7 +8,8 @@ Runway, a customer's bug, an investor's question. The live fix takes too long fo
 2. Stop the backend, delete `api/fundaos.db`, and start it again with `DEMO_MODE=true` and `DEV_USER_NAME` set to your name. Then open the app.
 3. Do the fix: Inbox, Priya's email, **Fix in terminal**, choose `~/lumen-app`, and approve the change. Check it with `npm run export -- brightpath` in that folder. It should write the file instead of timing out.
 4. Don't press Send on anything. Remove the "Fix" terminal panel from Home.
-5. Go to Home. **Runway** is the first panel under Revenue. Stop there.
+5. If you set `ANTHROPIC_API_KEY`, the AI takes longer to write than this script allows. Press **Reply with the fix** on Priya's email and **Draft** on Dana's now, and read both. They're saved, so on stage you only open and send them. Without a key, the replies use fixed wording and appear at once, even with no internet.
+6. Go to Home. **Runway** is the first panel under Revenue. Stop there.
 
 If you rehearse again, repeat step 2. The app remembers the fix as long as you don't reset the sample repo, so you can skip steps 1 and 3.
 
@@ -20,9 +21,11 @@ If you rehearse again, repeat step 2. The app remembers the fix as long as you d
 | 0:10 | **+** in the Runway panel. It drops to 13.7 mo. | "If I hire one more person, it's thirteen point seven. No spreadsheet." |
 | 0:17 | **Inbox**, then **Priya Raman**. | "Two emails need me today. Priya's export keeps failing, and she has a board meeting Friday." |
 | 0:25 | Point at **Fix in terminal**. | "This button opens Claude Code in our repo with her report already loaded. It asks before every change. I ran it earlier, and the fix is ready." |
-| 0:36 | **Reply with the fix**, then **⌘↵**. Dana's email opens by itself. | "So I press reply with the fix, read it, and send." |
-| 0:43 | **Draft**. | "Dana is an investor. She wants revenue, growth and runway. The numbers come straight from Stripe and Mercury." |
+| 0:36 | **Reply with the fix** (skip this if you did step 5), then **⌘↵** once. Dana's email opens by itself. | "Here's the reply with the fix. I read it, and send." |
+| 0:43 | **Draft** (skip this if you did step 5). | "Dana is an investor. She wants revenue, growth and runway. The numbers come straight from Stripe and Mercury." |
 | 0:52 | **⌘↵**. The inbox says "Nothing here. Nice." | "Send. Both emails are done, and nothing went out without me." |
+
+Prefer the keyboard? **⌘2** opens the inbox, **↓** opens Priya's email, and **⌘1** goes back to Home. Stay out of the text box, or the arrow keys move the cursor instead.
 
 This is sample data for a made-up company, and demo mode emails no one. Say so if anyone asks.
 
@@ -30,5 +33,8 @@ This is sample data for a made-up company, and demo mode emails no one. Say so i
 
 - **No "Reply with the fix" button:** the fix was never started from this email on this computer. Press **Draft** and carry on.
 - **"Nothing has changed in ~/lumen-app yet":** the sample repo was reset after the fix. Press **Draft** and carry on.
-- **"Can't reach your FundaOS server":** the backend isn't running. Start it and press **Try again**.
+- **"Reconnecting…" in the top bar:** the backend stopped. The last numbers stay on screen, and Runway still works, so keep talking while someone starts the backend. The app picks up again within a few seconds.
+- **"Can't reach your FundaOS server" when you open the app:** start the backend. The app carries on by itself.
+- **A label says "Fixed wording, AI didn't answer":** the AI failed or took over 20 seconds, so the app used its standard reply. The numbers are still right. Send it, and say so if anyone asks.
+- **You marked an email done by mistake:** press **Z** within 6 seconds. A sent reply can't be undone.
 - **You already pressed + before starting:** press **−** until it says 0 hires.

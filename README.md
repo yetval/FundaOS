@@ -100,7 +100,7 @@ The builds are unsigned for now. On a Mac, right-click the app and choose Open t
 
 Only have a minute? Use [the 60-second script](demo/60-seconds.md).
 
-Run the backend with `DEMO_MODE=true` for a safe, seeded startup. Set `ANTHROPIC_API_KEY` too, or the replies use fixed wording.
+Run the backend with `DEMO_MODE=true` for a safe, seeded startup. Set `ANTHROPIC_API_KEY` too, or the replies use fixed wording. If the AI fails or takes over 20 seconds in demo mode, the reply also falls back to fixed wording, with a label that says so.
 
 Before you start:
 
