@@ -86,7 +86,6 @@ function PanelFrame({
   return (
     <div className="group/panel flex h-full flex-col overflow-hidden rounded-xl bg-base-2">
       <div className="panel-drag flex h-11 shrink-0 cursor-grab items-center gap-2 px-5 pt-1 active:cursor-grabbing">
-        
         {editing ? (
           <input
             autoFocus
@@ -112,7 +111,7 @@ function PanelFrame({
             {title}
           </span>
         )}
-        <div className="panel-no-drag flex items-center gap-0.5 opacity-0 transition-opacity group-hover/panel:opacity-100">
+        <div className="panel-no-drag flex items-center gap-0.5 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/panel:opacity-100">
           {full && (
             <button onClick={() => navigate(full)} title="Open full page" className="rounded p-1 text-subtle hover:bg-base-3 hover:text-fg">
               <ArrowUpRight className="h-3.5 w-3.5" />
@@ -365,13 +364,16 @@ export default function Home() {
   const firstName = (me?.name || "").split(" ")[0];
 
   return (
-    <div className="px-8 pb-20 pt-10">
-      <div className="mb-8 flex items-center justify-between gap-4">
+    <div className="px-8 pb-16 pt-6">
+      <div className="mb-5 flex min-h-8 items-center justify-between gap-4">
         <h1 className="text-[20px] font-medium tracking-[-0.02em] text-fg">
           {greeting()}
           {firstName ? `, ${firstName}` : ""}
+          <span className="ml-3 text-[13px] font-normal tracking-normal text-subtle">
+            {new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}
+          </span>
         </h1>
-        <Button variant="ghost" onClick={() => setSheetOpen((o) => !o)} aria-expanded={sheetOpen}>
+        <Button variant="ghost" className="-mr-3" onClick={() => setSheetOpen((o) => !o)} aria-expanded={sheetOpen}>
           <Plus className="h-4 w-4" /> Add panel
         </Button>
       </div>

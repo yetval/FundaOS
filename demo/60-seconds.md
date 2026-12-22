@@ -8,7 +8,7 @@ Runway, a customer's bug, an investor's question. The live fix takes too long fo
 2. Stop the backend, delete `api/fundaos.db`, and start it again with `DEMO_MODE=true` and `DEV_USER_NAME` set to your name. Then open the app.
 3. Do the fix: Inbox, Priya's email, **Fix in terminal**, choose `~/lumen-app`, and approve the change. Check it with `npm run export -- brightpath` in that folder. It should write the file instead of timing out.
 4. Don't press Send on anything. Remove the "Fix" terminal panel from Home.
-5. On Home, scroll until the **Runway** panel is in view. Stop there.
+5. Go to Home. **Runway** is the first panel under Revenue. Stop there.
 
 If you rehearse again, repeat step 2. The app remembers the fix as long as you don't reset the sample repo, so you can skip steps 1 and 3.
 

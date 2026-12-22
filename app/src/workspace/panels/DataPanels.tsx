@@ -1,7 +1,8 @@
-import { RefreshCw } from "lucide-react";
+import { Minus, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Button, ErrorNote, StatusDot } from "../../components/ui";
+import Roll from "../../components/Roll";
+import { Bone, Button, ErrorNote, StatusDot } from "../../components/ui";
 import { api, ApiError, type AIPrep, type BriefItem, type MeetingPrep, type Metrics } from "../../lib/api";
 import { useApp } from "../../lib/app";
 import { loadInbox, syncInbox, useInbox, warmEmail } from "../../lib/inbox";
@@ -15,11 +16,25 @@ function Empty({ children }: { children: React.ReactNode }) {
 
 function Loading() {
   return (
-    <div className="space-y-3 px-4 pt-1" aria-busy="true">
-      {[78, 62, 70].map((w, i) => (
-        <div key={i} className="space-y-1.5">
-          <div className="h-3 animate-pulse rounded bg-base-3" style={{ width: `${w}%` }} />
-          <div className="h-2.5 animate-pulse rounded bg-base-3" style={{ width: `${w - 25}%` }} />
+    <div className="appear-late space-y-4 px-5 pt-1" aria-busy="true" aria-label="Loading">
+      {[78, 62, 70].map((w) => (
+        <div key={w} className="space-y-2">
+          <Bone style={{ width: `${w}%` }} />
+          <Bone className="h-2.5" style={{ width: `${w - 25}%` }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LoadingNumbers({ count }: { count: number }) {
+  return (
+    <div className="appear-late flex h-full gap-4 px-5 pt-1" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="flex-1 space-y-2.5">
+          <Bone className="h-2.5 w-16" />
+          <Bone className="h-6 w-24" />
+          <Bone className="h-2.5 w-20" />
         </div>
       ))}
     </div>
@@ -55,29 +70,32 @@ export function BriefPanel() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-start justify-between gap-3 px-5 pb-3">
-        <p className="text-[15px] leading-snug tracking-[-0.01em] text-fg">
+        <p className="text-[15px] leading-snug tracking-[-0.01em] text-fg text-pretty">
           {brief.data ? brief.data.headline : brief.loading ? "Putting your day together…" : "No brief yet today."}
         </p>
-        <button
-          onClick={refresh}
-          disabled={refreshing}
-          title="Refresh"
-          className="shrink-0 rounded-md p-1 text-subtle hover:bg-base-3 hover:text-fg disabled:opacity-50"
-        >
-          <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
-        </button>
+        {brief.data && (
+          <button
+            onClick={refresh}
+            disabled={refreshing}
+            title="Write it again"
+            className="shrink-0 rounded-md p-1 text-subtle hover:bg-base-3 hover:text-fg disabled:opacity-50"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+          </button>
+        )}
       </div>
       <ErrorNote error={error || brief.error} className="mx-4 mb-2" />
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         {!brief.data && !brief.loading && (
           <div className="px-2">
-            <Button variant="secondary" onClick={refresh} loading={refreshing} className="w-full">
-              Generate today's brief
+            <p className="mb-4 text-[13px] leading-relaxed text-subtle">It reads your email, revenue, uptime and code, and lists what needs you first.</p>
+            <Button variant="secondary" onClick={refresh} loading={refreshing}>
+              Write today's brief
             </Button>
           </div>
         )}
         {brief.data?.items.map((item, i) => {
-                    const target = briefTarget(item);
+          const target = briefTarget(item);
           return (
             <button
               key={`${brief.data!.id}-${i}`}
@@ -92,7 +110,6 @@ export function BriefPanel() {
                 <div className="text-[13px] font-medium text-fg">{item.title}</div>
                 <div className="mt-0.5 line-clamp-1 text-[12px] text-subtle">{item.detail}</div>
               </div>
-              
             </button>
           );
         })}
@@ -123,7 +140,7 @@ export function MetricsPanel() {
   const metrics = useAsync("metrics", () => api.metrics());
   const m = metrics.data;
   if (metrics.error) return <ErrorNote error={metrics.error} className="m-4" />;
-  if (!m) return <Loading />;
+  if (!m) return <LoadingNumbers count={4} />;
   if (!m.connected) return <Empty>Connect Stripe in Settings to see MRR, new customers and churn.</Empty>;
   const change = m.mrr_change_pct;
   return (
@@ -134,7 +151,7 @@ export function MetricsPanel() {
         sub={
           change !== null && change !== undefined ? (
             <span className={cn("inline-flex items-center gap-1", change >= 0 ? "text-subtle" : "text-bad")}>
-                            {change >= 0 ? "+" : ""}
+              {change >= 0 ? "+" : ""}
               {change}% this week
             </span>
           ) : (
@@ -160,10 +177,10 @@ export function RunwayPanel() {
   const navigate = useNavigate();
   const metrics = useAsync("metrics", () => api.metrics());
   const [hires, setHires] = useState(0);
-  const [cost, setCost] = useState("12000");
+  const [cost, setCost] = useState(12000);
   const m = metrics.data;
   if (metrics.error) return <ErrorNote error={metrics.error} className="m-4" />;
-  if (!m) return <Loading />;
+  if (!m) return <LoadingNumbers count={1} />;
   if (m.cash_on_hand === null || m.monthly_expenses === null) {
     return (
       <Empty>
@@ -179,43 +196,53 @@ export function RunwayPanel() {
   }
   // "What if we hire": extra monthly cost on top of today's burn. Never saved.
   const burn = m.net_burn ?? m.monthly_expenses - (m.mrr ?? 0);
-  const extra = hires * (Number(cost) || 0);
+  const extra = hires * cost;
   const months = extra > 0 ? (burn + extra > 0 ? Math.round((m.cash_on_hand / (burn + extra)) * 10) / 10 : null) : m.runway_months;
   const low = months !== null && months < 9;
-  const pct = months === null ? 100 : Math.min(100, (months / 24) * 100);
+  const share = (n: number | null) => (n === null ? 100 : Math.min(100, (n / 24) * 100));
+  const step = "flex h-7 w-7 items-center justify-center rounded-md bg-base-3 text-fg transition-[background-color,opacity,scale] duration-150 hover:bg-base-4 active:scale-90 disabled:pointer-events-none disabled:opacity-40";
   return (
-    <div className="flex h-full flex-col justify-center px-5 pb-5">
-      <div className={cn("tabular text-[32px] font-medium tracking-[-0.03em] text-fg", low && "text-bad")}>
-        {runwayLabel({ ...m, runway_months: months })}
-        {extra > 0 && <span className="ml-2 text-xs font-normal tracking-normal text-subtle">was {runwayLabel(m)}</span>}
+    <div className="flex h-full flex-col px-5 pb-5">
+      <div className="flex items-baseline gap-2.5" aria-live="polite" aria-label={`Runway ${runwayLabel({ ...m, runway_months: months })}`}>
+        <span className={cn("tabular text-[40px] font-medium leading-tight tracking-[-0.035em] text-fg transition-colors duration-300", low && "text-bad")}>
+          {months !== null ? <Roll value={months} format={(n) => `${n.toFixed(1)} mo`} /> : runwayLabel({ ...m, runway_months: null })}
+        </span>
+        <span className={cn("text-xs text-subtle transition-opacity duration-200", extra > 0 ? "opacity-100" : "opacity-0")} aria-hidden={extra === 0}>
+          was {runwayLabel(m)}
+        </span>
       </div>
-      <div className="mt-1 text-xs text-muted">
-        {money(m.cash_on_hand)} cash · {burn + extra > 0 ? `${money(burn + extra)} net burn / mo` : "not burning cash"}
+      <div className="tabular mt-1 text-[13px] text-muted">
+        {money(m.cash_on_hand)} cash · {burn + extra > 0 ? <><Roll value={burn + extra} format={(n) => money(n)} /> net burn / mo</> : "not burning cash"}
       </div>
-      <div className="mt-0.5 text-[11px] text-subtle">
+      <div className="mt-0.5 text-[12px] text-subtle">
         {m.cash_source === "mercury" ? "Live from Mercury, 90-day average burn" : "From the numbers you entered"}
       </div>
-      <div className="mt-4 h-1 overflow-hidden rounded-full bg-base-3">
-        <div className={cn("h-full rounded-full transition-[width] duration-300", low ? "bg-bad" : "bg-fg")} style={{ width: `${pct}%` }} />
+      {/* The lighter part is what the planned hires cost. A full bar is two years. */}
+      <div className="relative mt-5 h-1.5 overflow-hidden rounded-full bg-base-3" title="A full bar is 24 months">
+        <div className="absolute inset-y-0 left-0 rounded-full bg-subtle opacity-40" style={{ width: `${share(m.runway_months)}%` }} />
+        <div
+          className={cn("absolute inset-y-0 left-0 rounded-full transition-[width,background-color] duration-[450ms] ease-[cubic-bezier(0.16,1,0.3,1)]", low ? "bg-bad" : "bg-fg")}
+          style={{ width: `${share(months)}%` }}
+        />
       </div>
-      <div className="mt-3 flex items-center gap-2 text-xs text-muted">
-        <button onClick={() => setHires(Math.max(0, hires - 1))} disabled={!hires} aria-label="Remove a planned hire" className="h-6 w-6 rounded-md bg-base-3 text-fg disabled:opacity-40">
-          −
+      <div className="mt-auto flex items-center gap-2 pt-4 text-[13px] text-muted">
+        <button onClick={() => setHires(Math.max(0, hires - 1))} disabled={!hires} aria-label="Remove a planned hire" className={step}>
+          <Minus className="h-3.5 w-3.5" />
         </button>
-        <span className="tabular whitespace-nowrap">
+        <span className="tabular min-w-14 whitespace-nowrap text-center">
           {hires} {hires === 1 ? "hire" : "hires"}
         </span>
-        <button onClick={() => setHires(hires + 1)} aria-label="Add a planned hire" className="h-6 w-6 rounded-md bg-base-3 text-fg">
-          +
+        <button onClick={() => setHires(hires + 1)} aria-label="Add a planned hire" className={step}>
+          <Plus className="h-3.5 w-3.5" />
         </button>
-        <label className="ml-auto flex items-center gap-1 whitespace-nowrap">
-          at $
+        <label className="ml-auto flex items-center gap-1.5 whitespace-nowrap">
+          at
           <input
-            value={cost}
-            onChange={(e) => setCost(e.target.value.replace(/\D/g, ""))}
+            value={`$${cost.toLocaleString("en-US")}`}
+            onChange={(e) => setCost(Number(e.target.value.replace(/\D/g, "").slice(0, 7)))}
             inputMode="numeric"
             aria-label="Monthly cost per hire"
-            className="tabular w-14 rounded-md bg-base-3 px-1.5 py-0.5 text-right text-fg outline-none focus:ring-1 focus:ring-[rgb(var(--ring))]"
+            className="tabular h-7 w-[72px] rounded-md bg-base-3 px-2 text-right text-fg outline-none focus:ring-1 focus:ring-[rgb(var(--ring))]"
           />
           / mo
         </label>
@@ -303,7 +330,7 @@ function Meeting({ m, aiOn, past }: { m: MeetingPrep; aiOn: boolean; past: boole
   }
 
   return (
-    <div className={cn("rounded-lg px-2 py-2", open && "bg-base-3", past && !open && "opacity-50")}>
+    <div className={cn("rounded-lg px-2 py-2 transition-colors duration-150", open ? "bg-base-3" : "hover:bg-base-3", past && !open && "opacity-50")}>
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-start gap-3 text-left">
         <span className="tabular w-[60px] shrink-0 whitespace-nowrap pt-px text-[12px] text-subtle">{clock(m.start)}</span>
         <div className="min-w-0 flex-1">
@@ -394,12 +421,11 @@ export function SystemsPanel() {
       </Empty>
     );
   const open = d.incidents.filter((i) => !i.resolved_at);
-  const recent: typeof open = [];
   return (
     <div className="h-full overflow-y-auto px-5 pb-5">
-      <div className="space-y-2.5">
+      <div className="-mx-2">
         {d.monitors.map((m) => (
-          <button key={m.id} onClick={() => navigate("/systems")} className="flex w-full items-center gap-2.5 text-left">
+          <button key={m.id} onClick={() => navigate("/systems")} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-base-3">
             <StatusDot status={m.status} />
             <span className="flex-1 truncate text-[13px] text-fg">{m.name}</span>
             <span className="tabular text-[12px] text-subtle">
@@ -408,17 +434,15 @@ export function SystemsPanel() {
           </button>
         ))}
       </div>
-      {(open.length > 0 || recent.length > 0) && (
+      {open.length > 0 && (
         <div className="mt-3 space-y-1.5 border-t border-base pt-3">
-          {(open.length > 0 ? open : recent).map((i) => (
+          {open.map((i) => (
             <button
               key={i.id}
               onClick={() => navigate(`/systems?incident=${i.id}`)}
               className="-mx-2 block w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left text-[12px] text-muted transition-colors duration-150 hover:bg-base-3 hover:text-fg"
             >
-              <span className={cn("font-medium", i.resolved_at ? "text-fg" : "text-bad")}>
-                {i.monitor} {i.resolved_at ? "was down" : "is down"}
-              </span>{" "}
+              <span className="font-medium text-bad">{i.monitor} is down</span>{" "}
               · {timeAgo(i.started_at)}
               {i.summary && <div className="mt-0.5 line-clamp-2">{i.summary}</div>}
             </button>
@@ -487,7 +511,7 @@ export function InvestorsPanel() {
             {lastSent.recipients.length === 1 ? "" : "s"}.
           </>
         ) : (
-          "No update sent yet. FundaOS drafts it from your real numbers."
+          <span className="text-[13px]">Not sent yet. It's written from your real numbers.</span>
         )}
       </div>
       <Button
