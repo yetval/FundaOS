@@ -29,7 +29,11 @@ def brief_out(b: Brief | None) -> dict | None:
 
 @router.get("/brief")
 async def get_brief(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    return {"brief": brief_out(await brief_service.latest(db, user))}
+    b = await brief_service.latest(db, user)
+    out = brief_out(b)
+    if out:
+        out["headline"], out["items"] = await brief_service.still_open(db, user, b)
+    return {"brief": out}
 
 
 @router.post("/brief/refresh")

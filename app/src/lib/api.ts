@@ -118,7 +118,15 @@ export interface EmailSummary {
   summary: string | null;
   status: "new" | "drafted" | "sent" | "archived";
   has_draft: boolean;
+  /** In the past once the email is back from snooze. */
+  snoozed_until: string | null;
+  snoozed: boolean;
+  sent_at: string | null;
+  sent_preview: string | null;
 }
+
+/** The parts of the mailbox outside the lanes. */
+export type SideView = "snoozed" | "sent" | "done";
 
 export interface EmailFull extends EmailSummary {
   body: string | null;
@@ -269,13 +277,16 @@ export const api = {
   meetingBrief: (id: string) =>
     request<AIPrep>("POST", `/calendar/prep/${encodeURIComponent(id)}?tz_offset=${tzOffset()}`),
 
-  inbox: (lane?: Lane) => request<{ emails: EmailSummary[] }>("GET", `/inbox${lane ? `?lane=${lane}` : ""}`),
+  inbox: (view: "open" | SideView = "open") => request<{ emails: EmailSummary[] }>("GET", `/inbox?view=${view}`),
+  searchInbox: (q: string) => request<{ emails: EmailSummary[]; more: boolean }>("GET", `/inbox/search?q=${encodeURIComponent(q)}`),
   syncInbox: () => request<{ added: number }>("POST", "/inbox/sync"),
   email: (id: string) => request<EmailFull>("GET", `/inbox/${encodeURIComponent(id)}`),
   draft: (id: string, fix?: FixChanges) =>
     request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/draft`, fix && { fix }),
-  patchEmail: (id: string, patch: Partial<Pick<EmailFull, "draft" | "status" | "lane">>) =>
+  patchEmail: (id: string, patch: Partial<Pick<EmailFull, "draft" | "status" | "lane" | "snoozed_until">>) =>
     request<EmailFull>("PATCH", `/inbox/${encodeURIComponent(id)}`, patch),
+  rewrite: (id: string, text: string, how: "shorter" | "warmer" | "custom", instruction = "") =>
+    request<{ text: string }>("POST", `/inbox/${encodeURIComponent(id)}/rewrite`, { text, how, instruction }),
   fixPrompt: (id: string) =>
     request<{ prompt: string; pull_requests: { number: number; title: string }[] }>(
       "POST",

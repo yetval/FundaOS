@@ -71,6 +71,7 @@ def _email_row(e: Email, full: bool = False) -> dict[str, Any]:
         "received_at": e.received_at.isoformat() if e.received_at else None,
         "lane": e.lane,
         "status": e.status,
+        "snoozed_until": e.snoozed_until.isoformat() if e.snoozed_until else None,
     }
     row["body" if full else "snippet"] = (e.body or "")[:6000] if full else e.snippet
     return row

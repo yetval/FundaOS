@@ -1,41 +1,60 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Archive, CheckCircle2, PenLine, RefreshCw, Send, SquareTerminal } from "lucide-react";
+import { Clock, PenLine, RefreshCw, Search, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { Bone, Button, Chip, ErrorNote, Kbd, PageHeader, Spinner } from "../components/ui";
-import { api, ApiError, isOffline, type EmailFull, type Lane } from "../lib/api";
+import { useSearchParams } from "react-router-dom";
+import EmailDetail from "../components/inbox/EmailDetail";
+import { useSearch } from "../components/inbox/useSearch";
+import { Bone, Button, ErrorNote, Kbd, PageHeader } from "../components/ui";
+import { ApiError, isOffline, type EmailSummary, type Lane, type SideView } from "../lib/api";
 import { useApp } from "../lib/app";
-import { fetchEmail, keepEmail, loadInbox, peekEmail, saveDraft, syncInbox, takeOut, useInbox, warmEmail } from "../lib/inbox";
+import { changeEmail, fetchEmail, loadInbox, loadMail, placeOf, refreshMail, syncInbox, takeOut, useInbox, useMail, warmEmail, type EmailChange, type Place } from "../lib/inbox";
 import { useKeys } from "../lib/keys";
 import { useReconnect } from "../lib/online";
-import { cn, modKey, timeAgo } from "../lib/utils";
-import { isDesktop } from "../workspace/catalog";
-import { fixChanges, fixCommand, fixFor, rememberFix, repoPath, withFixTerminal } from "../workspace/fix";
-import { saver } from "../workspace/saver";
+import { whenLabel } from "../lib/snooze";
+import { cn, timeAgo } from "../lib/utils";
 
-const LANES: { id: Lane; label: string; hint: string }[] = [
-  { id: "urgent", label: "Urgent", hint: "Needs you today" },
-  { id: "reply", label: "Reply", hint: "A person is waiting" },
-  { id: "fyi", label: "FYI", hint: "No reply needed" },
+const PLACES: { id: Place; label: string; hint: string; empty: string }[] = [
+  { id: "urgent", label: "Urgent", hint: "Needs you today", empty: "Nothing here. Nice." },
+  { id: "reply", label: "Reply", hint: "A person is waiting", empty: "Nothing here. Nice." },
+  { id: "fyi", label: "FYI", hint: "No reply needed", empty: "Nothing here. Nice." },
+  { id: "snoozed", label: "Snoozed", hint: "Hidden until later", empty: "Nothing snoozed. Press S on an email to hide it until later." },
+  { id: "sent", label: "Sent", hint: "Replies you sent", empty: "Replies you send show up here." },
+  { id: "done", label: "Done", hint: "Marked done", empty: "Email you mark done shows up here." },
 ];
+const SIDE: Place[] = ["snoozed", "sent", "done"];
+const labelOf = (place: Place) => PLACES.find((p) => p.id === place)!.label;
+const isOpen = (e: EmailSummary) => e.status === "new" || e.status === "drafted";
+const senderOf = (e: EmailSummary) => e.from_name || e.from_email || "Email";
 
 export default function Inbox() {
   const { me, chatOpen, commandOpen } = useApp();
   const [params, setParams] = useSearchParams();
   const emails = useInbox();
-  const [lane, setLane] = useState<Lane>("urgent");
+  const snoozed = useMail("snoozed");
+  const [place, setPlace] = useState<Place>("urgent");
+  const side = SIDE.includes(place) ? (place as SideView) : null;
+  const sideMail = useMail(side ?? "snoozed");
+  const [query, setQuery] = useState("");
+  const { searching, results, error: searchError, again: searchAgain } = useSearch(query);
   const [error, setError] = useState<Error | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [undo, setUndo] = useState<{ name: string; run: () => Promise<void> } | null>(null);
+  const [undo, setUndo] = useState<{ text: string; run: () => Promise<void> } | null>(null);
   const [selectedId, select] = useState<string | null>(() => params.get("id"));
+  const [snoozing, setSnoozing] = useState<string | null>(null);
+  // Search results stay in the list when they are handled, so the open one is loaded again instead.
+  const [handled, setHandled] = useState(0);
+  const field = useRef<HTMLInputElement>(null);
   const opened = params.get("id");
 
   // Home and the brief open an email through the address. After that the choice lives here,
   // because address changes arrive a moment late and quick key presses would act on the old one.
   useEffect(() => {
     if (!opened) return;
+    setQuery("");
     select(opened);
     setParams({}, { replace: true });
+    // A meeting or an older brief can point at mail that was sent, done or snoozed since.
+    if (!emails?.some((e) => e.id === opened)) void fetchEmail(opened).then((e) => setPlace(placeOf(e)), () => undefined);
   }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sync = useCallback(async () => {
@@ -54,62 +73,119 @@ export default function Inbox() {
     void loadInbox().catch((e) => setError(e as Error));
     void sync();
   }, [sync]);
-  useReconnect(() => void sync());
+
+  // Snoozed mail leaves its list as it comes back to a lane, so the two are read together.
+  useEffect(() => void loadMail("snoozed", true).catch(() => undefined), [emails]);
+  const loadSide = useCallback(() => {
+    if (side) void loadMail(side, true).catch((e) => setError(e as Error));
+  }, [side]);
+  useEffect(loadSide, [loadSide]);
+  useReconnect(() => {
+    void sync();
+    loadSide();
+    if (searching) void searchAgain();
+  });
 
   const counts = useMemo(() => {
     const c: Record<Lane, number> = { urgent: 0, reply: 0, fyi: 0 };
     for (const e of emails ?? []) if (e.lane) c[e.lane] += 1;
     return c;
   }, [emails]);
+  const countOf = (p: Place) => (p === "snoozed" ? snoozed?.length || null : p === "sent" || p === "done" ? null : counts[p]);
 
   // When opening a specific email (from the brief), switch to its lane.
   useEffect(() => {
+    if (searching) return;
     const e = emails?.find((x) => x.id === selectedId);
-    if (e?.lane && e.lane !== lane) setLane(e.lane);
-  }, [selectedId, emails]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (e?.lane && e.lane !== place) setPlace(e.lane);
+  }, [selectedId, emails, searching]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const visible = (emails ?? []).filter((e) => e.lane === lane);
+  const loaded = searching ? (results?.emails ?? null) : side ? sideMail : emails;
+  const visible = searching || side ? (loaded ?? []) : (loaded ?? []).filter((e) => e.lane === place);
   const selected = visible.findIndex((e) => e.id === selectedId);
 
-  function changeLane(next: Lane) {
-    if (next === lane) return;
-    setLane(next);
+  function changePlace(next: Place) {
+    if (next === place && !searching) return;
+    setQuery("");
+    setPlace(next);
     select(null);
   }
 
+  /** Leaves the search with its open result still open, wherever that lives. */
+  function endSearch() {
+    const e = visible[selected];
+    if (e) setPlace(placeOf(e));
+    else select(null);
+    setQuery("");
+  }
+
   /** Takes a handled email off the list and opens the next one. Returns a way to put it back. */
-  function onDone(id: string) {
+  function leave(id: string) {
+    if (searching) return () => undefined;
     const idx = visible.findIndex((e) => e.id === id);
     const next = visible[idx + 1] ?? visible[idx - 1];
     const putBack = takeOut(id);
-    if (selectedId === id) select(next?.id ?? null);
+    // The founder may have opened another email since, for example while this one was sending.
+    select((now) => (now === id ? (next?.id ?? null) : now));
     return putBack;
   }
 
-  function archive(id: string) {
-    const email = emails?.find((e) => e.id === id);
-    if (!email) return;
-    const putBack = onDone(id);
-    const saved = api.patchEmail(id, { status: "archived" });
-    setUndo({
-      name: email.from_name || email.from_email || "Email",
+  function refreshSearch() {
+    if (!searching) return;
+    setHandled((n) => n + 1);
+    void searchAgain();
+  }
+
+  /** Every way of handling an email without a reply. Each can be undone for a few seconds. */
+  function handle(email: EmailSummary, change: EmailChange, back: EmailChange, text: string) {
+    setSnoozing(null);
+    const putBack = leave(email.id);
+    const from = place;
+    const toast = {
+      text,
       run: async () => {
         setUndo(null);
         putBack();
-        select(id);
+        if (!searching) {
+          setPlace(from);
+          select(email.id);
+        }
         try {
-          await saved;
-          await api.patchEmail(id, { status: email.status === "drafted" ? "drafted" : "new" });
+          await changeEmail(email.id, back);
+          refreshSearch();
         } catch (e) {
           setError(e as Error);
         }
       },
-    });
-    saved.catch((e) => {
+    };
+    setUndo(toast);
+    changeEmail(email.id, change).then(refreshSearch, (e) => {
       putBack();
-      setUndo(null);
+      setUndo((now) => (now === toast ? null : now));
       setError(e as Error);
     });
+  }
+
+  const stateOf = (e: EmailSummary): EmailChange => ({ status: e.status, snoozed_until: e.snoozed_until });
+  const openStatus = (e: EmailSummary) => (e.has_draft ? "drafted" : "new");
+
+  function archive(e: EmailSummary | undefined) {
+    if (e && isOpen(e)) handle(e, { status: "archived" }, stateOf(e), `${senderOf(e)} marked done`);
+  }
+
+  function snooze(e: EmailSummary, at: Date) {
+    if (isOpen(e)) handle(e, { snoozed_until: at.toISOString() }, stateOf(e), `${senderOf(e)} snoozed until ${whenLabel(at)}`);
+  }
+
+  function bringBack(e: EmailSummary | undefined) {
+    if (!e || (e.status !== "archived" && !e.snoozed)) return;
+    handle(e, { status: openStatus(e), snoozed_until: null }, stateOf(e), `${senderOf(e)} moved to ${labelOf(e.lane ?? "reply")}`);
+  }
+
+  function onSent(id: string) {
+    leave(id);
+    refreshMail();
+    refreshSearch();
   }
 
   useEffect(() => {
@@ -128,9 +204,9 @@ export default function Inbox() {
     if (after) warmEmail(after.id);
   }
 
-  function moveLane(by: number) {
-    const next = LANES[LANES.findIndex((l) => l.id === lane) + by];
-    if (next) changeLane(next.id);
+  function movePlace(by: number) {
+    const next = PLACES[PLACES.findIndex((p) => p.id === place) + by];
+    if (next) changePlace(next.id);
   }
 
   useEffect(() => {
@@ -143,15 +219,23 @@ export default function Inbox() {
       j: () => move(1),
       ArrowUp: () => move(-1),
       k: () => move(-1),
-      ArrowRight: () => moveLane(1),
-      ArrowLeft: () => moveLane(-1),
+      ArrowRight: () => movePlace(1),
+      ArrowLeft: () => movePlace(-1),
       r: () => document.getElementById("reply")?.focus(),
-      e: () => selected >= 0 && archive(visible[selected].id),
+      e: () => archive(visible[selected]),
+      s: () => visible[selected] && isOpen(visible[selected]) && setSnoozing(selectedId),
+      u: () => bringBack(visible[selected]),
       z: () => void undo?.run(),
-      Escape: () => select(null),
+      "/": () => {
+        field.current?.focus();
+        field.current?.select();
+      },
+      Escape: () => (searching && !selectedId ? endSearch() : select(null)),
     },
     !chatOpen && !commandOpen,
   );
+
+  const listError = searching ? searchError : error;
 
   return (
     <div className="relative flex h-full flex-col">
@@ -159,22 +243,28 @@ export default function Inbox() {
         title="Inbox"
         beside={
           <div className="flex gap-1" role="tablist" aria-label="Inbox lanes">
-            {LANES.map((l) => (
-              <button
-                key={l.id}
-                role="tab"
-                aria-selected={lane === l.id}
-                onClick={() => changeLane(l.id)}
-                className={cn(
-                  "flex items-center gap-2 rounded-lg px-2.5 py-1 text-[13px] transition-colors duration-150",
-                  lane === l.id ? "bg-base-3 text-fg" : "text-subtle hover:text-fg",
-                )}
-                title={l.hint}
-              >
-                {l.label}
-                <span className="tabular text-xs opacity-70">{counts[l.id]}</span>
-              </button>
-            ))}
+            {PLACES.map((p) => {
+              const on = !searching && place === p.id;
+              const count = countOf(p.id);
+              return (
+                <Fragment key={p.id}>
+                  {p.id === "snoozed" && <span aria-hidden className="mx-1.5 my-1.5 w-px bg-[rgb(var(--border))]" />}
+                  <button
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => changePlace(p.id)}
+                    className={cn(
+                      "flex items-center gap-2 rounded-lg px-2.5 py-1 text-[13px] transition-colors duration-150",
+                      on ? "bg-base-3 text-fg" : "text-subtle hover:text-fg",
+                    )}
+                    title={p.hint}
+                  >
+                    {p.label}
+                    {count !== null && <span className="tabular text-xs opacity-70">{count}</span>}
+                  </button>
+                </Fragment>
+              );
+            })}
           </div>
         }
         actions={
@@ -190,53 +280,112 @@ export default function Inbox() {
       )}
 
       <div className="flex min-h-0 flex-1 border-t border-base">
-        <div className="w-[360px] shrink-0 overflow-y-auto border-r border-base">
-          {emails === null && !error && <ListSkeleton />}
-          {emails !== null && visible.length === 0 && (
-            <div className="p-8 text-center text-sm text-subtle">{syncing && emails.every((e) => !e.lane) ? "Sorting your mail…" : error ? "No mail to show." : "Nothing here. Nice."}</div>
-          )}
-          {/* A handled email folds away. Switching lanes changes the whole list at once. */}
-          <AnimatePresence key={lane} initial={false}>
-            {visible.map((e) => (
-              <motion.div
-                key={e.id}
-                id={`email-${e.id}`}
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="overflow-hidden"
-              >
-                <button
-                  onClick={() => select(e.id)}
-                  onMouseEnter={() => warmEmail(e.id)}
-                  aria-current={selectedId === e.id}
-                  className={cn(
-                    "block w-full border-b border-base py-3.5 pl-8 pr-5 text-left -outline-offset-2",
-                    selectedId === e.id ? "bg-base-3" : "hover:bg-base-2",
-                  )}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="flex-1 truncate text-[13px] font-semibold text-fg">{e.from_name || e.from_email}</span>
-                    <span className="shrink-0 text-[11px] text-subtle">{timeAgo(e.received_at)}</span>
+        <div className="flex w-[360px] shrink-0 flex-col border-r border-base">
+          <div className="flex items-center gap-2.5 border-b border-base pl-8 pr-3 text-subtle">
+            <Search className="h-3.5 w-3.5 shrink-0" />
+            <input
+              ref={field}
+              role="searchbox"
+              aria-label="Search your mail"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                select(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  endSearch();
+                  e.currentTarget.blur();
+                } else if (e.key === "ArrowDown" || e.key === "Enter") {
+                  e.preventDefault();
+                  // Results for an earlier spelling may still be up. Enter must not open one of those.
+                  if (!searching || results?.query === query.trim()) move(1);
+                }
+              }}
+              maxLength={200}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Search all mail"
+              className="h-10 min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-subtle"
+            />
+            {query ? (
+              <button onClick={endSearch} aria-label="Clear search" className="rounded-md p-1 hover:bg-base-3 hover:text-fg">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <Kbd>/</Kbd>
+            )}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {loaded === null && !listError && <ListSkeleton />}
+            {searching ? (
+              <>
+                <div role="status" className="sr-only">
+                  {results && `${results.emails.length} found`}
+                </div>
+                {searchError && (
+                  <div className="p-8 text-center text-sm text-subtle">
+                    {isOffline(searchError) ? "Search works again when your server is back." : searchError.message}
                   </div>
-                  <div className="mt-0.5 truncate text-[13px] text-muted">{e.subject}</div>
-                  <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-subtle">{e.summary || e.snippet}</div>
-                  {e.has_draft && (
-                    <div className="mt-1.5 flex items-center gap-1 text-[11px] text-muted">
-                      <PenLine className="h-3 w-3" /> Draft ready
+                )}
+                {!searchError && results?.emails.length === 0 && (
+                  <div className="p-8 text-center text-sm text-subtle">
+                    <p className="text-fg [overflow-wrap:anywhere]">No mail matches “{results.query}”.</p>
+                    <p className="mt-1.5 text-xs leading-relaxed">Search looks at names, subjects and text in the mail FundaOS has synced, sent and done included.</p>
+                  </div>
+                )}
+                {!searchError &&
+                  visible.map((e) => (
+                    <div key={e.id} id={`email-${e.id}`}>
+                      <Row e={e} on={selectedId === e.id} onOpen={() => select(e.id)} showPlace />
                     </div>
-                  )}
-                </button>
-              </motion.div>
-            ))}
-          </AnimatePresence>
+                  ))}
+                {!searchError && results?.more && <div className="px-8 py-4 text-xs text-subtle">These are the newest 50. Add a word to narrow it down.</div>}
+              </>
+            ) : (
+              <>
+                {loaded !== null && visible.length === 0 && (
+                  <div className="p-8 text-center text-sm text-subtle">
+                    {side ? PLACES.find((p) => p.id === place)!.empty : syncing && (emails ?? []).every((e) => !e.lane) ? "Sorting your mail…" : error ? "No mail to show." : "Nothing here. Nice."}
+                  </div>
+                )}
+                {/* A handled email folds away. Switching lanes changes the whole list at once. */}
+                <AnimatePresence key={place} initial={false}>
+                  {visible.map((e) => (
+                    <motion.div
+                      key={e.id}
+                      id={`email-${e.id}`}
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                      className="overflow-hidden"
+                    >
+                      <Row e={e} on={selectedId === e.id} onOpen={() => select(e.id)} />
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+              </>
+            )}
+          </div>
         </div>
-        <div className="min-w-0 flex-1 overflow-y-auto">
-          {selectedId && emails?.some((e) => e.id === selectedId) ? (
-            <EmailDetail key={selectedId} id={selectedId} aiEnabled={Boolean(me?.server?.ai_enabled)} onArchive={() => archive(selectedId)} onSent={() => onDone(selectedId)} />
-          ) : selectedId && (emails === null || syncing) ? (
-            <EmailSkeleton />
+        {/* A new scroll area for each email, or the next one would open halfway down. */}
+        <div key={selectedId ?? ""} className="min-w-0 flex-1 overflow-y-auto">
+          {selectedId ? (
+            <EmailDetail
+              key={`${selectedId}:${handled}`}
+              id={selectedId}
+              aiEnabled={Boolean(me?.server?.ai_enabled)}
+              snoozing={snoozing === selectedId}
+              setSnoozing={(open) => setSnoozing(open ? selectedId : null)}
+              onDone={archive}
+              onSnooze={snooze}
+              onReturn={bringBack}
+              onSent={() => onSent(selectedId)}
+              onSendFailed={setError}
+            />
           ) : (
             visible.length > 0 && <Hints />
           )}
@@ -253,7 +402,7 @@ export default function Inbox() {
             role="status"
             className="absolute bottom-6 left-8 z-10 flex items-center gap-3 rounded-lg border border-base bg-base-3 py-1.5 pl-3 pr-1.5 text-[13px] text-fg shadow-[0_12px_32px_-8px_rgba(0,0,0,0.5)]"
           >
-            {undo.name} marked done
+            {undo.text}
             <button onClick={() => void undo.run()} className="flex items-center gap-2 rounded-md px-2 py-1 text-muted hover:bg-base-4 hover:text-fg">
               Undo <Kbd>Z</Kbd>
             </button>
@@ -264,11 +413,49 @@ export default function Inbox() {
   );
 }
 
+function Row({ e, on, onOpen, showPlace = false }: { e: EmailSummary; on: boolean; onOpen: () => void; showPlace?: boolean }) {
+  const sent = e.status === "sent";
+  const back = isOpen(e) && e.snoozed_until && !e.snoozed;
+  return (
+    <button
+      onClick={onOpen}
+      onMouseEnter={() => warmEmail(e.id)}
+      aria-current={on}
+      className={cn("block w-full border-b border-base py-3.5 pl-8 pr-5 text-left -outline-offset-2", on ? "bg-base-3" : "hover:bg-base-2")}
+    >
+      <div className="flex items-center gap-2">
+        <span className="flex-1 truncate text-[13px] font-semibold text-fg">{e.from_name || e.from_email}</span>
+        <span className="shrink-0 text-[11px] text-subtle">{timeAgo(sent ? e.sent_at : e.received_at)}</span>
+      </div>
+      <div className="mt-0.5 truncate text-[13px] text-muted">{e.subject || "(no subject)"}</div>
+      <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-subtle [overflow-wrap:anywhere]">{sent ? `You: ${e.sent_preview}` : e.summary || e.snippet}</div>
+      {(showPlace || back || e.snoozed || (e.has_draft && isOpen(e))) && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+          {showPlace && !e.snoozed && <span>{labelOf(placeOf(e))}</span>}
+          {(back || e.snoozed) && (
+            <span className="flex items-center gap-1">
+              <Clock className="h-3 w-3" /> {back ? "Back from snooze" : `Until ${whenLabel(e.snoozed_until!)}`}
+            </span>
+          )}
+          {e.has_draft && isOpen(e) && (
+            <span className="flex items-center gap-1">
+              <PenLine className="h-3 w-3" /> Draft ready
+            </span>
+          )}
+        </div>
+      )}
+    </button>
+  );
+}
+
 const HINTS: [string[], string][] = [
   [["↑", "↓"], "Move between emails"],
   [["←", "→"], "Switch lanes"],
   [["R"], "Reply"],
   [["E"], "Mark done"],
+  [["S"], "Snooze"],
+  [["U"], "Move back to the inbox"],
+  [["/"], "Search"],
 ];
 
 function Hints() {
@@ -300,328 +487,6 @@ function ListSkeleton() {
           <Bone className="w-full" />
         </div>
       ))}
-    </div>
-  );
-}
-
-/** Same shape as an open email, so nothing jumps when it arrives. */
-function EmailSkeleton() {
-  return (
-    <div className="appear-late mx-auto max-w-3xl px-6 py-6" aria-busy="true" aria-label="Opening the email">
-      <Bone className="h-5 w-1/2" />
-      <Bone className="mt-3 w-1/3" />
-      <div className="mt-9 space-y-2.5">
-        <Bone className="w-full" />
-        <Bone className="w-11/12" />
-        <Bone className="w-1/4" />
-      </div>
-    </div>
-  );
-}
-
-/** Opens a coding agent in the founder's repo with the bug report, the customer and related PRs as context. */
-function FixButton({ email }: { email: EmailFull }) {
-  const { me, setMe } = useApp();
-  const navigate = useNavigate();
-  const desktop = isDesktop();
-  const [asking, setAsking] = useState(false);
-  const [folder, setFolder] = useState(repoPath.get());
-  const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
-
-  async function run(cwd: string) {
-    if (!me) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const { prompt } = await api.fixPrompt(email.id);
-      if (!desktop) {
-        await navigator.clipboard.writeText(fixCommand(prompt));
-        setCopied(true);
-        return;
-      }
-      repoPath.set(cwd);
-      await rememberFix(email.id, cwd);
-      const { workspace } = await saver.saveNow(withFixTerminal(me, prompt, cwd, email.subject));
-      setMe({ ...me, workspace });
-      navigate("/");
-    } catch (e) {
-      setError(e as Error);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function click() {
-    if (desktop && !folder.trim()) setAsking(true);
-    else void run(folder.trim());
-  }
-
-  return (
-    <div className="relative">
-      <Button
-        variant="secondary"
-        onClick={click}
-        loading={busy}
-        title={desktop ? "Open Claude Code in your repo with this bug as context" : "Copy a Claude Code command for this bug"}
-      >
-        <SquareTerminal className="h-4 w-4" /> {desktop ? "Fix in terminal" : copied ? "Command copied" : "Copy fix command"}
-      </Button>
-      {asking && (
-        <form
-          onKeyDown={(e) => e.key === "Escape" && setAsking(false)}
-          className="appear absolute right-0 top-full z-10 mt-2 w-80 rounded-xl bg-base-2 p-3 shadow-lg ring-1 ring-[rgb(var(--border))]"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!folder.trim()) return;
-            setAsking(false);
-            void run(folder.trim());
-          }}
-        >
-          <label className="block text-xs text-muted" htmlFor="repo-folder">
-            Your repo folder on this computer
-          </label>
-          <input
-            id="repo-folder"
-            autoFocus
-            value={folder}
-            onChange={(e) => setFolder(e.target.value)}
-            placeholder="~/code/app"
-            className="mt-1.5 w-full rounded-lg bg-base px-3 py-2 font-mono text-[13px] text-fg outline-none ring-1 ring-[rgb(var(--border))] focus:ring-[rgb(var(--ring))]"
-          />
-          <div className="mt-2.5 flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => setAsking(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" disabled={!folder.trim()}>
-              Open terminal
-            </Button>
-          </div>
-        </form>
-      )}
-      {error && <ErrorNote error={error} className="absolute right-0 top-full mt-2 w-72" />}
-    </div>
-  );
-}
-
-let lastSent = 0;
-
-function EmailDetail({ id, aiEnabled, onArchive, onSent }: { id: string; aiEnabled: boolean; onArchive: () => void; onSent: () => void }) {
-  const [email, setEmailState] = useState<EmailFull | null>(() => peekEmail(id));
-  const [draft, setDraft] = useState(() => peekEmail(id)?.draft || "");
-  const [drafting, setDrafting] = useState(false);
-  const [drafts, setDrafts] = useState(0);
-  const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
-  const { chatOpen, commandOpen } = useApp();
-
-  const fix = isDesktop() ? fixFor(id) : null;
-
-  // Keep what the founder typed when they leave the email. `saved` is the text the server has.
-  const saved = useRef(draft);
-  const typed = useRef(draft);
-  typed.current = draft;
-  const latest = useRef(email);
-  const setEmail = useCallback((e: EmailFull) => {
-    latest.current = e;
-    keepEmail(e);
-    setEmailState(e);
-  }, []);
-  const done = useRef(false);
-  const keep = useCallback(async () => {
-    if (done.current || typed.current === saved.current) return;
-    const before = saved.current;
-    saved.current = typed.current;
-    if (latest.current) keepEmail({ ...latest.current, draft: typed.current });
-    await saveDraft(id, typed.current).catch(() => {
-      saved.current = before; // not saved, so the next chance tries again
-    });
-  }, [id]);
-  useEffect(() => () => void keep(), [keep]);
-
-  const generate = useCallback(async (withFix = false) => {
-    setDrafting(true);
-    setError(null);
-    try {
-      await keep();
-      const start = withFix ? fixFor(id) : null;
-      const changes = start ? await fixChanges(start) : undefined;
-      if (changes && !changes.files.length && !changes.commits.length) {
-        throw new Error(`Nothing has changed in ${start!.cwd} yet. Finish the fix in the terminal first.`);
-      }
-      const e = await api.draft(id, changes);
-      setDrafts((n) => n + 1);
-      saved.current = e.draft || "";
-      setEmail(e);
-      setDraft(e.draft || "");
-    } catch (err) {
-      setError(err as Error);
-    } finally {
-      setDrafting(false);
-    }
-  }, [id, keep, setEmail]);
-
-  const [tries, setTries] = useState(0);
-  useReconnect(() => {
-    setError((e) => (isOffline(e) ? null : e));
-    setTries((n) => n + 1);
-  });
-
-  useEffect(() => {
-    const before = saved.current;
-    let open = true;
-    fetchEmail(id)
-      .then((e) => {
-        // The email was closed, and may have been opened again and typed in since.
-        if (!open) return;
-        // Typing started before this arrived, so what is on screen is newer.
-        if (saved.current !== before || typed.current !== before) return;
-        saved.current = e.draft || "";
-        setEmail(e);
-        setDraft(e.draft || "");
-        if (!e.draft && aiEnabled && e.lane !== "fyi" && e.status !== "sent") void generate();
-      })
-      .catch((err) => setError(err as Error));
-    return () => {
-      open = false;
-    };
-  }, [id, aiEnabled, generate, setEmail, tries]);
-
-  const sentRef = useRef(onSent);
-  sentRef.current = onSent;
-  const send = useCallback(async () => {
-    if (!draft.trim() || drafting || sending || sent) return;
-    setSending(true);
-    setError(null);
-    try {
-      done.current = true;
-      await api.send(id, draft);
-      setSent(true);
-      lastSent = Date.now();
-      setTimeout(() => sentRef.current(), 700);
-    } catch (err) {
-      done.current = false;
-      setError(err as Error);
-    } finally {
-      setSending(false);
-    }
-  }, [draft, drafting, id, sending, sent]);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      // ⌘↵ in the ask window or the command bar must not send the email behind it.
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !chatOpen && !commandOpen) {
-        e.preventDefault();
-        // After a send the next email opens by itself. A held or second press was meant for the last one.
-        if (e.repeat || Date.now() - lastSent < 1700) return;
-        void send();
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [send, chatOpen, commandOpen]);
-
-  if (!email) {
-    return error ? <ErrorNote error={error} className="m-8" /> : <EmailSkeleton />;
-  }
-
-  return (
-    <div className="mx-auto max-w-3xl px-5 py-6">
-      <div className="flex items-start gap-4">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-xl font-semibold text-fg">{email.subject}</h2>
-          <div className="mt-1 text-sm text-muted">
-            {email.from_name} <span className="text-subtle">&lt;{email.from_email}&gt;</span> · {timeAgo(email.received_at)}
-          </div>
-        </div>
-        {email.lane !== "fyi" && <FixButton email={email} />}
-        <Button variant="ghost" onClick={onArchive} title="Mark done (E)">
-          <Archive className="h-4 w-4" /> Done
-        </Button>
-      </div>
-      {email.reason && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-subtle">
-          <Chip tone={email.lane === "urgent" ? "accent" : "default"}>{LANES.find((l) => l.id === email.lane)?.label}</Chip>
-          {email.reason}
-        </div>
-      )}
-      <div className="selectable mt-5 whitespace-pre-wrap rounded-xl border border-base bg-base-2 px-5 py-4 text-sm leading-relaxed text-fg">
-        {email.body || email.snippet}
-      </div>
-
-      <div className="mt-6 rounded-xl border border-base bg-base-2 transition-colors duration-150 focus-within:border-accent/50">
-        <div className="flex items-center gap-2 border-b border-base px-4 py-2.5">
-          
-          <span className="text-sm font-medium text-fg">Reply</span>
-          <div className="flex flex-1 flex-wrap gap-1">
-            {email.draft_sources.map((s) => (
-              <Chip key={s} tone="accent">
-                {s}
-              </Chip>
-            ))}
-          </div>
-          {!sent && fix && (
-            <Button
-              variant="secondary"
-              className="px-2 py-1 text-xs"
-              onClick={() => void generate(true)}
-              disabled={drafting}
-              title={`Sends what changed in ${fix.cwd} to your FundaOS server to write the reply`}
-            >
-              Reply with the fix
-            </Button>
-          )}
-          {!sent && (
-            <Button variant={draft || fix ? "ghost" : "secondary"} className="px-2 py-1 text-xs" onClick={() => void generate()} disabled={drafting}>
-              {drafting ? "Drafting…" : draft ? "Redraft" : "Draft"}
-            </Button>
-          )}
-        </div>
-        {drafting && !draft ? (
-          <div className="flex items-center gap-2 px-4 py-6 text-sm text-subtle">
-            <Spinner /> Checking Stripe and GitHub, then drafting…
-          </div>
-        ) : (
-          <textarea
-            id="reply"
-            key={drafts}
-            aria-label="Your reply"
-            onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => void keep()}
-            maxLength={20000}
-            rows={10}
-            placeholder="Write a reply…"
-            className={cn("block w-full resize-y bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none", drafts > 0 && "appear")}
-          />
-        )}
-        {/* Stays on screen in a small window, so Send, "Sent" and any problem are always in view. */}
-        <div className="sticky bottom-0 rounded-b-xl bg-base-2">
-          <ErrorNote error={error} className="mx-4 mb-3" />
-          <div className="flex items-center justify-between border-t border-base px-4 py-2.5">
-            <span className="text-xs text-subtle">Nothing sends until you press Send.</span>
-            <AnimatePresence mode="wait">
-              {sent ? (
-                <motion.span
-                  key="sent"
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className="flex items-center gap-1.5 text-sm font-medium text-good"
-                >
-                  <CheckCircle2 className="h-4 w-4" /> Sent
-                </motion.span>
-              ) : (
-                <Button key="send" variant="primary" onClick={send} loading={sending} disabled={drafting || !draft.trim()}>
-                  <Send className="h-4 w-4" /> Send <kbd className="ml-1 text-[10px] opacity-70">{modKey}↵</kbd>
-                </Button>
-              )}
-            </AnimatePresence>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

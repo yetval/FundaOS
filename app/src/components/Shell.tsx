@@ -37,6 +37,11 @@ export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     void loadInbox().catch(() => undefined);
   }, [location.pathname]);
+  useEffect(() => {
+    // Snoozed mail comes back by itself, even when the app stays open on one screen.
+    const t = window.setInterval(() => void loadInbox().catch(() => undefined), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
   useReconnect(() => void loadInbox(true).catch(() => undefined));
 
   const reachable = useReachable();
