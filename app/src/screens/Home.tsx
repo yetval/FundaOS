@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import ReactGridLayout, { useContainerWidth, verticalCompactor, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Button, ErrorNote, Kbd } from "../components/ui";
+import { Button, ErrorNote } from "../components/ui";
+import UndoToast from "../components/UndoToast";
 import { api, isOffline, type BusinessType, type WorkspacePanel } from "../lib/api";
 import { useApp } from "../lib/app";
 import { useKeys } from "../lib/keys";
@@ -539,24 +540,7 @@ export default function Home() {
         )}
       </div>
 
-      <AnimatePresence>
-        {removal && (
-          <motion.div
-            key="undo"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 4 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            role="status"
-            className="fixed bottom-6 left-8 z-10 flex max-w-[60vw] items-center gap-3 rounded-lg border border-base bg-base-3 py-1.5 pl-3 pr-1.5 text-[13px] text-fg shadow-[0_12px_32px_-8px_rgba(0,0,0,0.5)]"
-          >
-            <span className="truncate">{removal.label}</span>
-            <button onClick={undoLast} className="flex shrink-0 items-center gap-2 rounded-md px-2 py-1 text-muted hover:bg-base-4 hover:text-fg">
-              Undo <Kbd>Z</Kbd>
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <UndoToast label={removal?.label ?? null} onUndo={undoLast} />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import EmailDetail from "../components/inbox/EmailDetail";
 import { useSearch } from "../components/inbox/useSearch";
 import { Bone, Button, ErrorNote, Kbd, PageHeader } from "../components/ui";
+import UndoToast from "../components/UndoToast";
 import { ApiError, isOffline, type EmailSummary, type Lane, type SideView } from "../lib/api";
 import { useApp } from "../lib/app";
 import { changeEmail, fetchEmail, loadInbox, loadMail, placeOf, refreshMail, syncInbox, takeOut, useInbox, useMail, warmEmail, type EmailChange, type Place } from "../lib/inbox";
@@ -416,23 +417,7 @@ export default function Inbox() {
         </div>
       </div>
 
-      <AnimatePresence>
-        {undo && (
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 4 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            role="status"
-            className="absolute bottom-6 left-8 z-10 flex items-center gap-3 rounded-lg border border-base bg-base-3 py-1.5 pl-3 pr-1.5 text-[13px] text-fg shadow-[0_12px_32px_-8px_rgba(0,0,0,0.5)]"
-          >
-            {undo.text}
-            <button onClick={() => void undo.run()} className="flex items-center gap-2 rounded-md px-2 py-1 text-muted hover:bg-base-4 hover:text-fg">
-              Undo <Kbd>Z</Kbd>
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <UndoToast label={undo?.text ?? null} onUndo={() => void undo?.run()} />
     </div>
   );
 }

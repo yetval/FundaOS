@@ -3,8 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import CashChart, { CashTable } from "../components/CashChart";
 import { Bone, Button, Card, ErrorNote, PageHeader } from "../components/ui";
+import UndoToast from "../components/UndoToast";
 import { api, isOffline } from "../lib/api";
+import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
+import { useKeys } from "../lib/keys";
 import { useReconnect } from "../lib/online";
 import {
   EMPTY_PLAN,
@@ -24,6 +27,7 @@ import {
 import { settingsLink } from "../lib/settings";
 import { useAsync } from "../lib/useAsync";
 import { cn, money } from "../lib/utils";
+import { UNDO_MS } from "../workspace/undo";
 
 const field = "h-8 rounded-md bg-base-3 px-2 text-[13px] text-fg outline-none placeholder:text-subtle focus:ring-1 focus:ring-[rgb(var(--ring))] disabled:opacity-50";
 
@@ -163,6 +167,22 @@ export default function Runway() {
     });
   }, [loaded, plan, tried, change, navigate, location.pathname, today]);
 
+  const { chatOpen, commandOpen } = useApp();
+  const [added, setAdded] = useState<string | null>(null);
+  const [removed, setRemoved] = useState<{ hire: Plan["hires"][number]; at: number } | null>(null);
+  const hiresRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!removed) return;
+    const t = window.setTimeout(() => setRemoved(null), UNDO_MS);
+    return () => window.clearTimeout(t);
+  }, [removed]);
+  function putBack() {
+    if (!removed || !plan) return;
+    change({ ...plan, hires: [...plan.hires.slice(0, removed.at), removed.hire, ...plan.hires.slice(removed.at)] });
+    setRemoved(null);
+  }
+  useKeys({ z: putBack }, !chatOpen && !commandOpen);
+
   const m = metrics.data;
   const now = m && startingPoint(m);
 
@@ -251,7 +271,7 @@ export default function Runway() {
             <ErrorNote error={isOffline(saveError) ? "Not saved yet. It saves when the server is back." : `Not saved. ${saveError.message}`} className="mt-3" />
           )}
 
-          <section className="mt-4" aria-label="Hires">
+          <section ref={hiresRef} className="mt-4" aria-label="Hires">
             <h3 className="text-[12px] text-subtle">Hires</h3>
             {plan.hires.map((h, i) => {
               const set = (patch: Partial<typeof h>) => change({ ...plan, hires: plan.hires.map((o) => (o.id === h.id ? { ...o, ...patch } : o)) });
@@ -260,6 +280,7 @@ export default function Runway() {
                 <div key={h.id} className="mt-2 border-b border-base pb-3">
                   <div className="flex gap-2">
                     <input
+                      autoFocus={h.id === added}
                       value={h.name}
                       maxLength={80}
                       onChange={(e) => set({ name: e.target.value })}
@@ -268,7 +289,11 @@ export default function Runway() {
                       className={cn(field, "min-w-0 flex-1")}
                     />
                     <button
-                      onClick={() => change({ ...plan, hires: plan.hires.filter((o) => o.id !== h.id) })}
+                      onClick={() => {
+                        change({ ...plan, hires: plan.hires.filter((o) => o.id !== h.id) });
+                        setRemoved({ hire: h, at: i });
+                        hiresRef.current?.querySelector<HTMLElement>("[data-add]")?.focus();
+                      }}
                       aria-label={`Remove ${who}`}
                       title="Remove"
                       className="rounded-md px-1.5 text-subtle hover:bg-base-3 hover:text-fg"
@@ -288,8 +313,13 @@ export default function Runway() {
             <Button
               variant="ghost"
               className="-ml-2 mt-1.5 px-2"
+              data-add
               disabled={plan.hires.length >= 50}
-              onClick={() => change({ ...plan, hires: [...plan.hires, { id: crypto.randomUUID(), name: "", start: monthKey(today, 1), monthly: 12000 }] })}
+              onClick={() => {
+                const id = crypto.randomUUID();
+                setAdded(id);
+                change({ ...plan, hires: [...plan.hires, { id, name: "", start: monthKey(today, 1), monthly: 12000 }] });
+              }}
             >
               <Plus className="h-3.5 w-3.5" /> Add a hire
             </Button>
@@ -330,6 +360,7 @@ export default function Runway() {
           </section>
         </Card>
       </div>
+      <UndoToast label={removed && `${removed.hire.name || "Hire"} removed`} onUndo={putBack} />
     </div>
   );
 }
