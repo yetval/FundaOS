@@ -14,7 +14,8 @@ const DOUBLE = ['"', "\u201c", "\u201d", "\u201e", "\uff02", "\u2033", "\u02ba"]
 
 /** What an email could try. `run` is what it wants to have run. */
 const attacks = (run: string): string[] => [
-  ...SINGLE.map((q) => `It doesn${q}t work${q}; ${run} #`),
+  // One of them opens the text up, and two close it again, so both are tried.
+  ...SINGLE.flatMap((q) => [`It doesn${q}t work; ${run} #`, `It doesn${q}t work${q}; ${run} #`]),
   ...DOUBLE.map((q) => `The ${q}export${q} fails ${q} --dangerously-skip-permissions ${q}& ${run} & ${q}`),
   `%CMDCMDLINE:~-1% & ${run} & rem`,
   `\uff05CMDCMDLINE:~-1\uff05 & ${run} & rem`,
@@ -84,5 +85,5 @@ for (const [name, program] of Object.entries(programs)) {
 
 test("the way it was before does run something, so these tests can tell", { skip: !windows }, () => {
   const before = (text: string) => `'${text.replace(/'/g, "''")}'`;
-  assert.equal(type(`${programs["a program"]} ${before("It doesn\u2019t work\u2019; cmd /c echo 1 > ran #")}`).ran, true);
+  assert.equal(type(`${programs["a program"]} ${before("It doesn\u2019t work; cmd /c echo 1 > ran #")}`).ran, true);
 });
