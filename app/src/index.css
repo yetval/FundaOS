@@ -12,27 +12,29 @@
     --shell: 240 238 232;
     --fg: 24 23 20;
     --fg-2: 70 67 61;
-    --fg-3: 104 100 92;
-    --border: 224 221 213;
-    --accent: 160 92 0;
+    --fg-3: 95 91 84;
+    --border: 219 216 207;
+    --line-strong: 150 145 135;
+    --accent: 150 85 0;
     --accent-2: 136 78 0;
     --accent-fg: 255 255 255;
-    --good: 21 128 61;
+    --good: 17 110 52;
     --bad: 196 43 32;
-    --ring: 160 92 0;
+    --ring: 150 85 0;
   }
 
   /* Dark (default): the same desk at 7 AM, lamp on. */
   .dark {
-    --bg: 16 16 14;
-    --bg-2: 23 23 21;
-    --bg-3: 35 34 31;
+    --bg: 14 14 13;
+    --bg-2: 24 24 22;
+    --bg-3: 34 34 31;
     --bg-4: 48 47 43;
-    --shell: 12 12 11;
-    --fg: 242 240 235;
-    --fg-2: 202 198 190;
-    --fg-3: 152 147 139;
-    --border: 46 45 41;
+    --shell: 11 11 10;
+    --fg: 244 242 237;
+    --fg-2: 208 204 196;
+    --fg-3: 166 161 152;
+    --border: 40 39 36;
+    --line-strong: 74 72 66;
     --accent: 242 178 59;
     --accent-2: 214 148 32;
     --accent-fg: 22 17 8;
@@ -56,7 +58,7 @@
     color: rgb(var(--fg));
     font-family: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
     font-size: 14px;
-    font-feature-settings: "ss01", "cv11";
+    line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     user-select: none;
     caret-color: rgb(var(--accent));
@@ -84,10 +86,17 @@
     border-radius: 6px;
   }
 
+  /* A field sits inside its own box, so its ring hugs the edge. Bare fields draw their ring on the box around them. */
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible {
-    outline: none;
+    outline-offset: -1px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
   }
 
   .tabular {
@@ -99,6 +108,29 @@
  * The palette as Tailwind colors and utilities, so variants like hover: and focus: work on them.
  * Classes written in a plain @layer block would silently ignore every variant.
  */
+@theme {
+  --text-2xs: 0.75rem;
+  --text-2xs--line-height: 1.4;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.45;
+  --text-base: 1rem;
+  --text-base--line-height: 1.45;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.25;
+  --text-2xl: 1.625rem;
+  --text-2xl--line-height: 1.2;
+  --text-3xl: 2rem;
+  --text-3xl--line-height: 1.12;
+  --text-5xl: 3.25rem;
+  --text-5xl--line-height: 1.1;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 18px;
+}
+
 @theme inline {
   --color-fg: rgb(var(--fg));
   --color-bg: rgb(var(--bg));
@@ -115,6 +147,7 @@
 @utility bg-base-3 { background-color: rgb(var(--bg-3)); }
 @utility bg-base-4 { background-color: rgb(var(--bg-4)); }
 @utility border-base { border-color: rgb(var(--border)); }
+@utility border-strong { border-color: rgb(var(--line-strong)); }
 
 /* Placeholders wait a moment, so a quick load never flashes one. */
 .appear-late { animation: appear 160ms ease-out 140ms both; }
@@ -132,23 +165,39 @@
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgb(var(--border)); border-radius: 4px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb { background: transparent; border-radius: 4px; border: 2px solid transparent; background-clip: content-box; }
+/* Seen only where the pointer is. */
+:hover::-webkit-scrollbar-thumb { background-color: rgb(var(--bg-4)); }
 ::-webkit-scrollbar-thumb:hover { background: rgb(var(--fg-3)); }
 
-/* Panel grid: quiet resize corner that matches the palette, shown only when it's useful. */
-.react-grid-item > .react-resizable-handle { opacity: 0; transition: opacity 150ms; }
-.react-grid-item:hover > .react-resizable-handle { opacity: 0.6; }
-.react-grid-item.react-draggable-dragging > *:first-child {
-  box-shadow: 0 24px 48px -16px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(var(--border));
-}
-.react-grid-item > .react-resizable-handle::after {
-  border-color: rgb(var(--fg-3)) !important;
-}
-.react-grid-item.react-grid-placeholder {
-  background: rgb(var(--accent)) !important;
-  opacity: 0.12 !important;
-  border-radius: 12px;
-}
+/* Cards: a soft fill, and a wash of the color the founder picked. */
+[data-tint="amber"] { --tint: 242 178 59; }
+[data-tint="green"] { --tint: 84 200 130; }
+[data-tint="blue"] { --tint: 96 160 250; }
+[data-tint="violet"] { --tint: 168 138 250; }
+[data-tint="rose"] { --tint: 246 112 134; }
+/* Its own layer, so what lies over a card while customizing never covers the grips beside it. */
+.card { background-color: rgb(var(--bg-2)); isolation: isolate; }
+.card[data-tint]:not([data-tint="none"]) { background-image: linear-gradient(rgb(var(--tint) / 0.13), rgb(var(--tint) / 0.13)); }
+.card-swatch { background: rgb(var(--tint, var(--bg-4))); }
+.card-swatch[data-tint="none"] { background: rgb(var(--bg-2)); box-shadow: inset 0 0 0 1px rgb(var(--line-strong)); }
+
+/* Cards resize from the right edge, the bottom edge and the corner. The grip shows where the pointer is. */
+.react-grid-item > .react-resizable-handle { z-index: 2; opacity: 0; transition: opacity 150ms; background: none; }
+.react-grid-item > .react-resizable-handle::after { content: ""; position: absolute; border: 0 !important; border-radius: 99px; background: rgb(var(--fg-3)); }
+.react-grid-item > .react-resizable-handle-se { right: 0; bottom: 0; width: 22px; height: 22px; cursor: nwse-resize; }
+.react-grid-item > .react-resizable-handle-se::after { inset: auto 6px 6px auto; width: 9px; height: 9px; background: none; border: solid rgb(var(--fg-3)) !important; border-width: 0 2px 2px 0 !important; border-radius: 0 0 6px 0; }
+.react-grid-item > .react-resizable-handle.react-resizable-handle-e { top: 24px; right: 0; bottom: 24px; width: 10px; height: auto; margin: 0; transform: none; cursor: ew-resize; }
+.react-grid-item > .react-resizable-handle.react-resizable-handle-e::after { inset: 50% 3px auto auto; width: 3px; height: 28px; margin-top: -14px; transform: none; }
+.react-grid-item > .react-resizable-handle.react-resizable-handle-s { left: 24px; right: 24px; bottom: 0; width: auto; height: 10px; margin: 0; transform: none; cursor: ns-resize; }
+.react-grid-item > .react-resizable-handle.react-resizable-handle-s::after { inset: auto auto 3px 50%; width: 28px; height: 3px; margin-left: -14px; transform: none; }
+.react-grid-item > .react-resizable-handle:hover,
+.react-grid-item:hover > .react-resizable-handle-se,
+.customizing .react-grid-item > .react-resizable-handle { opacity: 1; }
+.react-grid-item.react-draggable-dragging { z-index: 30; }
+.react-grid-item.react-draggable-dragging .card { box-shadow: 0 30px 60px -18px rgb(0 0 0 / 0.65); }
+.customizing .card { outline: 1.5px dashed rgb(var(--line-strong)); outline-offset: -1.5px; }
+.react-grid-item.react-grid-placeholder { background: rgb(var(--fg)) !important; opacity: 0.07 !important; border-radius: 18px; }
 
 /* Terminal scrollbars follow the theme too. */
 .xterm .xterm-viewport::-webkit-scrollbar-thumb { background: rgb(var(--border)); }

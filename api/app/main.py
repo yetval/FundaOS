@@ -13,7 +13,8 @@ from .config import get_settings
 from .db import init_db
 from .firebase import init_firebase
 from .integrations.client import NotConnected, ProviderError
-from .routes import assistant, core, inbox, runway, systems
+from .routes import ai, apps, assistant, core, inbox, raising, runway, systems, work
+from .services.secrets import CannotStore
 
 
 @asynccontextmanager
@@ -45,6 +46,7 @@ async def _not_connected(_: Request, exc: NotConnected):
 
 
 @app.exception_handler(llm.APIError)
+@app.exception_handler(llm.AIError)
 @app.exception_handler(llm.NoAnswer)
 async def _ai_error(_: Request, exc: Exception):
     print(f"[ai] {exc.__class__.__name__}")
@@ -66,6 +68,11 @@ async def _refused(_: Request, exc: Refused):
     return JSONResponse(status_code=422, content={"detail": "The AI declined this request.", "code": "refused"})
 
 
+@app.exception_handler(CannotStore)
+async def _cannot_store(_: Request, exc: CannotStore):
+    return JSONResponse(status_code=400, content={"detail": str(exc), "code": "cannot_store"})
+
+
 @app.get("/health")
 async def health():
     return {"status": "ok"}
@@ -76,3 +83,7 @@ app.include_router(inbox.router)
 app.include_router(systems.router)
 app.include_router(assistant.router)
 app.include_router(runway.router)
+app.include_router(apps.router)
+app.include_router(ai.router)
+app.include_router(raising.router)
+app.include_router(work.router)

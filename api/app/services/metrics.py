@@ -10,14 +10,7 @@ from ..agent.toolbox import runway
 from ..integrations import mercury, stripe
 from ..integrations.client import NotConnected, ProviderError
 from ..models import User
-
-
-def bank_runway(bank: dict[str, Any]) -> dict[str, Any]:
-    """Runway from real bank data: cash divided by the average net outflow."""
-    net_burn = bank.get("net_burn") or 0
-    if net_burn <= 0:
-        return {"runway_months": None, "net_burn": round(net_burn, 2), "note": "Money in covers money out (default alive)."}
-    return {"runway_months": round(max(0, bank["cash"]) / net_burn, 1), "net_burn": round(net_burn, 2)}
+from .spending import bank_runway
 
 
 def _reason(exc: BaseException, name: str) -> str:
@@ -50,6 +43,7 @@ async def business_metrics(user: User) -> dict[str, Any]:
         out["monthly_expenses"] = bank["monthly_out"]
         out["cash_source"] = "mercury"
         out["cash_as_of"] = bank.get("as_of")
+        out["spending"] = {"history": bank.get("history") or [], "projection": bank.get("projection"), "window_days": bank.get("window_days")}
     else:
         out.update(runway(founder_context(user), out.get("mrr")))
         out["cash_on_hand"] = user.cash_on_hand

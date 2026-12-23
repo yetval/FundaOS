@@ -62,7 +62,7 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
   return (
     <div className="flex h-full flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-3">
-        {items.length === 0 && <p className="px-2 pt-1 text-[13px] text-subtle">Nothing to do yet. Add the first thing below.</p>}
+        {items.length === 0 && <p className="px-2 pt-1 text-sm text-subtle">Nothing to do yet. Add the first thing below.</p>}
         <Reorder.Group ref={list} axis="y" values={items.map((t) => t.id)} onReorder={(ids: string[]) => save(ids.flatMap((id) => items.find((t) => t.id === id) ?? []))}>
           {items.map((t, i) => (
             <Row
@@ -80,7 +80,7 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
         </Reorder.Group>
       </div>
       {full && (
-        <p role="alert" className="px-5 pt-1 text-[12px] text-bad">
+        <p role="alert" className="px-6 pt-1 text-xs text-bad">
           This list is full. Clear what's done first.
         </p>
       )}
@@ -89,7 +89,7 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
           e.preventDefault();
           add();
         }}
-        className="flex shrink-0 items-center gap-2 px-5 pb-3 pt-1.5"
+        className="flex shrink-0 items-center gap-2 px-6 pb-3 pt-1.5"
       >
         <Plus className="h-3.5 w-3.5 shrink-0 text-subtle" />
         <input
@@ -99,13 +99,13 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
           onChange={(e) => setDraft(e.target.value)}
           aria-label="Add a to-do"
           placeholder="Add a to-do"
-          className="h-7 min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-subtle"
+          className="h-7 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
         />
         {done > 0 && (
           <button
             type="button"
             onClick={() => remove((t) => t.done, done === 1 ? "1 done to-do cleared" : `${done} done to-dos cleared`)}
-            className="shrink-0 rounded-md px-1.5 py-0.5 text-[12px] text-subtle hover:bg-base-3 hover:text-fg"
+            className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-subtle hover:bg-base-3 hover:text-fg"
           >
             Clear done
           </button>
@@ -167,13 +167,13 @@ function Row({
               setBefore(null);
             }
           }}
-          className="min-w-0 flex-1 bg-transparent text-[13px] leading-5 text-fg outline-none"
+          className="min-w-0 flex-1 bg-transparent text-sm leading-5 text-fg outline-none"
         />
       ) : (
         <button
           onClick={() => setBefore(item.text)}
           title="Edit"
-          className={cn("min-w-0 flex-1 text-left text-[13px] leading-5 [overflow-wrap:anywhere]", item.done ? "text-subtle line-through" : "text-fg")}
+          className={cn("min-w-0 flex-1 text-left text-sm leading-5 [overflow-wrap:anywhere]", item.done ? "text-subtle line-through" : "text-fg")}
         >
           {item.text || "Untitled"}
         </button>

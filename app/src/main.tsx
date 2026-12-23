@@ -1,16 +1,20 @@
 import { MotionConfig } from "framer-motion";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ServerCrash } from "lucide-react";
 import Shell from "./components/Shell";
 import StatusPanel from "./components/StatusPanel";
+import { Button, fieldClass } from "./components/ui";
 import { api, ApiError, isOffline, type Me } from "./lib/api";
 import { AppProvider, useApp } from "./lib/app";
 import { AuthProvider, devToken, firebaseEnabled, setDevToken, signedInAs, useAuth } from "./lib/auth";
 import { apiUrl, findServer, forgetServer, localServer, openRemote, usingLocal } from "./lib/server";
+import { cn } from "./lib/utils";
 import Inbox from "./screens/Inbox";
 import Onboarding from "./screens/Onboarding";
+import Models from "./screens/Models";
+import Raise from "./screens/Raise";
 import Runway from "./screens/Runway";
 import Settings from "./screens/Settings";
 import SignIn from "./screens/SignIn";
@@ -18,6 +22,7 @@ import Systems from "./screens/Systems";
 import Home from "./screens/Home";
 import Updates from "./screens/Updates";
 import Welcome from "./screens/Welcome";
+import { roleOf } from "./workspace/roles";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./index.css";
@@ -36,15 +41,18 @@ function Center({ children }: { children: React.ReactNode }) {
 
 function Workspace() {
   const { me } = useApp();
-  if (me && !me.onboarded) return <Onboarding />;
+  const { pathname } = useLocation();
+  if (me && (!me.onboarded || pathname === "/setup")) return <Onboarding />;
   return (
     <Shell>
       <Routes>
-        <Route path="/" element={<Home />} />
+        <Route path="/" element={<Home key={roleOf(me)} />} />
         <Route path="/inbox" element={<Inbox />} />
         <Route path="/systems" element={<Systems />} />
         <Route path="/updates" element={<Updates />} />
         <Route path="/runway" element={<Runway />} />
+        <Route path="/raise" element={<Raise />} />
+        <Route path="/models" element={<Models />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
@@ -107,7 +115,7 @@ function Boot() {
     return (
       <Center>
         <StatusPanel
-          icon={<ServerCrash className="h-7 w-7" />}
+          icon={<ServerCrash className="h-5 w-5" />}
           title="FundaOS couldn't start"
           description="Your data is still on this computer."
           detail={error.message}
@@ -129,7 +137,7 @@ function Boot() {
     return (
       <Center>
         <StatusPanel
-          icon={<ServerCrash className="h-7 w-7" />}
+          icon={<ServerCrash className="h-5 w-5" />}
           title={refused ? "Your FundaOS server didn't accept the access token" : offline ? "Can't reach your FundaOS server" : "Your FundaOS server had a problem"}
           description={error.message}
           detail={
@@ -151,7 +159,7 @@ function Boot() {
           }
         />
         <form
-          className="mt-4 flex flex-wrap gap-2"
+          className="ml-9 mt-6 flex gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             if (!firebaseEnabled) setDevToken(token);
@@ -162,7 +170,7 @@ function Boot() {
             value={server}
             onChange={(e) => setServer(e.target.value)}
             aria-label="API address"
-            className="flex-1 rounded-xl border border-base bg-base-2 px-4 py-2.5 text-sm text-fg focus:outline-none"
+            className={cn(fieldClass, "flex-1")}
           />
           {refused && !firebaseEnabled && (
             <input
@@ -171,12 +179,10 @@ function Boot() {
               onChange={(e) => setToken(e.target.value)}
               aria-label="Access token"
               placeholder="Access token"
-              className="flex-1 rounded-xl border border-base bg-base-2 px-4 py-2.5 text-sm text-fg focus:outline-none"
+              className={cn(fieldClass, "flex-1")}
             />
           )}
-          <button type="submit" className="rounded-xl border border-base bg-base-2 px-4 text-sm text-muted hover:text-fg">
-            Use this server
-          </button>
+          <Button type="submit">Use this server</Button>
         </form>
       </Center>
     );

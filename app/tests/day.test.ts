@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Brief, EmailSummary, MeetingPrep, Metrics } from "../src/lib/api.ts";
+import { isQuestion, matches, order } from "../src/lib/commands.ts";
+import { factsFor, headline, looksLikeBug, planDay } from "../src/lib/day.ts";
+
+const now = new Date("2026-12-22T12:00:00Z");
+const mail = (id: string, from_email: string, subject = "Hi") => ({ id, from_email, from_name: from_email.split("@")[0], subject, lane: "urgent", status: "new" }) as EmailSummary;
+const priya = mail("1", "priya@brightpath.io", "CSV export still timing out?");
+const dana = mail("2", "Dana@northside.vc", "Quick metrics check");
+const meeting = (over: Partial<MeetingPrep>): MeetingPrep => ({
+  id: "m", title: "Check-in", start: "2026-12-22T16:00:00Z", end: "2026-12-22T16:30:00Z", location: null, link: null, attendees: [], kind: "customer", points: [],
+  context: { emails: [], customers: [], pull_requests: [] }, ...over,
+});
+const withPriya = meeting({
+  attendees: [{ email: "priya@brightpath.io", name: "Priya" }],
+  context: {
+    emails: [],
+    customers: [{ name: "Brightpath", email: "priya@brightpath.io", plans: ["Growth"], mrr: 799 }],
+    pull_requests: [{ number: 142, title: "Raise the timeout", url: "", merged: true }],
+  },
+});
+const metrics = { mrr: 18420, mrr_change_pct: 4.1, currency: "usd", runway_months: 15.5 } as Metrics;
+const known = { meetings: [withPriya], metrics, investors: ["dana@northside.vc"], now };
+
+test("a customer's email carries their plan, the pull request and the next meeting", () => {
+  const facts = factsFor(priya, known);
+  assert.deepEqual(facts.map((f) => f.kind), ["customer", "code", "meeting"]);
+  assert.deepEqual([facts[0].value, facts[0].note, facts[1].value], ["$799 a month", "Brightpath, Growth", "PR #142 merged"]);
+});
+
+test("an investor's email carries the two numbers, whatever the case of the address", () => {
+  assert.deepEqual(factsFor(dana, known).map((f) => f.value), ["$18,420 MRR", "15.5 months"]);
+  assert.equal(factsFor(dana, { ...known, metrics: { ...metrics, mrr_change_pct: -2 } })[0].note, "Down 2% this week");
+});
+
+test("nothing is joined that no tool connected", () => {
+  assert.deepEqual(factsFor(mail("3", "stranger@example.com"), known), []);
+  // Someone else's plan in the same meeting isn't the sender's.
+  const other = meeting({ attendees: [{ email: "x@y.co", name: null }], context: { emails: [], customers: [{ email: "boss@y.co", mrr: 50 }], pull_requests: [] } });
+  assert.deepEqual(factsFor(mail("4", "x@y.co"), { ...known, meetings: [other] }).map((f) => f.kind), ["meeting"]);
+  assert.deepEqual(factsFor(dana, { ...known, metrics: null }), []);
+});
+
+test("a meeting that is over says so, and the next one wins", () => {
+  const early = meeting({ id: "e", title: "Early", start: "2026-12-22T09:00:00Z", end: "2026-12-22T09:30:00Z", attendees: withPriya.attendees });
+  assert.match(factsFor(priya, { ...known, meetings: [early] })[0].note, /Early, over/);
+  assert.equal(factsFor(priya, { ...known, meetings: [early, withPriya] }).at(-1)!.note, "Check-in");
+});
+
+const brief: Brief = {
+  id: 7, created_at: now.toISOString(), headline: "2 things need you today.", written_by: "rules",
+  items: [
+    { title: "Reply to Priya", detail: "CSV", kind: "email", priority: "high", ref_id: "1" },
+    { title: "Reply to Dana", detail: "Metrics", kind: "email", priority: "high", ref_id: "2" },
+    { title: "API was down", detail: "7 min", kind: "system", priority: "medium", ref_id: "1" },
+    { title: "2 people are waiting", detail: "M and J", kind: "email", priority: "medium", ref_id: "3" },
+    { title: "Since yesterday", detail: "MRR up $142.", kind: "metric", priority: "low", ref_id: null },
+    { title: "3 pull requests merged", detail: "", kind: "code", priority: "low", ref_id: null },
+  ],
+};
+
+test("the day leads with what is open", () => {
+  const day = planDay(brief, { ...known, emails: [priya, dana] });
+  assert.deepEqual(day.decisions.map((d) => d.title), ["CSV export still timing out?", "Quick metrics check"]);
+  assert.deepEqual(day.rest.map((r) => r.title), ["API was down", "2 people are waiting", "3 pull requests merged"]);
+  assert.equal(day.since?.detail, "MRR up $142.");
+});
+
+test("answered mail leaves the day, and the headline counts down", () => {
+  const day = planDay(brief, { ...known, emails: [dana] });
+  assert.deepEqual(day.decisions.map((d) => d.item.ref_id), ["2"]);
+  assert.deepEqual([headline(2, 2), headline(1, 2), headline(0, 2), headline(0, 0)], ["2 things need you today", "1 thing needs you today", "That's everything for today", "Nothing needs you right now"]);
+});
+
+test("the fix button leads on bug reports, not on an investor's question", () => {
+  assert.ok(looksLikeBug(priya));
+  assert.ok(looksLikeBug({ subject: "Help", body: "I can't log in since this morning" }));
+  assert.ok(!looksLikeBug({ subject: "Quick metrics check before Thursday partner meeting", body: "Could you send current MRR, recent growth and runway?" }));
+  assert.ok(!looksLikeBug({ subject: "Enterprise plan + SSO pricing?", body: "Before we roll out to 120 seats, do you support SAML SSO?" }));
+});
+
+test("⌘K goes places first, and asks when it reads like a question", () => {
+  const groups = { commands: ["go"], mail: ["mail"], ask: ["ask"] };
+  assert.deepEqual(order("inbox", groups), ["go", "mail", "ask"]);
+  assert.equal(order("how much runway do we have", groups)[0], "ask");
+  assert.ok(isQuestion("runway?") && !isQuestion("runway") && !isQuestion("who") && !isQuestion("show"));
+  assert.ok(matches("Go to Investor update", "inv up") && matches("Go to Inbox", "inbox") && !matches("Go to Inbox", "box"));
+});

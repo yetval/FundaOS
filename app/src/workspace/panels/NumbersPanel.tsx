@@ -23,9 +23,9 @@ import {
 import type { PanelProps } from "./types";
 
 const field =
-  "h-7 min-w-0 rounded-md bg-base-3 px-2 text-[13px] text-fg outline-none placeholder:text-subtle focus:ring-1 focus:ring-[rgb(var(--ring))]";
-const quiet = "rounded-md px-2 py-1 text-[12px] text-subtle hover:bg-base-3 hover:text-fg";
-const solid = "rounded-md bg-base-3 px-2.5 py-1 text-[12px] font-medium text-fg hover:bg-base-4";
+  "h-7 min-w-0 rounded-md bg-base-3 px-2 text-sm text-fg outline-none placeholder:text-subtle focus:ring-1 focus:ring-[rgb(var(--ring))]";
+const quiet = "rounded-md px-2 py-1 text-xs text-subtle hover:bg-base-3 hover:text-fg";
+const solid = "rounded-md bg-base-3 px-2.5 py-1 text-xs font-medium text-fg hover:bg-base-4";
 
 /** A form can open below the edge of a small panel. Kept outside, so it only runs when the form opens. */
 const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
@@ -53,15 +53,15 @@ export function NumbersPanel({ panel, setConfig, offerUndo }: PanelProps) {
 
   if (numbers.length === 0) {
     return (
-      <div className="h-full overflow-y-auto px-5 pb-4 pt-px">
-        <p className="mb-3 text-[13px] text-muted">Name a number you check every week, like orders, signups or open quotes.</p>
+      <div className="h-full overflow-y-auto px-6 pb-4 pt-px">
+        <p className="mb-3 text-sm text-muted">Name a number you check every week, like orders, signups or open quotes.</p>
         <SettingsForm submit="Add number" onSubmit={add} />
       </div>
     );
   }
 
   return (
-    <div ref={scroller} tabIndex={-1} className="h-full overflow-y-auto px-5 pb-4 pt-px outline-none">
+    <div ref={scroller} tabIndex={-1} className="h-full overflow-y-auto px-6 pb-4 pt-px outline-none">
       <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-6 gap-y-6">
         {numbers.map((n) => (
           <NumberTile
@@ -125,7 +125,7 @@ function NumberTile({
   return (
     <section aria-label={n.name} className="group/number min-w-0">
       <div className="flex items-center gap-1">
-        <h3 className="truncate text-[12px] text-subtle" title={n.name}>
+        <h3 className="truncate text-xs text-subtle" title={n.name}>
           {n.name}
         </h3>
         <button
@@ -138,13 +138,13 @@ function NumberTile({
         </button>
       </div>
       <div className="mt-1 flex items-center gap-3">
-        <span className={cn("tabular shrink-0 text-[24px] font-medium leading-8 tracking-[-0.03em]", last ? "text-fg" : "text-subtle")}>
+        <span className={cn("tabular shrink-0 text-2xl font-medium leading-8 tracking-[-0.03em]", last ? "text-fg" : "text-subtle")}>
           {last ? format(last[1], n.unit) : "—"}
         </span>
         {n.points.length > 1 && <Trend number={n} />}
       </div>
       {last && (
-        <div className="mt-0.5 truncate text-[12px] text-subtle">
+        <div className="mt-0.5 truncate text-xs text-subtle">
           {moved ? `${moved.text} since ${shortDate(moved.since)}` : `First value, ${shortDate(last[0])}`}
         </div>
       )}
@@ -190,14 +190,14 @@ function Trend({ number: { name, points, unit } }: { number: OwnNumber }) {
 }
 
 function Goal({ value, goal, unit }: { value: number; goal: number; unit: Unit }) {
-  if (goal <= 0) return <div className="mt-1.5 text-[12px] text-subtle">Goal {format(goal, unit)}</div>;
+  if (goal <= 0) return <div className="mt-1.5 text-xs text-subtle">Goal {format(goal, unit)}</div>;
   const share = Math.max(0, Math.round((value / goal) * 100));
   return (
     <div className="mt-2">
       <div className="h-1 overflow-hidden rounded-full bg-base-3">
         <div className="h-full rounded-full bg-fg transition-[width] duration-300" style={{ width: `${Math.min(100, share)}%` }} />
       </div>
-      <div className="tabular mt-1 truncate text-[12px] text-subtle">
+      <div className="tabular mt-1 truncate text-xs text-subtle">
         {share}% of {format(goal, unit)}
       </div>
     </div>
@@ -260,7 +260,7 @@ function ValueForm({
           max={today()}
           onChange={(e) => setDate(e.target.value)}
           aria-label={`Date for ${name}`}
-          className={cn(field, "tabular w-[116px] grow text-[12px] text-muted dark:[color-scheme:dark]")}
+          className={cn(field, "tabular w-[116px] grow text-xs text-muted dark:[color-scheme:dark]")}
         />
       </div>
       <div className="mt-1.5 flex items-center gap-1">
@@ -272,12 +272,12 @@ function ValueForm({
         </button>
       </div>
       {error ? (
-        <p role="alert" className="mt-1 text-[12px] text-bad">
+        <p role="alert" className="mt-1 text-xs text-bad">
           {error}
         </p>
       ) : (
         replaces && (
-          <p className="mt-1 text-[12px] text-subtle">
+          <p className="mt-1 text-xs text-subtle">
             Replaces the value from {shortDate(date)}.{" "}
             <button type="button" onClick={() => onRemove(date)} className="text-muted underline underline-offset-2 hover:text-fg">
               Remove it
@@ -360,7 +360,7 @@ function SettingsForm({
         />
       </div>
       {error && (
-        <p role="alert" className="text-[12px] text-bad">
+        <p role="alert" className="text-xs text-bad">
           {error}
         </p>
       )}

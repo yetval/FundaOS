@@ -24,6 +24,8 @@ from . import inbox
 from .metrics import business_metrics
 
 MAX_ITEMS = 6
+# What each role reads first among things that matter equally. The CEO's order is the one the items are written in.
+FIRST = {"engineer": ("system", "code", "email"), "gtm": ("email", "meeting", "metric")}
 RETRY_AFTER = timedelta(minutes=15)
 AI_SECONDS = 45  # the founder is looking at the panel while this runs
 
@@ -210,6 +212,7 @@ async def gather(db: AsyncSession, user: User, offset: int, mail: str, now: date
     moved = changes(before.facts, m, customers) if before and before.facts else []
     return {
         "business": user.business_type,
+        "role": user.role or "ceo",
         "emails": emails,
         "metrics": m,
         "meetings": [
@@ -305,6 +308,10 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
     if shipped:
         add("low", "code", f"{_count(len(shipped), 'pull request')} merged", f"{_names(shipped)}.")
 
+    if first := FIRST.get(data.get("role") or ""):
+        rank = {"high": 0, "medium": 1, "low": 2}
+        items.sort(key=lambda i: (rank[i.priority], first.index(i.kind) if i.kind in first else len(first)))
+
     if data["failed"]:
         # Kept even when the list is full: without it, a gap would read as good news.
         gap = BriefItem(
@@ -369,6 +376,7 @@ async def _write(db: AsyncSession, user: User, offset: int, ai: bool) -> Brief:
             "cash_source": m.get("cash_source"),
             "missing": data["missing"],
             "failed": data["failed"],
+            "role": data["role"],
         },
         written_by=written_by,
     )
@@ -427,7 +435,7 @@ def _had_gaps(brief: Brief, now: datetime) -> bool:
 async def today(db: AsyncSession, user: User, offset: int) -> Brief:
     """Today's brief, written now if there isn't one."""
     async with _locks[user.id]:
-        last = await latest(db, user)
+        last = await latest(db, user, for_role=True)
         now = datetime.now(timezone.utc)
         if last and last.created_at >= day_start(offset, now) and not _had_gaps(last, now) and not await _gained_account(user, last):
             return last
@@ -443,7 +451,11 @@ async def rewrite(db: AsyncSession, user: User, offset: int) -> Brief:
         return await _write(db, user, offset, ai=True)
 
 
-async def latest(db: AsyncSession, user: User) -> Brief | None:
-    return (
-        await db.execute(select(Brief).where(Brief.user_id == user.id).order_by(Brief.created_at.desc()).limit(1))
-    ).scalars().first()
+def role_of(b: Brief) -> str:
+    return (b.facts or {}).get("role") or "ceo"
+
+
+async def latest(db: AsyncSession, user: User, for_role: bool = False) -> Brief | None:
+    """The newest brief, or the newest one written for the view that is open."""
+    rows = (await db.execute(select(Brief).where(Brief.user_id == user.id).order_by(Brief.created_at.desc()).limit(20 if for_role else 1))).scalars()
+    return next((b for b in rows if not for_role or role_of(b) == (user.role or "ceo")), None)

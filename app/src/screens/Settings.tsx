@@ -1,6 +1,8 @@
 import { useState } from "react";
-import Connections from "../components/Connections";
-import { Button, Card, ErrorNote, PageHeader } from "../components/ui";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import AppPicker from "../components/AppPicker";
+import LinkApps, { useApps } from "../components/LinkApps";
+import { Button, ErrorNote, fieldClass, PageHeader, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { apiUrl, localServer, openLocal, openRemote, usingLocal, type LocalMode } from "../lib/server";
 import { useApp } from "../lib/app";
@@ -10,20 +12,64 @@ import { parseAmount, parseEmails } from "../lib/utils";
 import { devToken, firebaseEnabled, setDevToken, useAuth } from "../lib/auth";
 import { saver } from "../workspace/saver";
 
-const input = "w-full rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none";
+const input = fieldClass;
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <Card className="p-5">
-      <h2 className="text-sm font-semibold text-fg">{title}</h2>
-      {hint && <p className="mt-0.5 text-xs text-subtle">{hint}</p>}
-      <div className="mt-4">{children}</div>
-    </Card>
+    <section className="grid gap-x-12 gap-y-5 rounded-2xl bg-base-2 p-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
+      <div>
+        <h2 className="text-base font-medium text-fg">{title}</h2>
+        {hint && <p className="mt-1 max-w-[42ch] text-xs text-subtle">{hint}</p>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
+
+// What most companies start with, for someone who never picked.
+const FIRST_APPS = ["gmail", "calendar", "stripe", "mercury", "github"];
+
+/** The apps that are linked or about to be, and the tiles to pick more from. */
+function AppsSection() {
+  const { me, setMe, refreshMe } = useApp();
+  const { data, error, load } = useApps();
+  const [params] = useSearchParams();
+  const wanted = params.get("open");
+  const [picking, setPicking] = useState(wanted === "apps");
+  const [picked, setPicked] = useState<string[]>(me?.selected_apps ?? FIRST_APPS);
+  const [saveError, setSaveError] = useState<Error | null>(null);
+
+  function pick(ids: string[]) {
+    setPicked(ids);
+    setSaveError(null);
+    api.updateMe({ selected_apps: ids }).then(
+      ({ selected_apps }) => setMe((now) => now && { ...now, selected_apps }),
+      setSaveError,
+    );
+  }
+
+  if (!data) return error ? <ErrorNote error={error} /> : <Spinner />;
+  const shown = data.apps.filter((a) => a.state !== "off" || picked.includes(a.id) || a.id === wanted).map((a) => a.id);
+  return (
+    <div id="settings-apps" tabIndex={-1} className="outline-none">
+      <LinkApps data={data} ids={shown} load={load} onLinked={refreshMe} />
+      <Button className="mt-5" onClick={() => setPicking(!picking)} aria-expanded={picking}>
+        {picking ? "Hide the apps" : "Connect more apps"}
+      </Button>
+      {picking && (
+        <div className="mt-4">
+          <p className="mb-3 text-xs text-subtle">Pick an app, and it shows up above, ready to link.</p>
+          <AppPicker apps={data.apps} picked={picked} onChange={pick} />
+        </div>
+      )}
+      <ErrorNote error={saveError} className="mt-3" />
+    </div>
   );
 }
 
 export default function Settings() {
-  const { me, setMe, refreshMe } = useApp();
+  const { me, setMe } = useApp();
+  const navigate = useNavigate();
   const local = usingLocal();
   const demo = local && localServer().mode === "demo";
   const { signOut } = useAuth();
@@ -106,51 +152,57 @@ export default function Settings() {
   return (
     <div className="pb-16">
       <PageHeader title="Settings" />
-      <div className="mx-8 grid max-w-3xl gap-6">
+      <div className="mx-8 grid max-w-5xl gap-4">
+        <Section title="Setup" hint="Go through the first questions again: your role, your apps, the AI models and the rest. Nothing is lost.">
+          <Button onClick={() => navigate("/setup")}>Go through setup again</Button>
+        </Section>
+
         <Section
-          title={demo ? "AI" : "Connected accounts"}
+          title="Apps"
           hint={
-            demo
-              ? "Without a key, the sample company uses fixed wording for replies."
-              : local
-                ? "Keys are saved in a file on this computer that only your account can read."
-                : "Tokens are held by your own Nango server, never in this app."
+            local
+              ? "Keys and sign-ins are saved on this computer, where only your account can read them. FundaOS reads from your apps, and only sends email when you press Send."
+              : "Keys and sign-ins are held by your own server, never in this app. FundaOS reads from your apps, and only sends email when you press Send."
           }
         >
-          <Connections onKeys={refreshMe} />
+          <AppsSection />
+        </Section>
+
+        <Section title="AI models" hint={me?.server?.ai_enabled ? "Which model leads, which ones do the work, and how many tokens are left." : "Add a key to turn on AI. Without one, FundaOS sorts mail and writes replies with simple rules."}>
+          <Button onClick={() => navigate("/models")}>{me?.server?.ai_enabled ? "Choose models" : "Add an AI key"}</Button>
         </Section>
 
         <Section title="Company">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-5">
             <label className="text-xs text-subtle">
               Your name
-              <input className={`${input} mt-1`} value={form.name} onChange={set("name")} />
+              <input className={`${input} mt-1.5`} value={form.name} onChange={set("name")} />
             </label>
             <label className="text-xs text-subtle">
               Company
-              <input className={`${input} mt-1`} value={form.company_name} onChange={set("company_name")} />
+              <input className={`${input} mt-1.5`} value={form.company_name} onChange={set("company_name")} />
             </label>
             <label className="text-xs text-subtle">
               Cash in the bank (USD)
-              <input id="cash_on_hand" className={`${input} mt-1`} value={form.cash_on_hand} onChange={set("cash_on_hand")} inputMode="decimal" />
+              <input id="cash_on_hand" className={`${input} mt-1.5`} value={form.cash_on_hand} onChange={set("cash_on_hand")} inputMode="decimal" />
             </label>
             <label className="text-xs text-subtle">
               Monthly expenses (USD)
-              <input className={`${input} mt-1`} value={form.monthly_expenses} onChange={set("monthly_expenses")} inputMode="decimal" />
-              <span className="mt-1 block">If your sales don't go through Stripe, take what you earn in a month off this.</span>
+              <input className={`${input} mt-1.5`} value={form.monthly_expenses} onChange={set("monthly_expenses")} inputMode="decimal" />
+              <span className="mt-1 block">Both are only used until a bank is linked. If your sales don't go through Stripe, take what you earn in a month off this.</span>
             </label>
             <label className="col-span-2 text-xs text-subtle">
               Investor emails (for the monthly update)
-              <input className={`${input} mt-1`} value={form.investor_emails} onChange={set("investor_emails")} />
+              <input className={`${input} mt-1.5`} value={form.investor_emails} onChange={set("investor_emails")} />
             </label>
             <label className="col-span-2 text-xs text-subtle">
               GitHub repos to watch (owner/repo, up to 5; empty = your 3 most active)
-              <input className={`${input} mt-1`} value={form.github_repos} onChange={set("github_repos")} placeholder="acme/app, acme/api" />
+              <input className={`${input} mt-1.5`} value={form.github_repos} onChange={set("github_repos")} placeholder="acme/app, acme/api" />
             </label>
             <label className="col-span-2 text-xs text-subtle">
               How you write (used for drafted replies and updates)
               <textarea
-                className={`${input} mt-1`}
+                className={`${input} mt-1.5`}
                 rows={3}
                 value={form.voice_notes}
                 onChange={set("voice_notes")}
@@ -165,6 +217,16 @@ export default function Settings() {
             {saved && <span className="text-sm text-good">Saved</span>}
           </div>
           <ErrorNote error={error} className="mt-3" />
+        </Section>
+
+        <Section title="Appearance" hint="Dark is the default.">
+          <div role="group" aria-label="Theme" className="flex gap-2">
+            {[true, false].map((d) => (
+              <Button key={String(d)} aria-pressed={dark === d} onClick={() => dark !== d && toggleTheme()} className={dark === d ? "ring-2 ring-inset ring-[rgb(var(--fg-3))]" : "text-muted"}>
+                {d ? "Dark" : "Light"}
+              </Button>
+            ))}
+          </div>
         </Section>
 
         <Section title="Server" hint={local ? "FundaOS runs on this computer. It stops when you quit the app." : "Where your FundaOS backend runs."}>
@@ -196,12 +258,12 @@ export default function Settings() {
             <div className="grid gap-3">
               <label className="text-xs text-subtle">
                 API address
-                <input className={`${input} mt-1`} value={server} onChange={(e) => setServer(e.target.value)} />
+                <input className={`${input} mt-1.5`} value={server} onChange={(e) => setServer(e.target.value)} />
               </label>
               {!firebaseEnabled && (
                 <label className="text-xs text-subtle">
                   Access token (DEV_TOKEN on the server)
-                  <input className={`${input} mt-1`} type="password" value={token} onChange={(e) => setToken(e.target.value)} />
+                  <input className={`${input} mt-1.5`} type="password" value={token} onChange={(e) => setToken(e.target.value)} />
                 </label>
               )}
             </div>
@@ -213,9 +275,6 @@ export default function Settings() {
                 Save and reconnect
               </Button>
             )}
-            <Button variant="ghost" onClick={toggleTheme}>
-              {dark ? "Light mode" : "Dark mode"}
-            </Button>
             {firebaseEnabled && (
               <Button variant="ghost" onClick={() => void signOut()}>
                 Sign out

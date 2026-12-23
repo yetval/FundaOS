@@ -2,6 +2,7 @@ import { Plus, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import CashChart, { CashTable } from "../components/CashChart";
+import SpendingCard from "../components/SpendingCard";
 import { Bone, Button, Card, ErrorNote, PageHeader } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { api, isOffline } from "../lib/api";
@@ -30,7 +31,7 @@ import { useAsync } from "../lib/useAsync";
 import { cn, money } from "../lib/utils";
 import { UNDO_MS } from "../workspace/undo";
 
-const field = "h-8 rounded-md bg-base-3 px-2 text-[13px] text-fg outline-none placeholder:text-subtle focus:ring-1 focus:ring-[rgb(var(--ring))] disabled:opacity-50";
+const field = "h-8 rounded-md bg-base-3 px-2 text-sm text-fg placeholder:text-subtle disabled:opacity-50";
 
 /** The saved plan. Edits show at once and save themselves. */
 function usePlan() {
@@ -131,19 +132,19 @@ function Month({ value, onChange, label, today }: { value: string; onChange: (mo
 }
 
 function Effect({ text }: { text: string | null }) {
-  return text ? <p className="tabular mt-1.5 text-[12px] text-subtle">{text}</p> : null;
+  return text ? <p className="tabular mt-1.5 text-xs text-subtle">{text}</p> : null;
 }
 
 function Figure({ label, forecast: f, months, today, mark }: { label: string; forecast: Forecast; months: string; today: Date; mark: string }) {
   const low = f.months !== null && f.months < 9;
   return (
     <div className="min-w-0">
-      <div className="flex items-center gap-2 text-[12px] text-subtle">
+      <div className="flex items-center gap-2 text-xs text-subtle">
         <span className={cn("h-0.5 w-4 rounded-full", mark)} />
         {label}
       </div>
-      <div className={cn("tabular mt-1 text-[32px] font-medium leading-tight tracking-[-0.03em]", low ? "text-bad" : "text-fg")}>{months}</div>
-      <div className="mt-0.5 text-[13px] text-muted">{untilText(f, today)}</div>
+      <div className={cn("tabular mt-1 text-3xl font-medium leading-tight tracking-[-0.03em]", low ? "text-bad" : "text-fg")}>{months}</div>
+      <div className="mt-0.5 text-sm text-muted">{untilText(f, today)}</div>
     </div>
   );
 }
@@ -156,15 +157,15 @@ export default function Runway() {
   const today = useMemo(() => new Date(), []);
 
   // Hires tried out on Home come along, unless a plan is already saved.
+  const [offer, setOffer] = useState<Plan["hires"] | null>(null);
   const tried = location.state as { hires?: number; cost?: number } | null;
   useEffect(() => {
     if (!loaded || !plan || !tried?.hires) return;
     navigate(location.pathname, { replace: true, state: null });
-    if (hasItems(plan)) return;
-    change({
-      ...plan,
-      hires: Array.from({ length: Math.min(tried.hires, 50) }, () => ({ id: crypto.randomUUID(), name: "", start: monthKey(today), monthly: tried.cost ?? 0 })),
-    });
+    const hires = Array.from({ length: Math.min(tried.hires, 50) }, () => ({ id: crypto.randomUUID(), name: "", start: monthKey(today), monthly: tried.cost ?? 0 }));
+    // Never mix them into a saved plan without asking.
+    if (hasItems(plan)) setOffer(hires);
+    else change({ ...plan, hires });
   }, [loaded, plan, tried, change, navigate, location.pathname, today]);
 
   const { chatOpen, commandOpen } = useApp();
@@ -201,7 +202,7 @@ export default function Runway() {
         ) : (
           <div className="appear-late mx-8 space-y-4" aria-busy="true" aria-label="Loading">
             <Bone className="h-8 w-40" />
-            <Bone className="h-64 w-full rounded-xl" />
+            <Bone className="h-64 w-full rounded-lg" />
           </div>
         )}
       </div>
@@ -212,12 +213,12 @@ export default function Runway() {
       <div>
         <PageHeader title="Runway" />
         <div className="mx-8 max-w-md">
-          <p className="mb-4 text-[13px] leading-relaxed text-muted">Runway needs two numbers: cash in the bank and what you spend in a month. Connect Mercury to have both filled in and kept current.</p>
+          <p className="mb-4 text-sm leading-relaxed text-muted">Runway needs two numbers: cash in the bank and what you spend in a month. Link Mercury and FundaOS works both out from your transactions, and keeps them up to date.</p>
           <div className="flex gap-2">
-            <Button variant="primary" onClick={() => navigate(settingsLink("company"))}>
-              Add cash and expenses
+            <Button variant="primary" onClick={() => navigate(settingsLink("mercury"))}>
+              Link Mercury
             </Button>
-            <Button onClick={() => navigate(settingsLink("mercury"))}>Connect Mercury</Button>
+            <Button onClick={() => navigate(settingsLink("company"))}>Type them in</Button>
           </div>
         </div>
       </div>
@@ -240,39 +241,71 @@ export default function Runway() {
         title="Runway"
         subtitle={runwaySource(m)}
         actions={
-          <span role="status" className="text-[12px] text-subtle">
+          <span role="status" className="text-xs text-subtle">
             {saveError ? "" : state === "saving" ? "Saving…" : state === "saved" ? "Saved" : ""}
           </span>
         }
       />
       <div className="mx-8 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid min-w-0 gap-4">
         <Card className="min-w-0 p-5">
           <div className="mb-5 flex flex-wrap gap-x-12 gap-y-4">
             <Figure label="Today's path" forecast={base} months={baseMonths} today={today} mark={next ? "bg-subtle" : "bg-fg"} />
             {next && <Figure label="With your plan" forecast={next} months={forecastText(next)} today={today} mark="bg-fg" />}
           </div>
           {base.months === 0 && (!next || next.months === 0) ? (
-            <p className="text-[13px] text-muted">Nothing to draw without cash. Add a raise to see how long it would last.</p>
+            <p className="text-sm text-muted">Nothing to draw without cash. Add a raise to see how long it would last.</p>
           ) : (
             <>
               <CashChart base={base} plan={next} today={today} summary={summary} />
               <CashTable base={base} plan={next} today={today} />
             </>
           )}
-          <p className="mt-3 text-[12px] leading-relaxed text-subtle">
-            Starts from {money(now.cash)} and {now.burn > 0 ? `${money(now.burn)} net burn a month` : "money in that covers money out"}. Everything else stays as it is today, and changes start on the 1st of their month.
+          <p className="mt-3 max-w-[80ch] text-xs leading-relaxed text-subtle">
+            Starts from {money(now.cash)} and {now.burn > 0 ? `${money(now.burn)} net burn a month` : "money in that covers money out"}. {now.extra ? "Spending follows its trend for six months. " : ""}Everything else stays as it is today, and changes start on the 1st of their month.
           </p>
+          {m.cash_source === "manual" && (
+            <p className="mt-2 text-xs leading-relaxed text-subtle">
+              These are numbers you typed in.{" "}
+              <button onClick={() => navigate(settingsLink("mercury"))} className="text-muted underline underline-offset-4 hover:text-fg">
+                Link Mercury
+              </button>{" "}
+              and runway follows what you really spend.
+            </p>
+          )}
         </Card>
+        <SpendingCard metrics={m} />
+        </div>
 
         <Card className="p-5">
-          <h2 className="text-[14px] font-medium text-fg">Your plan</h2>
-          {!planned && <p className="mt-1 text-[12px] leading-relaxed text-subtle">Add what you're thinking about. It saves by itself.</p>}
+          <h2 className="text-base font-semibold text-fg">Your plan</h2>
+          {!planned && <p className="mt-1 text-xs leading-relaxed text-subtle">Add what you're thinking about. It saves by itself.</p>}
+          {offer && (
+            <div role="status" className="mt-3 rounded-lg bg-base-3 p-3 text-sm text-fg">
+              Add the {offer.length === 1 ? "hire" : `${offer.length} hires`} you tried on Home to this plan?
+              <div className="mt-2.5 flex gap-2">
+                <Button
+                  className="bg-base-4"
+                  disabled={plan.hires.length + offer.length > 50}
+                  onClick={() => {
+                    change({ ...plan, hires: [...plan.hires, ...offer] });
+                    setOffer(null);
+                  }}
+                >
+                  Add {offer.length === 1 ? "it" : "them"}
+                </Button>
+                <Button variant="ghost" onClick={() => setOffer(null)}>
+                  Leave out
+                </Button>
+              </div>
+            </div>
+          )}
           {saveError && (
             <ErrorNote error={isOffline(saveError) ? "Not saved yet. It saves when the server is back." : `Not saved. ${saveError.message}`} className="mt-3" />
           )}
 
           <section ref={hiresRef} className="mt-4" aria-label="Hires">
-            <h3 className="text-[12px] text-subtle">Hires</h3>
+            <h3 className="text-sm font-medium text-fg">Hires</h3>
             {plan.hires.map((h, i) => {
               const set = (patch: Partial<typeof h>) => change({ ...plan, hires: plan.hires.map((o) => (o.id === h.id ? { ...o, ...patch } : o)) });
               const who = h.name || `hire ${i + 1}`;
@@ -301,7 +334,7 @@ export default function Runway() {
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <div className="mt-1.5 flex items-center gap-2 text-[13px] text-muted">
+                  <div className="mt-1.5 flex items-center gap-2 text-sm text-muted">
                     <Month value={h.start} onChange={(start) => set({ start })} label={`Start month for ${who}`} today={today} />
                     <Amount value={h.monthly} onChange={(monthly) => set({ monthly })} label={`Monthly cost of ${who}`} className="w-24" />
                     / mo
@@ -326,8 +359,8 @@ export default function Runway() {
           </section>
 
           <section className="mt-4">
-            <h3 className="text-[12px] text-subtle">Revenue growth</h3>
-            <div className="mt-1.5 flex items-center gap-2 text-[13px] text-muted">
+            <h3 className="text-sm font-medium text-fg">Revenue growth</h3>
+            <div className="mt-1.5 flex items-center gap-2 text-sm text-muted">
               <Percent value={plan.growth_pct} onChange={(growth_pct) => change({ ...plan, growth_pct })} disabled={!now.mrr} />% a month
             </div>
             {now.mrr ? (
@@ -335,14 +368,14 @@ export default function Runway() {
             ) : m.connected ? (
               <Effect text="There is no revenue to grow yet." />
             ) : (
-              <button onClick={() => navigate(settingsLink("stripe"))} className="mt-1.5 text-[12px] text-muted underline underline-offset-4 hover:text-fg">
+              <button onClick={() => navigate(settingsLink("stripe"))} className="mt-1.5 text-xs text-muted underline underline-offset-4 hover:text-fg">
                 Connect Stripe to plan growth
               </button>
             )}
           </section>
 
           <section className="mt-4">
-            <h3 className="text-[12px] text-subtle">One-off cost</h3>
+            <h3 className="text-sm font-medium text-fg">One-off cost</h3>
             <div className="mt-1.5 flex items-center gap-2">
               <Month value={oneOff.month} onChange={(month) => change({ ...plan, one_off: { ...oneOff, month } })} label="Month of the one-off cost" today={today} />
               <Amount value={oneOff.amount} onChange={(amount) => change({ ...plan, one_off: { ...oneOff, amount } })} label="One-off cost" className="w-32" />
@@ -351,7 +384,7 @@ export default function Runway() {
           </section>
 
           <section className="mt-4">
-            <h3 className="text-[12px] text-subtle">Raise</h3>
+            <h3 className="text-sm font-medium text-fg">Raise</h3>
             <div className="mt-1.5 flex items-center gap-2">
               <Month value={raise.month} onChange={(month) => change({ ...plan, raise: { ...raise, month } })} label="Month the raise arrives" today={today} />
               <Amount value={raise.amount} onChange={(amount) => change({ ...plan, raise: { ...raise, amount } })} label="Amount raised" className="w-32" />

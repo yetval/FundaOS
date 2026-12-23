@@ -209,10 +209,10 @@ _CACHE: OrderedDict[tuple[str, int], RawEmail] = OrderedDict()
 _CACHE_SIZE = 200
 
 
-def _fetch_mail(conn: imaplib.IMAP4_SSL, acct: Account, days: int, limit: int) -> list[RawEmail]:
-    _ok(conn.select("INBOX", readonly=True))
-    query = f'"newer_than:{int(days)}d in:inbox -category:promotions -category:social"'
-    uids = ((_ok(conn.uid("SEARCH", "X-GM-RAW", query))[0]) or b"").split()[-limit:]
+def _fetch_mail(conn: imaplib.IMAP4_SSL, acct: Account, query: str, limit: int, folder: str = "INBOX") -> list[RawEmail]:
+    _ok(conn.select(folder, readonly=True))
+    quoted = '"' + re.sub(r'(["\\])', r"\\\1", " ".join(query.split())) + '"'
+    uids = ((_ok(conn.uid("SEARCH", "X-GM-RAW", quoted))[0]) or b"").split()[-limit:]
     if not uids:
         return []
     known: dict[bytes, int] = {}
@@ -248,7 +248,13 @@ def _fetch_mail(conn: imaplib.IMAP4_SSL, acct: Account, days: int, limit: int) -
 
 
 async def list_recent(acct: Account, days: int, limit: int) -> list[RawEmail]:
-    return await _session(acct, lambda conn: _fetch_mail(conn, acct, days, limit))
+    query = f"newer_than:{int(days)}d in:inbox -category:promotions -category:social"
+    return await _session(acct, lambda conn: _fetch_mail(conn, acct, query, limit))
+
+
+async def search(acct: Account, query: str, limit: int) -> list[RawEmail]:
+    """Mail in any folder that matches a Gmail search, except what the founder sent."""
+    return await _session(acct, lambda conn: _fetch_mail(conn, acct, query, limit, _folders(conn).get("\\all") or "INBOX"))
 
 
 async def check(acct: Account) -> None:
@@ -262,14 +268,19 @@ _SENT: OrderedDict[str, None] = OrderedDict()  # Message-IDs Gmail took since th
 _send_lock = asyncio.Lock()
 
 
-def _sent_folder(conn: imaplib.IMAP4_SSL) -> str | None:
-    """The Sent folder, whatever language its name is in."""
+def _folders(conn: imaplib.IMAP4_SSL) -> dict[str, str]:
+    """Gmail's own folders by what they are for, whatever language their names are in."""
     folders: dict[str, str] = {}
     for line in _ok(conn.list()):
         found = isinstance(line, bytes) and re.match(rb'\((.*?)\) (?:"[^"]*"|NIL) (.+)$', line)
         if found:
             for flag in found[1].decode("ascii", "replace").split():
                 folders[flag.lower()] = found[2].decode("ascii", "replace")
+    return folders
+
+
+def _sent_folder(conn: imaplib.IMAP4_SSL) -> str | None:
+    folders = _folders(conn)
     return folders.get("\\sent") or folders.get("\\all")
 
 

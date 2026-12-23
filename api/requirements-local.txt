@@ -10,3 +10,4 @@ python-dateutil==4.0.0
 tzdata==2026.6
 anthropic[mcp]==2.23.0
 mcp==2.4.0
+cryptography==51.0.1

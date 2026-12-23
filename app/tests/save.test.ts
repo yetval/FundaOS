@@ -175,3 +175,19 @@ test("a change made while saving now is saved after it, not lost", async () => {
   await calls[1].ok();
   assert.equal(store.items.size, 0);
 });
+
+test("boards of one view never open or save in another", async () => {
+  const store = disk();
+  const { calls, put } = server();
+  const saver = createSaver(put, store);
+  const ceo = { id: "u", workspace: null, role: "ceo" as const };
+  saver.schedule(ceo, board("mine"), quiet);
+  assert.equal(saver.pending(ceo), true);
+  const gtm = { ...ceo, role: "gtm" as const };
+  assert.equal(saver.current(gtm), null);
+  assert.equal(saver.pending(gtm), false);
+  void saver.flush();
+  assert.equal(calls[0].ws.role, "ceo");
+  await calls[0].ok();
+  assert.equal(saver.pending(ceo), false);
+});

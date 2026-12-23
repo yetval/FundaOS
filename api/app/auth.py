@@ -6,6 +6,7 @@ from fastapi import Depends, Header, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .agent import setup
 from .config import get_settings
 from .db import get_db
 from .firebase import verify_token
@@ -43,6 +44,12 @@ async def current_user(
     authorization: str | None = Header(None),
     db: AsyncSession = Depends(get_db),
 ) -> User:
+    user = await _user(authorization, db)
+    await setup.use(db, user)  # AI calls in this request use this founder's models
+    return user
+
+
+async def _user(authorization: str | None, db: AsyncSession) -> User:
     token = _bearer(authorization)
     if not token:
         raise HTTPException(status_code=401, detail="Missing token")

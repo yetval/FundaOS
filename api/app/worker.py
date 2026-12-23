@@ -7,12 +7,12 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from .agent import llm
+from .agent import llm, setup
 from .config import get_settings
 from .db import SessionLocal
 from .integrations.client import NotConnected, connection_status
 from .models import Email, User
-from .services import brief, inbox, uptime
+from .services import brief, inbox, raising, uptime
 
 
 LOCAL_BRIEF_HOUR = 5
@@ -45,11 +45,14 @@ async def _inbox_and_brief_loop() -> None:
             async with SessionLocal() as db:
                 users = (await db.execute(select(User))).scalars().all()
                 for user in users:
+                    await setup.use(db, user)
                     status = await connection_status(user.id)
                     if status["gmail"]["connected"]:
                         try:
                             await inbox.sync(db, user)
                             await _predraft_urgent(db, user)
+                            if raising.is_stale(user):
+                                await raising.scan(db, user)
                         except NotConnected:
                             pass
                         except Exception as exc:

@@ -3,9 +3,11 @@ import { Archive, CheckCircle2, Inbox, Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isOffline, type EmailFull, type EmailSummary, type Lane } from "../../lib/api";
 import { useApp } from "../../lib/app";
+import { factsFor, looksLikeBug } from "../../lib/day";
 import { fetchEmail, keepEmail, peekEmail, saveDraft } from "../../lib/inbox";
 import { useReconnect } from "../../lib/online";
 import { whenLabel } from "../../lib/snooze";
+import { useAsync } from "../../lib/useAsync";
 import { cn, modKey, timeAgo } from "../../lib/utils";
 import { isDesktop } from "../../workspace/catalog";
 import { fixChanges, fixFor } from "../../workspace/fix";
@@ -31,6 +33,9 @@ export function EmailSkeleton() {
     </div>
   );
 }
+
+/** The server's stand-in reply. See _plain_draft in api/app/services/inbox.py. */
+const FIXED_WORDING = "Thanks for reaching out. I'm on it and will get back to you shortly.";
 
 let lastSent = 0;
 
@@ -59,7 +64,9 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const { chatOpen, commandOpen } = useApp();
+  const { me, chatOpen, commandOpen } = useApp();
+  const meetings = useAsync("meetings", () => api.meetingsToday());
+  const metrics = useAsync("metrics", () => api.metrics());
 
   const fix = isDesktop() ? fixFor(id) : null;
 
@@ -248,19 +255,24 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
 
   const answered = email.status === "sent";
   const isDone = email.status === "archived";
+  const investors = me?.investor_emails ?? [];
+  const facts = factsFor(email, { meetings: meetings.data?.events ?? [], metrics: metrics.data ?? null, investors, now: new Date() });
+  const bug = looksLikeBug(email);
+  // Without an AI key the server answers with one fixed sentence. It must not pass for a written reply.
+  const template = !aiEnabled && draft.includes(FIXED_WORDING);
 
   return (
-    <div className="mx-auto max-w-3xl px-5 py-6">
+    <div className="mx-auto max-w-3xl px-8 py-7">
       <div className="flex flex-wrap items-start justify-end gap-x-4 gap-y-3">
         <div className="min-w-60 flex-1">
-          <h2 className="text-xl font-semibold text-fg [overflow-wrap:anywhere]">{email.subject || "(no subject)"}</h2>
+          <h2 className="text-2xl font-medium tracking-[-0.025em] text-fg [overflow-wrap:anywhere]">{email.subject || "(no subject)"}</h2>
           <div className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">
             {email.from_name} <span className="text-subtle">&lt;{email.from_email}&gt;</span> · {timeAgo(email.received_at)}
           </div>
           {email.reply_to && <div className="mt-0.5 text-sm text-muted [overflow-wrap:anywhere]">Your reply goes to {email.reply_to}</div>}
         </div>
         <div className="flex items-center gap-1">
-          {email.lane !== "fyi" && <FixButton email={email} />}
+          {email.lane !== "fyi" && <FixButton email={email} quiet={!bug} />}
           {(isDone || email.snoozed) && (
             <Button variant="ghost" onClick={() => onReturn(email)} title="Move back to the inbox (U)">
               <Inbox className="h-4 w-4" /> Move to inbox
@@ -281,10 +293,22 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
           {email.reason}
         </div>
       )}
-      <EmailBody body={email.body || email.snippet || ""} className="mt-5" />
+      {facts.length > 0 && (
+        <dl aria-label="What your other tools know" className="mt-5 flex flex-wrap gap-2">
+          {facts.map((f) => (
+            <div key={f.kind} className="min-w-0 rounded-xl bg-base-3 px-3.5 py-2.5">
+              <dt className="tabular text-sm font-medium text-fg">{f.value}</dt>
+              <dd className="max-w-64 truncate text-xs text-subtle" title={f.note}>
+                {f.note}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <EmailBody body={email.body || email.snippet || ""} className="mt-6" />
 
       {answered ? (
-        <section aria-label="Your reply" className="mt-6 rounded-xl border border-base bg-base-2">
+        <section aria-label="Your reply" className="mt-6 rounded-lg border border-base bg-base-2">
           <div className="flex items-center gap-2 border-b border-base px-4 py-2.5 text-sm">
             <CheckCircle2 className="h-4 w-4 text-good" />
             <span className="font-medium text-fg">You replied</span>
@@ -295,20 +319,21 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
           </div>
         </section>
       ) : (
-        <div className="mt-6 rounded-xl border border-base bg-base-2 transition-colors duration-150 focus-within:border-accent/50">
-          <div className="flex items-center gap-2 border-b border-base px-4 py-2.5">
-            <span className="text-sm font-medium text-fg">Reply</span>
+        <div className="mt-7 rounded-xl bg-base-3">
+          <div className="flex items-center gap-2 px-4 pt-3">
+            <span className="text-sm text-subtle">Reply</span>
             <div className="flex flex-1 flex-wrap gap-1">
               {email.draft_sources.map((s) => (
                 <Chip key={s} tone="accent">
                   {s}
                 </Chip>
               ))}
+              {template && <Chip>Template, not written for this email</Chip>}
             </div>
             {!sent && fix && (
               <Button
                 variant="secondary"
-                className="px-2 py-1 text-xs"
+                className="px-2.5 py-1 text-xs"
                 onClick={() => void generate(true)}
                 disabled={drafting || rewriting || sending}
                 title={`Sends what changed in ${fix.cwd} to your FundaOS server to write the reply`}
@@ -319,7 +344,7 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
             {!sent && (
               <Button
                 variant={draft || fix ? "ghost" : "secondary"}
-                className="px-2 py-1 text-xs"
+                className="px-2.5 py-1 text-xs"
                 onClick={() => void generate()}
                 disabled={drafting || rewriting || sending}
               >
@@ -345,9 +370,9 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
               onBlur={() => void keep()}
               readOnly={sending || sent}
               maxLength={20000}
-              rows={10}
+              rows={9}
               placeholder="Write a reply…"
-              className={cn("block w-full resize-y [@media(max-height:740px)]:h-36 bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none", drafts > 0 && "appear")}
+              className={cn("block w-full resize-y bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none", drafts > 0 && "appear")}
             />
           )}
           <RewriteBar
@@ -359,9 +384,9 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
             swap={other && { label: other.undone ? "Redo" : "Undo", run: swap }}
           />
           {/* Stays on screen in a small window, so Send, "Sent" and any problem are always in view. */}
-          <div className="sticky bottom-0 rounded-b-xl bg-base-2">
+          <div className="sticky bottom-0 rounded-b-xl bg-base-3">
             <ErrorNote error={error} className="mx-4 mb-3" />
-            <div className="flex items-center justify-between gap-3 border-t border-base px-4 py-2.5">
+            <div className="flex items-center justify-between gap-3 px-4 pb-3 pt-1">
               <span role="status" className="text-xs text-subtle">
                 {note || "Nothing sends until you press Send."}
               </span>
@@ -377,7 +402,7 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
                   </motion.span>
                 ) : (
                   <Button key="send" variant="primary" onClick={send} loading={sending} disabled={drafting || rewriting || !draft.trim()}>
-                    <Send className="h-4 w-4" /> Send <kbd className="ml-1 text-[10px] opacity-70">{modKey}↵</kbd>
+                    <Send className="h-4 w-4" /> Send <kbd className="ml-1 text-2xs opacity-70">{modKey}↵</kbd>
                   </Button>
                 )}
               </AnimatePresence>

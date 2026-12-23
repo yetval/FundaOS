@@ -125,6 +125,7 @@ async def triage(db: AsyncSession, user: User, emails: list[Email]) -> None:
                 f"Triage these {len(emails)} emails. Return one item per email id.\n\n{listing}",
                 TriageResult,
                 effort="low",
+                tier="subagent",
             )
             items = result.items
         except llm.ERRORS as exc:  # simple rules beat an inbox with the new mail missing
@@ -342,7 +343,7 @@ async def rewrite(user: User, e: Email, text: str, how: str, instruction: str = 
         email = f"Subject: {e.subject or ''}\n\n{(e.body or '')[:8000]}"
         sources.append(email)
         prompt += f"\n\nThe email it answers, for reference only:\n<<<EMAIL\n{email}\nEMAIL>>>"
-    answer = llm.parse(system_prompt(user, REWRITE_RULES), prompt, Rewritten, effort="low")
+    answer = llm.parse(system_prompt(user, REWRITE_RULES), prompt, Rewritten, effort="low", tier="subagent")
     result = (await asyncio.wait_for(answer, REWRITE_TIMEOUT_SECONDS)).text.strip()
     if not result:
         raise llm.NoAnswer("Empty rewrite")

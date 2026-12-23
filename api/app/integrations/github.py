@@ -71,3 +71,30 @@ async def search_pull_requests(user_id: str, repos: list[str], query: str) -> li
         }
         for i in (result or {}).get("items", [])
     ]
+
+
+async def open_issues(user_id: str, repos: list[str], limit: int = 20) -> list[dict[str, Any]]:
+    """Open issues across the repos, newest first. GitHub lists pull requests as issues too, so those are left out."""
+    if get_settings().demo_mode:
+        from .demo import demo_github_issues
+
+        return demo_github_issues()
+    client = await get_client(user_id, "github")
+    out = []
+    for repo in await _repos(client, repos):
+        rows = await client.get(f"/repos/{repo}/issues", params={"state": "open", "sort": "created", "direction": "desc", "per_page": 50})
+        out += [
+            {
+                "repo": repo,
+                "number": i["number"],
+                "title": i["title"],
+                "labels": [label["name"] for label in i.get("labels") or [] if isinstance(label, dict) and label.get("name")],
+                "assignee": (i.get("assignee") or {}).get("login"),
+                "comments": i.get("comments") or 0,
+                "created_at": i["created_at"],
+                "url": i["html_url"],
+            }
+            for i in rows or []
+            if "pull_request" not in i
+        ]
+    return sorted(out, key=lambda i: i["created_at"], reverse=True)[:limit]

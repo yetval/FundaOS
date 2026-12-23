@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as b from "../src/workspace/boards.ts";
-import { BUSINESS_TYPES, buildWorkspace, PANEL_BY_TYPE } from "../src/workspace/catalog.ts";
+import { BUSINESS_TYPES, buildWorkspace, pack, PANEL_BY_TYPE } from "../src/workspace/catalog.ts";
+import * as look from "../src/workspace/look.ts";
 import * as undo from "../src/workspace/undo.ts";
 
 const panel = (id: string, type = "notes", config = {}) => ({ id, type, title: null, config });
@@ -101,11 +102,35 @@ test("removals undo newest first, and a panel is only let go when its time is up
   assert.equal(undo.take(doc), null);
 });
 
+test("a card can take any width without leaving the board, and tidying keeps every card", () => {
+  const layout = [at("a", 8, 0), at("b", 0, 4), at("c", 0, 0)];
+  assert.deepEqual(look.resized(layout, "a", 8)[0], at("a", 4, 0, 8));
+  assert.deepEqual(look.resized(layout, "a", 12)[0], at("a", 0, 0, 12));
+  const tidy = pack(look.readingOrder([at("a", 4, 6), at("b", 0, 0), at("c", 8, 0)]));
+  assert.deepEqual(tidy, [at("b", 0, 0), at("c", 4, 0), at("a", 8, 0)]);
+});
+
+test("a color or title setting nobody offers is ignored", () => {
+  assert.equal(look.tintOf(panel("a", "notes", { tint: "blue" })), "blue");
+  assert.equal(look.tintOf(panel("a", "notes", { tint: "url(x)" })), "none");
+  assert.equal(look.titleHidden(panel("a")), false);
+});
+
 test("every starting layout is one the server accepts, and SaaS stays as the demo needs it", () => {
   for (const { id } of BUSINESS_TYPES) {
     const ws = buildWorkspace(id);
     assert.equal(new Set(ws.panels.map((p) => p.id)).size, ws.panels.length);
     assert.ok(ws.panels.every((p) => PANEL_BY_TYPE[p.type] && b.fits(p.config)));
+    assert.equal(buildWorkspace(id, "ceo").panels.length, ws.panels.length);
   }
-  assert.deepEqual(buildWorkspace("saas").panels.map((p) => p.type), ["metrics", "runway", "inbox", "brief", "meetings", "github", "systems", "investors"]);
+  assert.deepEqual(buildWorkspace("saas").panels.map((p) => p.type), ["brief", "runway", "inbox", "meetings", "systems", "metrics", "github", "investors"]);
+});
+
+test("each role opens on the panels for its job", () => {
+  const types = (role: "ceo" | "engineer" | "gtm") => buildWorkspace("saas", role).panels.map((p) => p.type);
+  assert.ok(types("ceo").includes("runway") && types("ceo").includes("raise"));
+  assert.deepEqual(types("engineer").slice(0, 2), ["issues", "ai_usage"]);
+  assert.deepEqual(types("gtm").slice(0, 3), ["leads", "raise", "numbers"]);
+  assert.ok(!types("gtm").includes("issues") && !types("engineer").includes("raise"));
+  for (const role of ["ceo", "engineer", "gtm"] as const) assert.ok(types(role).every((t) => PANEL_BY_TYPE[t]));
 });

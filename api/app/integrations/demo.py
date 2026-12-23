@@ -131,8 +131,20 @@ def demo_mercury() -> dict[str, Any]:
         "monthly_in": 18_420.0,
         "monthly_out": 112_000.0,
         "net_burn": 93_580.0,
+        **demo_spending(),
         "as_of": _now().isoformat(),
     }
+
+
+def demo_spending() -> dict[str, Any]:
+    """Steady spending, so runway is the same number on every screen and in the pitch."""
+    from ..services.spending import _key, _shift, project
+
+    today = _now().date()
+    outs = (111_200.0, 113_400.0, 110_900.0, 112_600.0, 111_500.0, 112_300.0)
+    ins = (14_900.0, 15_600.0, 16_300.0, 17_000.0, 17_700.0, 18_300.0)
+    history = [{"month": _key(_shift(today, n - 6)), "in": i, "out": o} for n, (i, o) in enumerate(zip(ins, outs, strict=True))]
+    return {"history": history, "projection": project(history, 112_000.0, today)}
 
 
 def demo_calendar_today(day_start: datetime | None = None) -> list[dict[str, Any]]:
@@ -282,3 +294,48 @@ async def seed_user(db: AsyncSession, user: User) -> None:
         )
     )
     await db.commit()
+
+
+def demo_github_issues() -> list[dict[str, Any]]:
+    rows = [
+        (151, "CSV export times out for workspaces over 50k rows", ["bug", "customer"], "sam", 4, dict(hours=20)),
+        (149, "API returns 503 when the connection pool is full", ["bug", "infra"], None, 2, dict(days=1)),
+        (146, "Support SAML SSO", ["enterprise"], None, 6, dict(days=4)),
+        (143, "Usage meter double-counts retried events", ["bug", "billing"], "sam", 1, dict(days=6)),
+        (138, "Signup form loses input on slow networks", ["bug"], None, 0, dict(days=9)),
+    ]
+    return [
+        {
+            "repo": "lumenlabs/app", "number": n, "title": title, "labels": labels, "assignee": who, "comments": comments,
+            "created_at": _ago(**age).isoformat(), "url": f"https://github.com/lumenlabs/app/issues/{n}",
+        }
+        for n, title, labels, who, comments, age in rows
+    ]
+
+
+def demo_ai_usage() -> list[dict[str, Any]]:
+    """Made up, like the rest of the sample company."""
+    return [
+        {"tier": "orchestrator", "provider": "anthropic", "model": "claude-opus-5-6", "input": 3_120_000, "output": 214_000, "calls": 310},
+        {"tier": "agent", "provider": "openai", "model": "gpt-6.2-sol", "input": 5_480_000, "output": 402_000, "calls": 890},
+        {"tier": "subagent", "provider": "anthropic", "model": "claude-haiku-5-5", "input": 2_960_000, "output": 128_000, "calls": 2140},
+    ]
+
+
+def demo_investor_mail() -> list[RawEmail]:
+    """Six weeks of a seed round. Only the raise reads these, so the sample inbox stays the size the demo needs."""
+    rows = [
+        ("dana@northside.vc", "Dana Whitfield", "Quick metrics check before Thursday partner meeting", "Hey, I'm bringing Lumen to our partner meeting Thursday. Could you send current MRR, recent growth and runway? A short paragraph is perfect. Best, Dana", dict(hours=5)),
+        ("dana@northside.vc", "Dana Whitfield", "Re: Lumen seed", "Great call today. We like to lead the round at this stage. Can you open the data room for us? Dana", dict(days=9)),
+        ("omar@fieldstone.capital", "Omar Haddad", "Re: Lumen Labs seed round", "Thanks for the deck. A $4M seed round makes sense for where you are. Can we do a second call next week with my partner? Omar, Fieldstone Capital", dict(days=6)),
+        ("grace.lin@gmail.com", "Grace Lin", "Count me in", "Loved the demo. As an angel investor I keep it simple: count me in for $50k when you close, happy to sign on the same terms as whoever leads the round. Grace", dict(days=11)),
+        ("tess@harborventures.com", "Tess Moreau", "Intro from Grace", "Grace told me about Lumen. We invest at seed in developer and data tools. Would you have 30 minutes for a call this month? Tess", dict(days=17)),
+        ("ben@copperline.vc", "Ben Ashworth", "Re: Lumen Labs", "Thanks for taking the time. We have decided to pass for now, it's a bit too early for us. Please keep us posted. Ben", dict(days=24)),
+    ]
+    return [
+        RawEmail(
+            id="demo-2" if i == 0 else f"demo-inv-{i}", thread_id=None, message_id_header=None, from_name=name, from_email=addr, to="founder@lumenlabs.example",
+            subject=subject, snippet=body[:140], body=body, received_at=_ago(**age), labels=[],
+        )
+        for i, (addr, name, subject, body, age) in enumerate(rows)
+    ]

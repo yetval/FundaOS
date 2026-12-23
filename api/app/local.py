@@ -31,8 +31,13 @@ def configure(data_dir: Path, mode: str, token: str) -> None:
     """Set everything the API reads from its environment. Must run before the API is imported."""
     from dotenv import load_dotenv
 
+    # The database holds sign-ins, so only this account may read what is written here.
+    os.umask(0o077)
     data_dir.mkdir(parents=True, exist_ok=True)
     os.chdir(data_dir)
+    for name in DATABASES.values():
+        if os.path.exists(name):
+            os.chmod(name, 0o600)
     load_dotenv("keys.env", override=True, interpolate=False)
     os.environ.update(
         {

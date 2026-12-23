@@ -27,7 +27,7 @@ export default function RewriteBar({
   const blocked = off || disabled || busy;
   const why = off ? "rewrite-off" : undefined;
   return (
-    <div className="border-t border-base px-4 py-2">
+    <div className="px-4 py-2">
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Rewrite your reply">
         <Button className={small} disabled={blocked} aria-describedby={why} onClick={() => void onRun("shorter")}>
           Shorter

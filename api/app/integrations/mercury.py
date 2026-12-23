@@ -6,9 +6,12 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from ..config import get_settings
+from ..services.spending import history, project
 from .client import ProviderClient, get_client
 
 BURN_DAYS = 90
+MIN_BURN_DAYS = 30
+HISTORY_DAYS = 200  # six full months and what has passed of this one
 MAX_PAGES = 20
 # Money moving between the founder's own accounts is not burn.
 INTERNAL_KINDS = {"internalTransfer", "treasuryTransfer"}
@@ -46,6 +49,26 @@ def burn_from_transactions(transactions: list[dict[str, Any]], days: int = BURN_
     }
 
 
+def _day(t: dict[str, Any]) -> date | None:
+    try:
+        return datetime.fromisoformat(t.get("postedAt") or t.get("createdAt") or "").date()
+    except ValueError:
+        return None
+
+
+def spending(transactions: list[dict[str, Any]], today: date) -> dict[str, Any]:
+    """Average month, the months before it and where they are heading."""
+    dated = [(day, t) for t in transactions if (day := _day(t))]
+    real = [(day, float(t.get("amount") or 0)) for day, t in dated if t.get("kind") not in INTERNAL_KINDS and t.get("status") not in DEAD_STATUSES]
+    # An account opened six weeks ago has six weeks of spending. Spread over 90 days it would look like half of it.
+    age = (today - min(day for day, _ in real)).days if real else BURN_DAYS
+    window = max(MIN_BURN_DAYS, min(BURN_DAYS, age))
+    recent = [t for day, t in dated if day > today - timedelta(days=window)]
+    burn = burn_from_transactions(recent, window)
+    months = history(real, today)
+    return {"window_days": window, **burn, "history": months, "projection": project(months, burn["monthly_out"], today)}
+
+
 async def _accounts(client: ProviderClient) -> list[dict[str, Any]]:
     page = await client.get("/api/v1/accounts")
     return (page or {}).get("accounts", [])
@@ -67,7 +90,7 @@ async def _transactions(client: ProviderClient, start: date, end: date) -> list[
 
 
 async def summary(user_id: str) -> dict[str, Any]:
-    """Cash across accounts plus 90-day average burn. Raises NotConnected when Mercury is not set up."""
+    """Cash across accounts, average burn and projected spending. Raises NotConnected when Mercury is not set up."""
     if get_settings().demo_mode:
         from .demo import demo_mercury
 
@@ -75,7 +98,7 @@ async def summary(user_id: str) -> dict[str, Any]:
     client = await get_client(user_id, "mercury")
     today = datetime.now(timezone.utc).date()
     accounts = await _accounts(client)
-    transactions = await _transactions(client, today - timedelta(days=BURN_DAYS), today)
+    transactions = await _transactions(client, today - timedelta(days=HISTORY_DAYS), today)
     return {
         "cash": cash_from_accounts(accounts),
         "accounts": [
@@ -83,7 +106,6 @@ async def summary(user_id: str) -> dict[str, Any]:
             for a in accounts
             if a.get("status") == "active" and a.get("type", "mercury") == "mercury"
         ],
-        "window_days": BURN_DAYS,
-        **burn_from_transactions(transactions, BURN_DAYS),
+        **spending(transactions, today),
         "as_of": datetime.now(timezone.utc).isoformat(),
     }

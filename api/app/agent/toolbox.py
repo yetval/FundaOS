@@ -22,7 +22,7 @@ from sqlalchemy import or_, select
 from ..db import SessionLocal
 from ..integrations import calendar, github, mercury, stripe
 from ..integrations.client import NotConnected, ProviderError
-from ..models import Email, Incident, Monitor
+from ..models import Email, Incident, Monitor, User
 
 
 @dataclass
@@ -45,6 +45,8 @@ TOOL_LABELS = {
     "incident_details": "Systems",
     "business_profile": "Profile",
     "bank_balance": "Mercury",
+    "github_open_issues": "GitHub",
+    "fundraising_status": "Investor emails",
     "calendar_today": "Calendar",
 }
 
@@ -123,13 +125,13 @@ def build_server(ctx: FounderContext) -> MCPServer:
         m = await stripe.metrics(ctx.user_id)
         return {**m, **runway(ctx, m.get("mrr"))}
 
-    @server.tool(description="Real cash in the bank (Mercury) across accounts, average monthly money in and out over 90 days, and runway from those.")
+    @server.tool(description="Real cash in the bank (Mercury) across accounts, average monthly money in and out over 90 days, spending in past months, projected spending for the next six, and runway from those.")
     @_safe
     async def bank_balance() -> Any:
+        from ..services.spending import bank_runway
+
         bank = await mercury.summary(ctx.user_id)
-        burn = bank.get("net_burn") or 0
-        bank["runway_months"] = round(bank["cash"] / burn, 1) if burn > 0 else None
-        return bank
+        return {**bank, **bank_runway(bank)}
 
     @server.tool(description="The founder's meetings today from Google Calendar, with attendees. Times are ISO 8601.")
     @_safe
@@ -150,6 +152,20 @@ def build_server(ctx: FounderContext) -> MCPServer:
     @_safe
     async def github_search_pull_requests(query: str) -> Any:
         return await github.search_pull_requests(ctx.user_id, ctx.github_repos, query)
+
+    @server.tool(description="Open GitHub issues across the founder's main repos, newest first.")
+    @_safe
+    async def github_open_issues() -> Any:
+        return await github.open_issues(ctx.user_id, ctx.github_repos)
+
+    @server.tool(description="The round being raised, its target, and investors found in email with their stage and how likely each is.")
+    @_safe
+    async def fundraising_status() -> Any:
+        from ..services import raising
+
+        async with SessionLocal() as db:
+            user = await db.get(User, ctx.user_id)
+            return raising.view(user) if user else {"error": "not found"}
 
     @server.tool(description="Uptime of each monitored website or API and incidents from the last 7 days.")
     @_safe
