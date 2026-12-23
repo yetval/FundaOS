@@ -46,6 +46,9 @@ export async function getToken(): Promise<string | null> {
   return devToken();
 }
 
+/** The account requests are made for. Empty with an access token, which has only one. */
+export const signedInAs = () => auth?.currentUser?.uid ?? "";
+
 interface AuthState {
   ready: boolean;
   signedIn: boolean;

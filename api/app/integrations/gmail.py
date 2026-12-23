@@ -144,6 +144,11 @@ def _raw(msg: EmailMessage) -> str:
     return base64.urlsafe_b64encode(msg.as_bytes(policy=WIRE)).decode().rstrip("=")
 
 
+def _one_line(subject: str | None) -> str:
+    """An encoded subject can hide line breaks, which a header can't have."""
+    return " ".join((subject or "").replace("\x00", "").split())
+
+
 async def _send_pasted(user_id: str, msg: EmailMessage, to: list[str]) -> dict[str, Any]:
     from ..db import SessionLocal
     from ..models import User
@@ -167,7 +172,7 @@ async def send_reply(
         return {"id": "demo-sent", "demo": True}
     msg = EmailMessage()
     msg["To"] = to
-    subj = subject or ""
+    subj = _one_line(subject)
     msg["Subject"] = subj if subj.lower().startswith("re:") else f"Re: {subj}".strip()
     if in_reply_to:
         msg["In-Reply-To"] = in_reply_to
@@ -187,7 +192,7 @@ async def send_new(user_id: str, *, to: list[str], subject: str, body: str) -> d
         return {"id": "demo-sent", "demo": True}
     client = await client_or_pasted(user_id, "gmail")
     msg = EmailMessage()
-    msg["Subject"] = subject
+    msg["Subject"] = _one_line(subject)
     msg.set_content(body)
     if client is None:
         return await _send_pasted(user_id, msg, to)

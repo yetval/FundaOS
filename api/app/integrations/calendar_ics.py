@@ -65,7 +65,7 @@ def check_address(url: str) -> str:
         parts = urlsplit(url)
     except ValueError:
         raise Rejected(f"That isn't a calendar address. {HOW}") from None
-    if parts.scheme != "https" or parts.netloc.lower() != HOST or not url.isascii():
+    if parts.scheme != "https" or parts.netloc.lower() != HOST or not url.isascii() or not url.isprintable():
         raise Rejected(f"The address should start with https://{HOST}/calendar/ical/. {HOW}")
     if not re.fullmatch(r"/calendar/ical/[^/]+/[^/]+/[^/]+\.ics", parts.path):
         raise Rejected(f"That's a different calendar link. {HOW}")

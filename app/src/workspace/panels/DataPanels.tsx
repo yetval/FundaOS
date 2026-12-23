@@ -174,6 +174,7 @@ function Tile({ label, value, sub, tone }: { label: string; value: string; sub?:
 
 function runwayLabel(m: Metrics): string {
   if (m.runway_months !== null) return monthsText(m.runway_months);
+  if ((m.cash_on_hand ?? 0) < 0) return monthsText(0); // overdrawn, as on the runway page
   if (m.net_burn !== undefined && m.net_burn <= 0) return "Profitable";
   return "—";
 }

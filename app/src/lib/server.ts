@@ -48,6 +48,9 @@ export function apiUrl(): string {
   return (saved() || local.url || builtIn() || "http://localhost:8000").replace(/\/$/, "");
 }
 
+/** Stays the same between starts. The address of the server on this computer doesn't. */
+export const serverName = () => (usingLocal() ? `local-${local.mode}` : apiUrl());
+
 export function setApiUrl(url: string) {
   localStorage.setItem(API_URL_KEY, url.trim());
 }

@@ -21,6 +21,7 @@ import {
   type Plan,
   type PlanItem,
 } from "../lib/runway";
+import { keepPlan, loadPlan, savePlan } from "../lib/runwayPlan";
 import { settingsLink } from "../lib/settings";
 import { useAsync } from "../lib/useAsync";
 import { cn, money } from "../lib/utils";
@@ -29,37 +30,32 @@ const field = "h-8 rounded-md bg-base-3 px-2 text-[13px] text-fg outline-none pl
 
 /** The saved plan. Edits show at once and save themselves. */
 function usePlan() {
-  const stored = useAsync("runway-plan", () => api.runwayPlan().then((r) => r.plan ?? EMPTY_PLAN));
+  const stored = useAsync("runway-plan", loadPlan);
   const [edited, setEdited] = useState<Plan | null>(null);
   const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
   const [error, setError] = useState<Error | null>(null);
-  const unsaved = useRef<Plan | null>(null);
   const timer = useRef(0);
-  const queue = useRef(Promise.resolve());
 
   const save = useCallback(() => {
     window.clearTimeout(timer.current);
-    // One at a time, so an older version never lands on top of a newer one.
-    queue.current = queue.current.then(async () => {
-      const plan = unsaved.current;
-      if (!plan) return;
-      try {
-        await api.saveRunwayPlan(plan);
-        if (unsaved.current === plan) unsaved.current = null;
+    savePlan().then(
+      (saved) => {
+        if (!saved) return;
         setError(null);
         setState("saved");
-      } catch (e) {
-        setError(e as Error);
+      },
+      (e: Error) => {
+        setError(e);
         setState("idle");
-      }
-    });
+      },
+    );
   }, []);
 
   const change = useCallback(
     (plan: Plan) => {
       setEdited(plan);
       cache.put("runway-plan", plan);
-      unsaved.current = plan;
+      keepPlan(plan);
       setState("saving");
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(save, 500);
@@ -68,7 +64,11 @@ function usePlan() {
   );
 
   useReconnect(save);
-  useEffect(() => save, [save]); // leaving the page saves what's left
+  // Tries again what an earlier visit couldn't save. Leaving the page saves what's left.
+  useEffect(() => {
+    save();
+    return save;
+  }, [save]);
 
   return { plan: edited ?? stored.data, loaded: stored.data !== null, loadError: stored.error, reload: stored.reload, change, state, error };
 }

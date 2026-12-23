@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, type EmailFull, type EmailSummary, type Lane, type SideView } from "./api";
+import { api, isOffline, type EmailFull, type EmailSummary, type Lane, type SideView } from "./api";
 import * as cache from "./cache";
 
 /* The lists of mail, shared by the top bar, the Home panel and the Inbox. "open" is what still needs the founder. */
@@ -104,11 +104,21 @@ export function keepEmail(email: EmailFull) {
 
 const saving = new Map<string, Promise<unknown>>();
 
+/** Replies typed while the server was away. They are saved before their email is read again, or its older text would win. */
+const unsaved = new Map<string, string>();
+
 /** Saves a typed reply on the server. */
 export function saveDraft(id: string, draft: string): Promise<unknown> {
-  const request = api.patchEmail(id, { draft }).finally(() => {
-    if (saving.get(id) === request) saving.delete(id);
-  });
+  unsaved.delete(id);
+  const request = api
+    .patchEmail(id, { draft })
+    .catch((e: Error) => {
+      if (isOffline(e) && saving.get(id) === request) unsaved.set(id, draft);
+      throw e;
+    })
+    .finally(() => {
+      if (saving.get(id) === request) saving.delete(id);
+    });
   saving.set(id, request);
   return request;
 }
@@ -116,6 +126,8 @@ export function saveDraft(id: string, draft: string): Promise<unknown> {
 /** Fetches an email, after any change still being saved, so the answer is never older than the screen. */
 export async function fetchEmail(id: string): Promise<EmailFull> {
   await Promise.allSettled([saving.get(id), changing.get(id)]);
+  const typed = unsaved.get(id);
+  if (typed !== undefined) await saveDraft(id, typed);
   return api.email(id);
 }
 

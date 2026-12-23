@@ -10,7 +10,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.integrations import calendar, github, mercury, stripe
 from app.integrations.demo import seed_user
-from app.models import Brief, Incident, Monitor, User
+from app.models import Brief, Email, Incident, Monitor, User
 from app.services import brief, inbox, metrics
 from app.worker import _brief_is_due
 
@@ -183,3 +183,49 @@ def test_runway_plan_is_saved(client):
     assert client.get("/runway/plan", headers=AUTH).json()["plan"] == plan
     for bad in ({"growth_pct": 900}, {"hires": [{"id": "a", "start": "2027-13", "monthly": 1}]}, {"raise": {"amount": -5, "month": "2027-01"}}):
         assert client.put("/runway/plan", headers=AUTH, json=bad).status_code == 422
+
+
+def test_opening_the_app_again_leaves_out_mail_handled_since(client):
+    client.post("/inbox/sync", headers=AUTH)
+    before = client.post("/brief/refresh?tz_offset=0", headers=AUTH).json()["brief"]
+    ref = next(i["ref_id"] for i in before["items"] if i["kind"] == "email")
+    status = client.get(f"/inbox/{ref}", headers=AUTH).json()["status"]
+    client.patch(f"/inbox/{ref}", headers=AUTH, json={"status": "archived"})
+    try:
+        after = client.post("/brief/today?tz_offset=0", headers=AUTH).json()["brief"]
+        assert after["id"] == before["id"] and after["headline"] != before["headline"]
+        assert ref not in [i["ref_id"] for i in after["items"]]
+    finally:
+        client.patch(f"/inbox/{ref}", headers=AUTH, json={"status": status})
+
+
+async def test_mail_without_a_sender_does_not_stop_the_brief(founder, real_mode):
+    db, user = founder
+    db.add(Email(id="nobody", user_id=user.id, subject="Hello", body="Hi", lane="reply", status="new", draft_sources=[]))
+    await db.commit()
+    try:
+        b = await brief.today(db, user, 0)
+        assert "Someone." in [i["detail"] for i in b.items]
+    finally:
+        await db.execute(delete(Email).where(Email.user_id == user.id))
+        await db.commit()
+
+
+async def test_a_brief_belongs_to_the_day_its_facts_are_from(founder, real_mode, monkeypatch):
+    """One that is still being written at midnight must not pass for the new day's."""
+    db, user = founder
+    user.cash_on_hand, user.monthly_expenses = 100_000, 20_000
+    await db.commit()
+    asked = []
+
+    async def slow(*_, **__):
+        asked.append(datetime.now(timezone.utc))
+        raise ValueError
+
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(llm, "parse", slow)
+    assert (await brief.today(db, user, 0)).created_at <= asked[0]
+
+
+def test_an_overdrawn_account_has_no_runway_rather_than_a_negative_one():
+    assert metrics.bank_runway({"cash": -5_000, "net_burn": 10_000})["runway_months"] == 0

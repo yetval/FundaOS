@@ -8,6 +8,7 @@ import { loadInbox, useInbox } from "../lib/inbox";
 import { useAsync } from "../lib/useAsync";
 import { NAV, shortcutTarget } from "../lib/nav";
 import { useReachable, useReconnect } from "../lib/online";
+import { savePlan } from "../lib/runwayPlan";
 import { cn, isMac, modKey } from "../lib/utils";
 import AskOverlay from "./AskOverlay";
 import CommandBar from "./CommandBar";
@@ -42,7 +43,10 @@ export default function Shell({ children }: { children: ReactNode }) {
     const t = window.setInterval(() => void loadInbox().catch(() => undefined), 60_000);
     return () => window.clearInterval(t);
   }, []);
-  useReconnect(() => void loadInbox(true).catch(() => undefined));
+  useReconnect(() => {
+    void loadInbox(true).catch(() => undefined);
+    void savePlan().catch(() => undefined);
+  });
 
   const reachable = useReachable();
   useEffect(() => {

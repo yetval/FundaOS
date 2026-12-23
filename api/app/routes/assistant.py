@@ -21,19 +21,15 @@ from ..services import updates as update_service
 router = APIRouter(tags=["assistant"])
 
 
-def brief_out(b: Brief | None) -> dict | None:
-    if b is None:
-        return None
-    return {"id": b.id, "created_at": b.created_at.isoformat(), "headline": b.headline, "items": b.items, "written_by": b.written_by}
+async def brief_out(db: AsyncSession, user: User, b: Brief) -> dict:
+    headline, items = await brief_service.still_open(db, user, b)
+    return {"id": b.id, "created_at": b.created_at.isoformat(), "headline": headline, "items": items, "written_by": b.written_by}
 
 
 @router.get("/brief")
 async def get_brief(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     b = await brief_service.latest(db, user)
-    out = brief_out(b)
-    if out:
-        out["headline"], out["items"] = await brief_service.still_open(db, user, b)
-    return {"brief": out}
+    return {"brief": await brief_out(db, user, b) if b else None}
 
 
 async def _founder_offset(db: AsyncSession, user: User, tz_offset: int | None) -> int:
@@ -50,12 +46,14 @@ async def _founder_offset(db: AsyncSession, user: User, tz_offset: int | None) -
 @router.post("/brief/today")
 async def todays_brief(tz_offset: int | None = None, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """The brief for the founder's local day, written now if there isn't one. Safe to call as often as you like."""
-    return {"brief": brief_out(await brief_service.today(db, user, await _founder_offset(db, user, tz_offset)))}
+    b = await brief_service.today(db, user, await _founder_offset(db, user, tz_offset))
+    return {"brief": await brief_out(db, user, b)}
 
 
 @router.post("/brief/refresh")
 async def refresh_brief(tz_offset: int | None = None, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    return {"brief": brief_out(await brief_service.rewrite(db, user, await _founder_offset(db, user, tz_offset)))}
+    b = await brief_service.rewrite(db, user, await _founder_offset(db, user, tz_offset))
+    return {"brief": await brief_out(db, user, b)}
 
 
 class Turn(BaseModel):
@@ -140,6 +138,8 @@ async def send_update(update_id: int, user: User = Depends(current_user), db: As
         raise HTTPException(status_code=409, detail="Already sent")
     try:
         u = await update_service.send(db, user, u)
+    except update_service.AlreadySent as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return update_out(u)

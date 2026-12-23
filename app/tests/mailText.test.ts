@@ -44,3 +44,11 @@ test("addresses that hide where they go, or aren't web pages, are not links", ()
     assert.deepEqual(linkPieces(text), [text]);
   }
 });
+
+test("text made to be slow opens at once", () => {
+  const began = performance.now();
+  assert.equal(linkPieces(`https://a.co/(b)${")".repeat(19_900)}`).length, 2);
+  linkPieces(`https://a.co/${"!".repeat(19_900)}a`);
+  splitQuoted(`a\nOn Mon, Dec 1 Bob wrote:\n${">\n".repeat(9_900)}`);
+  assert.ok(performance.now() - began < 200);
+});

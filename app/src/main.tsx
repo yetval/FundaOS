@@ -7,7 +7,7 @@ import Shell from "./components/Shell";
 import StatusPanel from "./components/StatusPanel";
 import { api, ApiError, isOffline, type Me } from "./lib/api";
 import { AppProvider, useApp } from "./lib/app";
-import { AuthProvider, devToken, firebaseEnabled, setDevToken, useAuth } from "./lib/auth";
+import { AuthProvider, devToken, firebaseEnabled, setDevToken, signedInAs, useAuth } from "./lib/auth";
 import { apiUrl, findServer, forgetServer, localServer, openRemote, usingLocal } from "./lib/server";
 import Inbox from "./screens/Inbox";
 import Onboarding from "./screens/Onboarding";
@@ -61,7 +61,9 @@ function Boot() {
   const [server, setServer] = useState(apiUrl());
   const [token, setToken] = useState(devToken());
 
+  const account = signedInAs();
   useEffect(() => {
+    setMe(null); // or the next account would open with this one's boards, and save them as its own
     if (!auth.ready || !auth.signedIn) return;
     let current = true;
     setError(null);
@@ -70,13 +72,14 @@ function Boot() {
         if (!current) return;
         setChosen(found);
         setServer(apiUrl());
-        if (found) setMe(await api.me());
+        const mine = found ? await api.me() : null;
+        if (current) setMe(mine);
       })
       .catch((e) => current && setError(e));
     return () => {
       current = false;
     };
-  }, [auth.ready, auth.signedIn, attempt]);
+  }, [auth.ready, auth.signedIn, account, attempt]);
 
   // Opened before the server was ready: carry on as soon as it is.
   useEffect(() => {

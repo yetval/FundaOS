@@ -497,3 +497,18 @@ async def test_the_calendar_address_is_never_logged(google, caplog):
         await calendar_ics.load(google.url)
     assert "s3cret" not in caplog.text
     assert PASSWORD not in repr(gmail_imap.account(ADDRESS, PASSWORD))
+
+
+async def test_a_line_break_hidden_in_a_subject_can_be_replied_to(google):
+    raw = b"From: Ann <ann@x.co>\r\nSubject: =?utf-8?q?Export=0ABcc=3A_x=40y=2Eco=00?=\r\n\r\nHi"
+    subject = gmail_imap.parse(raw, 1, 2, None).subject
+    assert subject == "Export Bcc: x@y.co"
+    # Mail stored before that, or read through the Gmail API, still has it.
+    await gmail.send_reply("founder", to="ann@x.co", subject="Export\nBcc: x@y.co", body="Fixed", thread_id=None, in_reply_to=None)
+    sent = message_from_bytes(google.sent[-1], policy=policy.default)
+    assert sent["Subject"] == "Re: Export Bcc: x@y.co" and sent["Bcc"] is None
+
+
+def test_an_address_broken_over_two_lines_is_refused():
+    with pytest.raises(Rejected):
+        calendar_ics.check_address("https://calendar.google.com/calendar/ical/a%40b.co/private-abc\ndef/basic.ics")

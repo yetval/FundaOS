@@ -3,12 +3,15 @@ import type { Workspace } from "../lib/api";
 /*
  * Saves the boards shortly after they change. One save runs at a time, so an older one can never land last.
  * Until the server has a change, a copy stays on this computer, so closing or reloading the app loses nothing.
+ * Each company and account has its own copy: every local server knows its founder by the same id.
  */
 
 const KEY = "fundaos.unsavedBoards";
 const DELAY_MS = 600;
 
 interface Unsaved {
+  /** The server and account it belongs to. */
+  place: string;
   user: string;
   /** Versions the server may have right now. With any other, the boards were changed or reset elsewhere. */
   known: (string | null)[];
@@ -29,9 +32,11 @@ export interface Handlers {
 
 const newRev = () => Math.random().toString(36).slice(2, 12);
 
-export function createSaver(put: (ws: Workspace) => Promise<{ workspace: Workspace }>, store: Store) {
+/** `place` names the server and account that requests go to right now. */
+export function createSaver(put: (ws: Workspace) => Promise<{ workspace: Workspace }>, store: Store, place: () => string = () => "") {
   let unsaved: Unsaved | null = null;
   let known: (string | null)[] = [];
+  let knownFor = "";
   let running: Promise<void> | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let handlers: Handlers | null = null;
@@ -40,27 +45,30 @@ export function createSaver(put: (ws: Workspace) => Promise<{ workspace: Workspa
     known = [...known.filter((k) => k !== rev), rev].slice(-4);
   }
 
+  const keyOf = (where: string, user: string) => `${KEY}:${where}:${user}`;
+
   function keep(next: Unsaved | null) {
+    const last = unsaved;
     unsaved = next;
     try {
-      if (next) store.setItem(KEY, JSON.stringify(next));
-      else store.removeItem(KEY);
+      if (next) store.setItem(keyOf(next.place, next.user), JSON.stringify(next));
+      else if (last) store.removeItem(keyOf(last.place, last.user));
     } catch {
       /* storage is full: the normal save still runs */
     }
   }
 
-  function stored(): Unsaved | null {
+  function stored(user: string): Unsaved | null {
     try {
-      return JSON.parse(store.getItem(KEY) ?? "null") as Unsaved | null;
+      return JSON.parse(store.getItem(keyOf(place(), user)) ?? "null") as Unsaved | null;
     } catch {
       return null;
     }
   }
 
   function find(me: Owner): Unsaved | null {
-    const found = unsaved ?? stored();
-    return found?.user === me.id && found.known.includes(me.workspace?.rev ?? null) ? found : null;
+    const found = unsaved?.user === me.id && unsaved.place === place() ? unsaved : stored(me.id);
+    return found?.known.includes(me.workspace?.rev ?? null) ? found : null;
   }
 
   async function send(ws: Workspace): Promise<Workspace> {
@@ -74,7 +82,9 @@ export function createSaver(put: (ws: Workspace) => Promise<{ workspace: Workspa
   }
 
   async function push() {
-    while (unsaved) {
+    // After a switch to another company or account, the copy waits on this computer until the founder is back.
+    while (unsaved && unsaved.place === place()) {
+      const told = handlers;
       clearTimeout(timer);
       timer = undefined;
       remember(unsaved.ws.rev ?? null);
@@ -83,10 +93,10 @@ export function createSaver(put: (ws: Workspace) => Promise<{ workspace: Workspa
       try {
         const saved = await send(sending.ws);
         if (unsaved === sending) keep(null);
-        else if (unsaved) keep({ ...unsaved, known });
-        handlers?.onSaved(saved);
+        else if (unsaved?.place === sending.place && unsaved.user === sending.user) keep({ ...unsaved, known });
+        told?.onSaved(saved);
       } catch (e) {
-        handlers?.onError(e as Error);
+        told?.onError(e as Error);
         // Kept for the next change, the next visit to Home, or when the server is back.
         return;
       }
@@ -107,20 +117,34 @@ export function createSaver(put: (ws: Workspace) => Promise<{ workspace: Workspa
     /** Picks up a change from before a reload, and forgets one that no longer fits what the server has. */
     resume(me: Owner, h: Handlers) {
       handlers = h;
+      const here = keyOf(place(), me.id);
+      if (here !== knownFor) known = [];
+      knownFor = here;
       const found = find(me);
       if (found) {
         known = found.known;
         unsaved = found;
         void flush();
-      } else if (unsaved || stored()) {
-        keep(null);
+      } else {
+        clearTimeout(timer);
+        unsaved = null; // one from another company or account keeps its copy
+        this.forget(me.id);
       }
+    },
+
+    /** Drops what isn't saved yet, for when the company it belongs to starts over. */
+    forget(user: string) {
+      if (unsaved?.user === user && unsaved.place === place()) {
+        clearTimeout(timer);
+        unsaved = null;
+      }
+      store.removeItem(keyOf(place(), user));
     },
 
     schedule(me: Owner, ws: Workspace, h: Handlers) {
       handlers = h;
       remember(me.workspace?.rev ?? null);
-      keep({ user: me.id, known, ws: { ...ws, rev: newRev() } });
+      keep({ place: place(), user: me.id, known, ws: { ...ws, rev: newRev() } });
       clearTimeout(timer);
       timer = setTimeout(() => void flush(), DELAY_MS);
     },
@@ -130,11 +154,24 @@ export function createSaver(put: (ws: Workspace) => Promise<{ workspace: Workspa
     /** Saves right away and says whether it worked. `ws` has to start from `current`. */
     async saveNow(ws: Workspace): Promise<{ workspace: Workspace }> {
       clearTimeout(timer);
-      await running;
-      const workspace = await send({ ...ws, rev: newRev() });
-      clearTimeout(timer);
-      keep(null);
-      return { workspace };
+      while (running) await running;
+      const before = unsaved;
+      const next = { ...ws, rev: newRev() };
+      remember(next.rev);
+      const sending = send(next);
+      running = sending.then(
+        () => undefined,
+        () => undefined,
+      );
+      try {
+        const workspace = await sending;
+        if (unsaved === before) keep(null);
+        else if (unsaved) keep({ ...unsaved, known });
+        return { workspace };
+      } finally {
+        running = null;
+        if (unsaved !== before) void flush(); // changed on Home while this was on its way
+      }
     },
   };
 }

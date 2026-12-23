@@ -1,5 +1,7 @@
 import { api } from "../lib/api";
+import { signedInAs } from "../lib/auth";
+import { serverName } from "../lib/server";
 import { createSaver } from "./save";
 
 /** The one saver for the whole app. Home, the inbox and the command bar all read the boards from it. */
-export const saver = createSaver((ws) => api.saveWorkspace(ws), localStorage);
+export const saver = createSaver((ws) => api.saveWorkspace(ws), localStorage, () => `${serverName()}:${signedInAs()}`);
