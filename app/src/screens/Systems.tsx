@@ -20,6 +20,7 @@ export default function Systems() {
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [addError, setAddError] = useState<Error | null>(null);
+  const none = data?.monitors.length === 0;
   const incidentId = params.get("incident");
 
   async function checkNow() {
@@ -53,30 +54,35 @@ export default function Systems() {
       <PageHeader
         title="Systems"
         actions={
-          <>
-            <Button onClick={() => setAdding((v) => !v)}>
-              <Plus className="h-4 w-4" /> Add website
-            </Button>
-            <Button onClick={checkNow} disabled={checking}>
-              <RefreshCw className={cn("h-4 w-4", checking && "animate-spin")} /> Check now
-            </Button>
-          </>
+          !none && (
+            <>
+              <Button onClick={() => setAdding((v) => !v)}>
+                <Plus className="h-4 w-4" /> Add website
+              </Button>
+              <Button onClick={checkNow} disabled={checking}>
+                <RefreshCw className={cn("h-4 w-4", checking && "animate-spin")} /> Check now
+              </Button>
+            </>
+          )
         }
       />
       <div className="mx-8 space-y-6">
-        {adding && (
+        {(adding || none) && (
           <Card className="p-4">
             <form onSubmit={add} className="flex flex-wrap items-center gap-2">
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Name (e.g. Website)"
+                aria-label="Name"
                 className="w-48 rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:outline-none"
               />
               <input
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
+                autoFocus
                 placeholder="https://yourstartup.com"
+                aria-label="Website or API address"
                 required
                 className="min-w-64 flex-1 rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:outline-none"
               />
@@ -85,6 +91,7 @@ export default function Systems() {
               </Button>
             </form>
             <ErrorNote error={addError} className="mt-3" />
+            {none && <p className="mt-3 text-[12px] text-subtle">FundaOS opens it every minute, and tells you here and in your brief when it's down.</p>}
           </Card>
         )}
 
@@ -99,10 +106,6 @@ export default function Systems() {
               </Card>
             ))}
           </div>
-        )}
-
-        {data && data.monitors.length === 0 && (
-          <Card className="px-5 py-6 text-sm text-muted">Add your website or API address and FundaOS will check it every minute.</Card>
         )}
 
         <div className="grid gap-3 md:grid-cols-2">
