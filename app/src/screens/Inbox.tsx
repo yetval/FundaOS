@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Clock, PenLine, RefreshCw, Search, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import EmailDetail from "../components/inbox/EmailDetail";
 import { useSearch } from "../components/inbox/useSearch";
 import { Bone, Button, ErrorNote, Kbd, PageHeader } from "../components/ui";
@@ -10,6 +10,7 @@ import { useApp } from "../lib/app";
 import { changeEmail, fetchEmail, loadInbox, loadMail, placeOf, refreshMail, syncInbox, takeOut, useInbox, useMail, warmEmail, type EmailChange, type Place } from "../lib/inbox";
 import { useKeys } from "../lib/keys";
 import { useReconnect } from "../lib/online";
+import { settingsLink } from "../lib/settings";
 import { whenLabel } from "../lib/snooze";
 import { cn, timeAgo } from "../lib/utils";
 
@@ -28,6 +29,7 @@ const senderOf = (e: EmailSummary) => e.from_name || e.from_email || "Email";
 
 export default function Inbox() {
   const { me, chatOpen, commandOpen } = useApp();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const emails = useInbox();
   const snoozed = useMail("snoozed");
@@ -236,6 +238,21 @@ export default function Inbox() {
   );
 
   const listError = searching ? searchError : error;
+  const unconnected = error instanceof ApiError && error.code === "not_connected";
+  const connect = <Button onClick={() => navigate(settingsLink("gmail"))}>Connect Gmail</Button>;
+
+  // Nothing to sort, search or open yet. Mail from an account that was connected before still shows below.
+  if (unconnected && emails?.length === 0) {
+    return (
+      <div>
+        <PageHeader title="Inbox" />
+        <div className="mx-8 max-w-md">
+          <p className="mb-4 text-[13px] leading-relaxed text-muted">Connect Gmail to see who needs a reply first, with a draft for each. Nothing sends until you press Send.</p>
+          {connect}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="relative flex h-full flex-col">
@@ -274,8 +291,15 @@ export default function Inbox() {
         }
       />
       {error && !(emails && isOffline(error)) && (
-        <div className="px-8 pb-3">
-          <ErrorNote error={error instanceof ApiError && error.code === "not_connected" ? "Gmail isn't connected yet. Connect it in Settings." : error} />
+        <div className="flex items-center gap-4 px-8 pb-3">
+          {unconnected ? (
+            <>
+              <p className="text-[13px] text-muted">Gmail isn't connected, so no new mail arrives.</p>
+              {connect}
+            </>
+          ) : (
+            <ErrorNote error={error} className="flex-1" />
+          )}
         </div>
       )}
 
