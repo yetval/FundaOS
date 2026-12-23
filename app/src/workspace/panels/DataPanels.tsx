@@ -20,7 +20,7 @@ function Empty({ children }: { children: React.ReactNode }) {
 function SetUp({ to, action, children }: { to: string; action: string; children: React.ReactNode }) {
   const navigate = useNavigate();
   return (
-    <div className="flex h-full flex-wrap content-start items-center gap-x-4 gap-y-3 overflow-y-auto px-5 pb-4">
+    <div className="flex h-full flex-col items-start gap-3 overflow-y-auto px-5 pb-4 *:shrink-0">
       <p className="max-w-sm text-[13px] leading-relaxed text-subtle">{children}</p>
       <Button onClick={() => navigate(to)}>{action}</Button>
     </div>
@@ -225,7 +225,7 @@ export function RunwayPanel() {
   if (metrics.error) return <ErrorNote error={metrics.error} className="m-4" />;
   if (!m) return <LoadingNumbers count={1} />;
   const now = startingPoint(m);
-  if (!now) return <SetUp to={settingsLink("company")} action="Add your numbers">Add your cash and monthly expenses to see how long the money lasts.</SetUp>;
+  if (!now) return <SetUp to={settingsLink("company")} action="Add cash and expenses">See how long your money lasts.</SetUp>;
   // "What if we hire", starting today. The runway page keeps a full plan.
   const { cash, burn } = now;
   const extra = hires * cost;

@@ -61,7 +61,7 @@ CONNECT = {
     "stripe": ("Connect Stripe", "Then your brief covers revenue, new customers and churn."),
     "gmail": ("Connect Gmail", "Then your brief starts with who needs a reply."),
     "calendar": ("Connect Google Calendar", "Then your brief lists today's meetings."),
-    "company": ("Add your cash and monthly costs", "Then your brief warns you when runway gets short."),
+    "company": ("Add cash and expenses", "Then your brief warns you when runway gets short."),
     "github": ("Connect GitHub", "Then your brief says what shipped."),
 }
 CHECKED = {"gmail": "email", "stripe": "revenue", "company": "cash", "github": "code", "sites": "sites"}

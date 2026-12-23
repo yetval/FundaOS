@@ -195,7 +195,7 @@ export default function Runway() {
           <p className="mb-4 text-[13px] leading-relaxed text-muted">Runway needs two numbers: cash in the bank and what you spend in a month. Connect Mercury to have both filled in and kept current.</p>
           <div className="flex gap-2">
             <Button variant="primary" onClick={() => navigate(settingsLink("company"))}>
-              Add your numbers
+              Add cash and expenses
             </Button>
             <Button onClick={() => navigate(settingsLink("mercury"))}>Connect Mercury</Button>
           </div>
