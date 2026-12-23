@@ -426,12 +426,12 @@ def cam_state(f):
     y = plane_y(f)-gap
     hgt = .33+.24*dz+.10*sm(.05, .3, t)+5.3*sm(.42, 1.10, t)/sm(.42, 1.10, 1.)
     x = lerp(X, .55, sm(.0, .6, t))+.35*sm(.6, 1., t)
-    yaw = lerp(lerp(9.0, 6.6, dz) if not VERT else lerp(5.2, 4.4, dz), 0., sm(.0, .55, t))+1.2*sm(.6, 1, t)
-    pitch = lerp(lerp(.5, 1.2, dz), -2.6, sm(.3, 1., t)) if not VERT else lerp(-6.0+3.2*dz, -7.0, sm(.0, 1., t))
+    yaw = lerp(lerp(9.0, 6.6, dz) if not VERT else lerp(6.6, 5.6, dz), 0., sm(.0, .55, t))+1.2*sm(.6, 1, t)
+    pitch = lerp(lerp(.5, 1.2, dz), -2.6, sm(.3, 1., t)) if not VERT else lerp(5.4, 4.6, sm(.0, .8, t))
     shake = .16*sm(.05, .3, t)*(1-.5*sm(.5, 1, t))
     yaw += shake*(math.sin(f*1.1)+.6*math.sin(f*1.93+2)); pitch += shake*(math.sin(f*1.37+1)+.5*math.sin(f*2.3))
     lens = lerp(L, 27, sm(.0, .5, t))
-    if VERT: lens *= .88
+    if VERT: lens *= lerp(2.25, 1.9, sm(.0, .8, t))
     p = Vector((x, y, gzf(max(y, 0))+hgt)); pd = (plane_state(f)[0]-p).length
     rack = sm(44, 54, f)*(1-sm(80, 92, f)); foc = 1/lerp(1/max(.5, pd-.25), 1/70., rack)
     fst = lerp(2.6, 3.5, sm(.1, .5, t))
