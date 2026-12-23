@@ -1,13 +1,13 @@
 import { Plus, RefreshCw, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bone, Button, Card, ErrorNote, PageHeader } from "../components/ui";
+import { Bone, Button, Card, CardTitle, ErrorNote, PageHeader } from "../components/ui";
 import { api, isOffline, type Investor, type Raise as RaiseData, type Round, type Stage } from "../lib/api";
 import { dateAfter, EMPTY_PLAN, forecast, forecastText, monthKey, startingPoint } from "../lib/runway";
 import { settingsLink } from "../lib/settings";
 import { useAsync } from "../lib/useAsync";
 import { cn, money, parseAmount, timeAgo } from "../lib/utils";
-import { useRaise } from "../workspace/panels/RolePanels";
+import { openInvestors, useRaise } from "../workspace/panels/RolePanels";
 
 const ROUNDS: Round[] = ["Pre-seed", "Seed", "Series A", "Series B", "Series C", "Bridge"];
 const STAGES: { id: Stage; name: string }[] = [
@@ -100,7 +100,7 @@ export default function Raise() {
     );
   }
 
-  const open = data.investors.filter((i) => i.stage !== "passed");
+  const open = openInvestors(data);
   const passed = data.investors.filter((i) => i.stage === "passed");
   const now = metrics.data ? startingPoint(metrics.data) : null;
   const left = now && forecast(now, EMPTY_PLAN, today);
@@ -117,7 +117,7 @@ export default function Raise() {
           </Button>
         }
       />
-      <div className="mx-8 grid max-w-6xl items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="mx-8 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="grid min-w-0 gap-4">
           {noMail && (
             <Card className="p-5">
@@ -129,27 +129,29 @@ export default function Raise() {
           )}
           <ErrorNote error={saveError ?? problem} />
           <Card className="py-5">
-            <div className="flex items-center justify-between px-5">
-              <h2 className="text-sm font-medium text-fg">Who is likely to invest</h2>
+            <div className="flex items-center justify-between pl-6 pr-4">
+              <CardTitle>Who is likely to invest</CardTitle>
               <Button variant="ghost" onClick={() => setAdding(!adding)} aria-expanded={adding}>
                 <Plus className="h-3.5 w-3.5" /> Add an investor
               </Button>
             </div>
             {adding && <AddInvestor onAdd={(patch) => save(() => api.changeInvestor(patch))} onClose={() => setAdding(false)} />}
-            {open.length === 0 && <p className="px-5 pt-3 text-sm text-subtle">{scanning ? "Looking through your email…" : "No investors yet. They show up here when they write to you."}</p>}
-            <ul className="mt-2 divide-y divide-[rgb(var(--border))]">
+            {open.length === 0 && <p className="px-6 pt-3 text-sm text-subtle">{scanning ? "Looking through your email…" : "No investors yet. They show up here when they write to you."}</p>}
+            <ul className="mt-2 px-3">
               {open.map((i) => (
                 <InvestorRow key={i.email} investor={i} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
               ))}
             </ul>
-            <p className="px-5 pt-3 text-xs leading-relaxed text-subtle">
+            <p className="px-6 pt-3 text-xs leading-relaxed text-subtle">
               Ranked by how far you've got with them and how recently they wrote. It's a guide for who to call next, not a forecast.
             </p>
           </Card>
           {passed.length > 0 && (
             <Card className="py-5">
-              <h2 className="px-5 text-sm font-medium text-fg">Passed this time</h2>
-              <ul className="mt-2 divide-y divide-[rgb(var(--border))]">
+              <div className="px-6">
+                <CardTitle>Passed this time</CardTitle>
+              </div>
+              <ul className="mt-2 px-3">
                 {passed.map((i) => (
                   <InvestorRow key={i.email} investor={i} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
                 ))}
@@ -158,8 +160,8 @@ export default function Raise() {
           )}
         </div>
 
-        <Card className="p-5">
-          <h2 className="text-sm font-medium text-fg">The round</h2>
+        <Card className="p-6">
+          <CardTitle>The round</CardTitle>
           <label className="mt-4 block text-xs text-subtle">
             Round
             <select value={data.round.value ?? ""} onChange={(e) => void save(() => api.changeRaise({ round: (e.target.value || null) as Round | null }))} className={cn(field, "mt-1 block w-full")}>
@@ -180,7 +182,7 @@ export default function Raise() {
             <Origin of={data.target} reset={() => void save(() => api.changeRaise({ target: null }))} />
           </p>
 
-          <div className="mt-5 border-t border-base pt-4">
+          <div className="mt-7">
             <div className="tabular text-2xl font-medium tracking-[-0.03em] text-fg">{money(data.committed)}</div>
             <div className="text-xs text-subtle">committed{data.target.value ? ` of ${money(data.target.value)}` : ""}</div>
             {data.target.value !== null && data.target.value > 0 && (
@@ -191,7 +193,7 @@ export default function Raise() {
           </div>
 
           {left && (
-            <div className="mt-5 space-y-1 border-t border-base pt-4 text-sm leading-relaxed text-muted">
+            <div className="mt-7 space-y-1 text-sm leading-relaxed text-muted">
               <p>
                 Runway today: <span className="tabular text-fg">{forecastText(left)}</span>
               </p>
@@ -221,20 +223,29 @@ export default function Raise() {
 type Patch = Omit<Parameters<typeof api.changeInvestor>[0], "email">;
 
 function InvestorRow({ investor: i, onChange }: { investor: Investor; onChange: (patch: Patch) => void }) {
+  const navigate = useNavigate();
   const who = i.name || i.email;
   return (
-    <li className="group/row flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
+    <li className="group/row flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl py-2.5 pl-3 pr-1 transition-colors duration-150 focus-within:bg-base-3 hover:bg-base-3">
       <div className="min-w-48 flex-1">
         <div className="truncate text-sm font-medium text-fg" title={i.email}>
           {who}
           {i.firm && <span className="font-normal text-subtle"> · {i.firm}</span>}
         </div>
-        <div className="truncate text-xs text-subtle">
-          {i.next_step ? `Next: ${i.next_step}` : i.last?.subject ?? i.email}
+        <div className="truncate text-xs text-subtle" title={i.next_step ?? i.last?.subject ?? undefined}>
+          {i.last ? (
+            <button onClick={() => navigate(`/inbox?id=${encodeURIComponent(i.last!.id)}`)} title="Open the email" className="hover:text-fg hover:underline hover:underline-offset-4">
+              {i.next_step ? `Next: ${i.next_step}` : (i.last.subject ?? "No subject")}
+            </button>
+          ) : i.next_step ? (
+            `Next: ${i.next_step}`
+          ) : (
+            i.email
+          )}
           {i.last?.at && ` · ${timeAgo(i.last.at)}`}
         </div>
       </div>
-      <span className="w-20 text-xs text-muted">{i.stage === "passed" ? "" : i.likelihood}</span>
+      <span className="w-20 text-xs text-muted">{i.stage === "passed" || i.stage === "committed" ? "" : i.likelihood}</span>
       {i.stage === "committed" && <Amount value={i.amount ?? null} label={`Amount from ${who}`} onSave={(amount) => onChange({ amount: amount ?? 0 })} className="w-28 text-right" />}
       {i.stage !== "committed" && <span aria-hidden className="hidden w-28 lg:block" />}
       <select value={i.stage} onChange={(e) => onChange({ stage: e.target.value as Stage })} aria-label={`Stage of ${who}`} className={cn(field, "w-36")}>
@@ -248,7 +259,7 @@ function InvestorRow({ investor: i, onChange }: { investor: Investor; onChange: 
         onClick={() => onChange({ hidden: true })}
         title="Not an investor"
         aria-label={`${who} is not an investor`}
-        className="rounded-md p-1 text-subtle opacity-0 hover:bg-base-3 hover:text-fg focus-visible:opacity-100 group-hover/row:opacity-100"
+        className="rounded-md p-1.5 text-subtle opacity-0 hover:bg-base-4 hover:text-fg focus-visible:opacity-100 group-hover/row:opacity-100"
       >
         <X className="h-3.5 w-3.5" />
       </button>

@@ -2,39 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppMark } from "../../components/AppPicker";
 import { TIERS } from "../../components/AiModels";
-import { Bone, Button, ErrorNote } from "../../components/ui";
+import { Button, ErrorNote } from "../../components/ui";
 import { api, ApiError, type AiState, type Raise } from "../../lib/api";
 import { settingsLink } from "../../lib/settings";
 import { useAsync } from "../../lib/useAsync";
+import { Loading, SetUp } from "./shared";
 import { cn, money, openExternal, parseAmount, timeAgo } from "../../lib/utils";
 
 /* The panels that belong to a role: issues and AI tokens for the engineer, leads and the raise for go-to-market. */
 
 const row = "flex w-full items-start gap-3 rounded-xl px-3 py-2 text-left transition-colors duration-150 hover:bg-base-3";
-const heading = "px-2 pb-1 pt-3 text-xs text-subtle first:pt-0";
-
-function Loading() {
-  return (
-    <div className="appear-late space-y-4 px-6 pt-1" aria-busy="true" aria-label="Loading">
-      {[78, 62, 70].map((w) => (
-        <div key={w} className="space-y-2">
-          <Bone style={{ width: `${w}%` }} />
-          <Bone className="h-2.5" style={{ width: `${w - 25}%` }} />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function SetUp({ to, action, children }: { to: string; action: string; children: React.ReactNode }) {
-  const navigate = useNavigate();
-  return (
-    <div className="flex h-full flex-col items-start gap-3 overflow-y-auto px-6 pb-4 *:shrink-0">
-      <p className="max-w-sm text-sm leading-relaxed text-subtle">{children}</p>
-      <Button onClick={() => navigate(to)}>{action}</Button>
-    </div>
-  );
-}
+const heading = "px-3 pb-1 pt-3 text-xs text-subtle first:pt-0";
 
 // ---- Issues ----
 
@@ -77,13 +55,13 @@ export function IssuesPanel() {
         </button>
       ))}
       <div className={heading}>{github.connected ? `GitHub${github.issues.length ? ", newest first" : ""}` : "GitHub isn't linked"}</div>
-      <ErrorNote error={github.error} className="mx-2" />
+      <ErrorNote error={github.error} className="mx-3" />
       {!github.connected && (
-        <Button className="mx-2 mt-1" onClick={() => navigate(settingsLink("github"))}>
+        <Button className="mx-3 mt-1" onClick={() => navigate(settingsLink("github"))}>
           Link GitHub
         </Button>
       )}
-      {github.connected && !github.error && !github.issues.length && <p className="px-2 text-sm text-subtle">No open issues.</p>}
+      {github.connected && !github.error && !github.issues.length && <p className="px-3 text-sm text-subtle">No open issues.</p>}
       {github.issues.map((i) => (
         <button key={`${i.repo}#${i.number}`} onClick={() => void openExternal(i.url)} className={row}>
           <span className="min-w-0 flex-1">
@@ -128,13 +106,13 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
 
   return (
     <div className="px-6">
-      <div className="tabular text-[32px] font-medium leading-tight tracking-[-0.03em] text-fg">{tokens(usage.left ?? usage.used)}</div>
+      <div className="tabular text-3xl font-medium leading-tight tracking-[-0.03em] text-fg">{tokens(usage.left ?? usage.used)}</div>
       <div className="text-sm text-muted">
         {usage.left === null ? "tokens used this month" : `tokens left, ${usage.days_left} ${usage.days_left === 1 ? "day" : "days"} to go`}
       </div>
       {usage.budget !== null && (
-        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-base-3" role="img" aria-label={`${Math.round(share)}% of the budget used`}>
-          <div className={cn("h-full rounded-full", share >= 100 ? "bg-bad" : "bg-fg")} style={{ width: `${share}%` }} />
+        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-base-3" role="img" aria-label={`${Math.round(100 - share)}% of the budget left`}>
+          <div className={cn("h-full rounded-full", share >= 100 ? "bg-bad" : "bg-fg")} style={{ width: `${share >= 100 ? 100 : 100 - share}%` }} />
         </div>
       )}
       <div className="tabular mt-2 text-xs leading-relaxed text-subtle">
@@ -257,7 +235,7 @@ export function LeadsPanel() {
           <span className="min-w-0 flex-1">
             <span className="flex items-baseline justify-between gap-2">
               <span className="truncate text-sm font-medium text-fg">{l.name}</span>
-              <span className="shrink-0 text-2xs text-subtle">{timeAgo(l.at)}</span>
+              <span className="shrink-0 text-xs text-subtle">{timeAgo(l.at)}</span>
             </span>
             <span className="block truncate text-xs text-subtle">{l.subject}</span>
             <span className="block truncate text-xs text-subtle">
@@ -320,7 +298,7 @@ export function RaisePanel() {
     );
   return (
     <div className="flex h-full flex-col overflow-y-auto px-6 pb-5">
-      <button onClick={() => navigate("/raise")} className="-mx-2 rounded-xl px-3 py-1 text-left transition-colors duration-150 hover:bg-base-3">
+      <button onClick={() => navigate("/raise")} className="-mx-3 rounded-xl px-3 py-1 text-left transition-colors duration-150 hover:bg-base-3">
         <span className="block text-2xl font-medium tracking-[-0.03em] text-fg">{data.round.value ?? "No round yet"}</span>
         <span className="tabular block text-sm text-muted">
           {data.target.value ? `${money(data.committed)} of ${money(data.target.value)} committed` : data.committed ? `${money(data.committed)} committed` : "Set a target on the raise page"}

@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createContext, useCallback, useContext, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { api, type ChatTurn, type Me, type Role } from "./api";
 import * as cache from "./cache";
 import { saver } from "../workspace/saver";
+import * as undo from "../workspace/undo";
 import { roleOf } from "../workspace/roles";
 
 interface AppState {
@@ -16,6 +17,9 @@ interface AppState {
   asking: boolean;
   ask: (question: string) => Promise<void>;
   resetChat: () => void;
+  /** Asked while an answer was on its way. It waits in the box to type in. */
+  held: string;
+  setHeld: (question: string) => void;
   commandOpen: boolean;
   setCommandOpen: (open: boolean) => void;
 }
@@ -28,6 +32,9 @@ export function AppProvider({ initialMe, children }: { initialMe: Me; children: 
   const [commandOpen, setCommandOpen] = useState(false);
   const [chat, setChat] = useState<ChatTurn[]>([]);
   const [asking, setAsking] = useState(false);
+  const [held, setHeld] = useState("");
+  // An answer that comes after "New conversation" belongs to the old one.
+  const talk = useRef(0);
 
   const refreshMe = useCallback(async () => {
     const next = await api.me();
@@ -41,6 +48,7 @@ export function AppProvider({ initialMe, children }: { initialMe: Me; children: 
       await saver.flush();
       if (saver.pending(me)) throw new Error("Your boards aren't saved yet, so the view stayed as it is. Try again in a moment.");
       const updated = await api.updateMe({ role });
+      undo.endAll(); // each role has its own boards, with the same ids
       cache.clear(); // the brief is written for the role
       setMe((now) => ({ ...updated, server: now?.server }));
     },
@@ -50,18 +58,24 @@ export function AppProvider({ initialMe, children }: { initialMe: Me; children: 
   const ask = useCallback(
     async (question: string) => {
       const q = question.trim();
-      if (!q || asking) return;
+      if (!q) return;
+      if (asking) {
+        setHeld(q);
+        setChatOpen(true);
+        return;
+      }
+      const mine = talk.current;
       const history = chat;
       setChat([...history, { role: "user", content: q }]);
       setChatOpen(true);
       setAsking(true);
       try {
         const { answer, sources, team } = await api.ask(q, history);
-        setChat((c) => [...c, { role: "assistant", content: answer || "I couldn't find an answer.", sources, team }]);
+        if (talk.current === mine) setChat((c) => [...c, { role: "assistant", content: answer || "I couldn't find an answer.", sources, team }]);
       } catch (e) {
-        setChat((c) => [...c, { role: "assistant", content: `Sorry, that failed: ${(e as Error).message}`, needsKey: me?.server?.ai_enabled === false }]);
+        if (talk.current === mine) setChat((c) => [...c, { role: "assistant", content: `Sorry, that failed: ${(e as Error).message}`, needsKey: me?.server?.ai_enabled === false }]);
       } finally {
-        setAsking(false);
+        if (talk.current === mine) setAsking(false);
       }
     },
     [asking, chat, me?.server?.ai_enabled],
@@ -79,7 +93,13 @@ export function AppProvider({ initialMe, children }: { initialMe: Me; children: 
         chat,
         asking,
         ask,
-        resetChat: () => setChat([]),
+        resetChat: () => {
+          talk.current += 1;
+          setChat([]);
+          setAsking(false);
+        },
+        held,
+        setHeld,
         commandOpen,
         setCommandOpen,
       }}

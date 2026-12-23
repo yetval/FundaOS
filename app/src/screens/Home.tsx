@@ -8,13 +8,17 @@ import { Button, ErrorNote } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { api, isOffline, type BusinessType, type Role, type WorkspacePanel } from "../lib/api";
 import { useApp } from "../lib/app";
-import { useKeys } from "../lib/keys";
+import { isTyping, useKeys } from "../lib/keys";
 import { useReconnect } from "../lib/online";
 import { cn, greeting } from "../lib/utils";
 import CardMenu from "../workspace/CardMenu";
-import { readingOrder, resized, tintOf, titleHidden } from "../workspace/look";
+import { canMove, moved, readingOrder, resized, tidied, type Direction } from "../workspace/arrange";
+import { OnBoard } from "../workspace/onBoard";
+import { tintOf, titleHidden } from "../workspace/look";
+import { useMoreBelow } from "../workspace/useMoreBelow";
 import { BoardBar, NewBoard } from "../workspace/BoardBar";
 import {
+  MAX_BOARDS,
   MAX_PANELS,
   activeBoard,
   addBoard,
@@ -43,7 +47,6 @@ import {
   PANELS,
   buildWorkspace,
   newPanelId,
-  pack,
   suggestedPanels,
   type PanelDef,
 } from "../workspace/catalog";
@@ -105,6 +108,9 @@ function PanelFrame({
   onDuplicate,
   onRename,
   onWidth,
+  canMove,
+  onMove,
+  onLook,
   setConfig,
   offerUndo,
 }: PanelProps & {
@@ -115,6 +121,10 @@ function PanelFrame({
   onDuplicate?: () => void;
   onRename: (title: string) => void;
   onWidth: (w: number) => void;
+  canMove: (to: Direction) => boolean;
+  onMove: (to: Direction) => void;
+  /** Called before the color, title or name changes. */
+  onLook: () => void;
 }) {
   const navigate = useNavigate();
   const def = PANEL_BY_TYPE[panel.type];
@@ -123,6 +133,8 @@ function PanelFrame({
   const title = panel.title || def?.name || panel.type;
   const full = FULL_PAGE[panel.type];
   const bare = titleHidden(panel) && !editing;
+  const body = useRef<HTMLDivElement>(null);
+  const more = useMoreBelow(body);
   const shy = "opacity-0 focus-visible:opacity-100 group-hover/panel:opacity-100";
 
   const menu = (
@@ -133,8 +145,16 @@ function PanelFrame({
       tint={tintOf(panel)}
       bare={titleHidden(panel)}
       onWidth={onWidth}
-      onTint={(tint) => setConfig({ tint })}
-      onBare={() => setConfig({ bare: !titleHidden(panel) })}
+      canMove={canMove}
+      onMove={onMove}
+      onTint={(tint) => {
+        onLook();
+        setConfig({ tint });
+      }}
+      onBare={() => {
+        onLook();
+        setConfig({ bare: !titleHidden(panel) });
+      }}
       onRename={() => setEditing(true)}
       onRemove={onRemove}
       onDuplicate={onDuplicate}
@@ -157,7 +177,10 @@ function PanelFrame({
             onMouseDown={(e) => e.stopPropagation()}
             onBlur={(e) => {
               setEditing(false);
-              onRename(e.target.value.trim());
+              const name = e.target.value.trim();
+              if (name === title) return;
+              onLook();
+              onRename(name);
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
@@ -172,7 +195,7 @@ function PanelFrame({
         )}
         <div className={cn("panel-no-drag z-20", bare ? "absolute right-3 top-3" : "relative")}>{menu}</div>
       </div>
-      <div className="panel-no-drag min-h-0 flex-1">
+      <div ref={body} className={cn("panel-no-drag relative min-h-0 flex-1", more && "card-more")}>
         {Body ? <Body panel={panel} setConfig={setConfig} offerUndo={offerUndo} /> : <div className="px-6 text-sm text-subtle">This card isn't available in this version.</div>}
       </div>
       {customizing && <div aria-hidden className="panel-drag absolute inset-0 z-10 cursor-grab active:cursor-grabbing" />}
@@ -235,8 +258,8 @@ function PanelLibrary({
           </label>
           <div className="ml-auto flex items-center gap-2">
             {full && <span className="text-sm text-muted">This board has {MAX_PANELS} cards, the most it can hold.</span>}
-            <Button variant="ghost" onClick={onReset}>
-              Start over with this layout
+            <Button variant="ghost" onClick={onReset} title="Swaps every card on this board for the suggested ones. You can undo it.">
+              Replace all cards
             </Button>
             <button onClick={onClose} title="Close" className="rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
               <X className="h-4 w-4" />
@@ -301,9 +324,12 @@ export default function Home() {
   const meRef = useRef(me);
   meRef.current = me;
 
+  const ownRev = useRef(me?.workspace?.rev);
+
   const handlers = useMemo(
     () => ({
       onSaved: (workspace: ReturnType<typeof toWorkspace>) => {
+        ownRev.current = workspace.rev;
         setMe((now) => now && { ...now, workspace });
         setError(null);
       },
@@ -334,6 +360,20 @@ export default function Home() {
   }, [handlers]);
   useReconnect(() => void saver.flush());
 
+  // Saved by something other than this screen, such as "Fix with AI" adding a terminal. Without this,
+  // the next change here would save the older boards over it.
+  const rev = me?.workspace?.rev;
+  useEffect(() => {
+    const owner = meRef.current;
+    if (!owner?.workspace || rev === ownRev.current || saver.pending(owner)) return;
+    ownRev.current = rev;
+    const had = new Set(docRef.current.boards.flatMap((b) => b.panels.map((p) => p.id)));
+    const next = toBoards(owner.workspace);
+    docRef.current = next;
+    setDoc(next);
+    if (activeBoard(next).panels.some((p) => !had.has(p.id))) containerRef.current?.closest("main")?.scrollTo({ top: 0, behavior: "smooth" });
+  }, [rev]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const to = params.get("board");
     if (to) openBoard(to);
@@ -341,6 +381,12 @@ export default function Home() {
     if (params.get("newboard") === "1") setSheet("board");
     if (params.size > 0) setParams({}, { replace: true });
   }, [params, setParams]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const types = useMemo(() => new Set(board.panels.map((p) => p.type)), [board.panels]);
+  const inOrder = useMemo(() => {
+    const at = new Map(readingOrder(board.layout).map((l, n) => [l.i, n]));
+    return [...board.panels].sort((a, b) => (at.get(a.id) ?? 99) - (at.get(b.id) ?? 99));
+  }, [board]);
 
   const layout = useMemo(
     () =>
@@ -352,13 +398,13 @@ export default function Home() {
   );
 
   /** Brings a new panel into view, ready to type in when that is what it's for. */
-  const showPanel = (id: string, type: string) =>
+  const showPanel = (id: string, type = "") =>
     window.setTimeout(() => {
       const el = document.getElementById(`panel-${id}`);
-      const field = TYPE_FIRST.has(type) ? el?.querySelector<HTMLElement>("input, textarea") : null;
-      (field ?? el)?.focus({ preventScroll: true });
+      const field = TYPE_FIRST.has(type) ? el?.querySelector<HTMLElement>("input:not([type=checkbox]), textarea") : null;
+      if (type) (field ?? el)?.focus({ preventScroll: true });
       // The board is still growing to fit it. Scrolling now would stop short.
-      window.setTimeout(() => el?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 200);
+      if (type) window.setTimeout(() => el?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 200);
     }, 150);
 
   // ---- Panels ----
@@ -366,8 +412,8 @@ export default function Home() {
   function add(def: PanelDef) {
     const id = newPanelId(def.type);
     update((d) => changeBoard(d, d.active, (b) => addPanel(b, { id, type: def.type, title: null, config: {} }, def)));
-    setSheet(null);
-    showPanel(id, def.type);
+    // The list stays open, for the next one. What was added gets its tick there.
+    showPanel(id);
   }
 
   function duplicate(panel: WorkspacePanel) {
@@ -383,13 +429,51 @@ export default function Home() {
 
   const setConfig = (id: string, patch: Config) => patchPanel(id, (p) => ({ ...p, config: { ...p.config, ...patch } }));
 
-  const widen = (id: string, w: number) => update((d) => changeBoard(d, d.active, (b) => ({ ...b, layout: resized(b.layout, id, w) })));
+  // ---- Taking back a change to how the board looks: a move, a size, a color or a name ----
+
+  type Looks = { boardId: string; at: number; layout: Board["layout"]; looks: Map<string, { title?: string | null; tint: unknown; bare: unknown }> };
+  const history = useRef<Looks[]>([]);
+  const offeredAt = useRef(0);
+  const offer: typeof undo.offer = (removal, onGone) => {
+    offeredAt.current = performance.now();
+    undo.offer(removal, onGone);
+  };
+  const looksNow = (): Looks => {
+    const b = activeBoard(docRef.current);
+    return { boardId: b.id, at: performance.now(), layout: b.layout, looks: new Map(b.panels.map((p) => [p.id, { title: p.title, tint: p.config.tint, bare: p.config.bare }])) };
+  };
+  const remember = (before = looksNow()) => void (history.current = [...history.current.slice(-29), { ...before, at: performance.now() }]);
+
+  const minOf = (id: string) => PANEL_BY_TYPE[board.panels.find((p) => p.id === id)?.type ?? ""]?.minW ?? 2;
+  const arrange = (fn: (layout: Board["layout"]) => Board["layout"]) => update((d) => changeBoard(d, d.active, (b) => applyLayout(b, fn(b.layout))));
+  function widen(id: string, w: number) {
+    remember();
+    arrange((l) => resized(l, id, w, minOf));
+  }
+  function shift(id: string, to: Direction) {
+    if (!canMove(board.layout, id, to, minOf)) return;
+    remember();
+    arrange((l) => moved(l, id, to, minOf));
+  }
+
+  // Dragging changes the board as it goes. What it looked like before is kept when it really changed.
+  const held = useRef<Looks | null>(null);
+  const grab = () => void (held.current = looksNow());
+  function drop() {
+    const before = held.current;
+    held.current = null;
+    // The grid reports the new places right after this.
+    window.setTimeout(() => {
+      const now = activeBoard(docRef.current);
+      if (before && now.id === before.boardId && now.layout !== before.layout) remember(before);
+    }, 0);
+  }
 
   /** Closes every gap, with a way back to how it was. */
   function tidy() {
     const { id, layout: before } = activeBoard(docRef.current);
-    undo.offer({ label: "Cards tidied up", panels: [], putBack: (d) => changeBoard(setActive(d, id), id, (b) => applyLayout(b, before)) });
-    update((d) => changeBoard(d, id, (b) => applyLayout(b, pack(readingOrder(b.layout)))));
+    offer({ label: "Cards tidied up", panels: [], putBack: (d) => changeBoard(setActive(d, id), id, (b) => applyLayout(b, before)) });
+    update((d) => changeBoard(d, id, (b) => applyLayout(b, tidied(b.layout, minOf))));
   }
 
   function onLayoutChange(boardId: string, next: Layout) {
@@ -403,7 +487,7 @@ export default function Home() {
   function remove(panel: WorkspacePanel) {
     const before = activeBoard(docRef.current);
     if (!before.panels.some((p) => p.id === panel.id)) return;
-    undo.offer(
+    offer(
       {
         label: `${panel.title || PANEL_BY_TYPE[panel.type]?.name || "Card"} removed`,
         panels: before.panels.filter((p) => p.id === panel.id),
@@ -418,7 +502,7 @@ export default function Home() {
     const before = activeBoard(docRef.current);
     const { panels, layout: fresh } = buildWorkspace(business, role);
     const added = new Set(panels.map((p) => p.id));
-    undo.offer(
+    offer(
       {
         label: "Board replaced",
         panels: before.panels,
@@ -437,13 +521,13 @@ export default function Home() {
     const at = docRef.current.boards.findIndex((b) => b.id === id);
     const gone = docRef.current.boards[at];
     if (!gone || docRef.current.boards.length < 2) return;
-    undo.offer({ label: `${gone.name} removed`, panels: gone.panels, putBack: (d, panels) => putBackBoard(d, { ...gone, panels }, at) }, forget);
+    offer({ label: `${gone.name} removed`, panels: gone.panels, putBack: (d, panels) => putBackBoard(d, { ...gone, panels }, at) }, forget);
     update((d) => removeBoard(d, id));
   }
 
   function offerUndo(panelId: string, label: string, putBack: (config: Config) => Config) {
     const boardId = docRef.current.active;
-    undo.offer({
+    offer({
       label,
       panels: [],
       putBack: (d) => changePanel(setActive(d, boardId), panelId, (p) => ({ ...p, config: { ...p.config, ...putBack(p.config) } })),
@@ -451,13 +535,45 @@ export default function Home() {
   }
 
   function undoLast() {
+    const last = history.current[history.current.length - 1];
+    if (last && (!undo.latest() || last.at > offeredAt.current)) {
+      history.current = history.current.slice(0, -1);
+      update((d) =>
+        changeBoard(setActive(d, last.boardId), last.boardId, (b) => ({
+          ...applyLayout(b, last.layout),
+          panels: b.panels.map((p) => {
+            const was = last.looks.get(p.id);
+            return was ? { ...p, title: was.title, config: { ...p.config, tint: was.tint, bare: was.bare } } : p;
+          }),
+        })),
+      );
+      return;
+    }
     const before = docRef.current.boards.flatMap((b) => b.panels);
     update((d) => undo.take(d) ?? d);
     const here = new Set(docRef.current.boards.flatMap((b) => b.panels.map((p) => p.id)));
     forget(before.filter((p) => !here.has(p.id)));
   }
 
-  useKeys({ z: undoLast }, !chatOpen && !commandOpen);
+  const quiet = !chatOpen && !commandOpen;
+  useKeys({ z: undoLast, Escape: () => (sheet ? setSheet(null) : setCustomizing(false)) }, quiet);
+  const undoRef = useRef(undoLast);
+  undoRef.current = undoLast;
+  useEffect(() => {
+    if (!quiet) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || isTyping(e.target)) return;
+      e.preventDefault();
+      undoRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [quiet]);
+
+  // Outside Customize, Tab goes from card to card without stopping at three grips on each.
+  useEffect(() => {
+    document.querySelectorAll<HTMLElement>("#board .react-resizable-handle").forEach((grip) => (grip.tabIndex = customizing ? 0 : -1));
+  }, [customizing, board.panels, mounted]);
 
   // ---- Boards ----
 
@@ -468,6 +584,7 @@ export default function Home() {
   }
 
   function createBoard(name: string, from: BusinessType | null) {
+    if (docRef.current.boards.length >= MAX_BOARDS) return setError(new Error(`${MAX_BOARDS} boards is the most. Remove one first.`));
     update((d) => addBoard(d, name, from ? buildWorkspace(from) : { panels: [], layout: [] }));
     setSheet(null);
     window.setTimeout(() => document.getElementById(`tab-${docRef.current.active}`)?.focus(), 0);
@@ -492,7 +609,7 @@ export default function Home() {
       <div className="mb-7 flex min-h-9 items-center justify-between gap-4">
         <h1 className="text-2xl font-medium tracking-[-0.025em] text-fg">
           {customizing ? "Make it yours" : `${greeting()}${firstName ? `, ${firstName}` : ""}`}
-          {customizing && <span className="ml-3 text-sm font-normal tracking-normal text-subtle">Drag any card. Pull an edge to resize. Use the dots for color and more.</span>}
+          {customizing && <span className="ml-3 text-sm font-normal tracking-normal text-subtle">Drag a card, or pull its edge. The dots have color and more. Z undoes.</span>}
         </h1>
         <div className="flex shrink-0 items-center gap-1.5">
           {customizing && (
@@ -558,6 +675,7 @@ export default function Home() {
           </button>
         )}
         {mounted && board.panels.length > 0 && (
+          <OnBoard value={types}>
           <ReactGridLayout
             key={board.id}
             width={width}
@@ -566,15 +684,23 @@ export default function Home() {
             dragConfig={{ enabled: true, handle: ".panel-drag", cancel: ".panel-no-drag", enableUserSelectHack: false }}
             resizeConfig={{ enabled: true, handles: ["e", "s", "se"], enableUserSelectHack: false }}
             compactor={verticalCompactor}
+            onDragStart={grab}
+            onDragStop={drop}
+            onResizeStart={grab}
+            onResizeStop={drop}
             onLayoutChange={(next) => onLayoutChange(board.id, next)}
           >
-            {board.panels.map((p) => (
+            {/* In the order they are seen, so Tab and a screen reader follow the screen. */}
+            {inOrder.map((p) => (
               <div key={p.id} id={`panel-${p.id}`} tabIndex={-1} className="scroll-mb-20 outline-none">
                 <PanelFrame
                   panel={p}
                   width={board.layout.find((l) => l.i === p.id)?.w ?? 4}
                   customizing={customizing}
                   onWidth={(w) => widen(p.id, w)}
+                  canMove={(to) => canMove(board.layout, p.id, to, minOf)}
+                  onMove={(to) => shift(p.id, to)}
+                  onLook={() => remember()}
                   onRemove={() => remove(p)}
                   onDuplicate={PANEL_BY_TYPE[p.type]?.multiple && !isFull(board) ? () => duplicate(p) : undefined}
                   onRename={(title) => patchPanel(p.id, (now) => ({ ...now, title: title || null }))}
@@ -584,6 +710,7 @@ export default function Home() {
               </div>
             ))}
           </ReactGridLayout>
+          </OnBoard>
         )}
       </div>
 

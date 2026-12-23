@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AiKeys, AiLoading, ModelPicker, useAi } from "../components/AiModels";
+import { AiAccess, AiLoading, ModelPicker, useAi } from "../components/AiModels";
 import AppPicker from "../components/AppPicker";
 import LinkApps, { useApps } from "../components/LinkApps";
 import { Brand, Button, ErrorNote, fieldClass, Spinner } from "../components/ui";
@@ -200,7 +200,7 @@ export default function Onboarding() {
               <>
                 <Title>What kind of company is it?</Title>
                 <p className="text-sm text-muted">
-                  {again ? "Boards you already have stay as they are. This changes which panels are suggested." : "We'll set up your home board with the panels that fit. You can add, move and remove any of them later."}
+                  {again ? "Boards you already have stay as they are. This changes which cards are suggested." : "We'll set up your home board with the cards that fit. You can add, move and remove any of them later."}
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   {BUSINESS_TYPES.map((b) => (
@@ -223,7 +223,7 @@ export default function Onboarding() {
               <>
                 <Title>Link your apps.</Title>
                 <p className="text-sm text-muted">
-                  Apps with their own sign-in open in your browser. The others take a key, which is {usingLocal() ? "kept on this computer" : "kept on your server"}. FundaOS reads from them, and only sends email when you press Send. Skip any you want.
+                  Sign in, and your browser opens the app's own page. Some apps take a key instead, which is {usingLocal() ? "kept on this computer" : "kept on your server"}. FundaOS reads from them, and only sends email when you press Send. Skip any you want.
                 </p>
                 {apps.data ? (
                   <LinkApps
@@ -241,11 +241,11 @@ export default function Onboarding() {
             {at === "AI models" && (
               <>
                 <Title>Which AI should do the work?</Title>
-                <p className="text-sm text-muted">Add a key from one or more companies, then choose who does what. An Anthropic model can lead while a GPT model does the small work, or any other mix.</p>
+                <p className="text-sm text-muted">Sign in to one or more companies, or paste a key, then choose who does what. An Anthropic model can lead while a GPT model does the small work, or any other mix.</p>
                 {ai.state ? (
                   <>
                     <ModelPicker state={ai.state} change={ai.change} />
-                    <AiKeys state={ai.state} change={ai.change} onTyped={onTyped} />
+                    <AiAccess state={ai.state} change={ai.change} onTyped={onTyped} />
                   </>
                 ) : (
                   <AiLoading error={ai.error} />
@@ -305,7 +305,8 @@ function Money({ cash, setCash, expenses, setExpenses, toLink }: { cash: string;
       <>
         <Title>Your runway works itself out.</Title>
         <p className="text-sm leading-relaxed text-muted">
-          {runwaySource(metrics)}: {money(metrics.cash_on_hand)} in the bank and {money(metrics.monthly_expenses)} spent in an average month.{" "}
+          {runwaySource(metrics)}: {money(metrics.cash_on_hand)} in the bank, {money(metrics.monthly_expenses)} spent in an average month
+          {metrics.net_burn && metrics.net_burn > 0 ? `, and ${money(metrics.net_burn)} of that not covered by what comes in` : ""}.{" "}
           {metrics.runway_months !== null ? `That's ${metrics.runway_months} months.` : "Money in covers money out."} It updates as you spend.
         </p>
       </>

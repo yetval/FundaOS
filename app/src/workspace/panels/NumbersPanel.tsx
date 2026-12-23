@@ -132,7 +132,7 @@ function NumberTile({
           onClick={() => setMode("settings")}
           title="Change name, unit or goal"
           aria-label={`Edit ${n.name}`}
-          className="rounded p-0.5 text-subtle opacity-0 hover:text-fg focus-visible:opacity-100 group-hover/number:opacity-100"
+          className="-my-1 rounded-md p-1.5 text-subtle opacity-0 hover:text-fg focus-visible:opacity-100 group-hover/number:opacity-100"
         >
           <Pencil className="h-3 w-3" />
         </button>

@@ -59,6 +59,16 @@ PROVIDERS: dict[str, Provider] = {
 }
 
 
+CLAUDE_PROFILE = "fundaos"  # its own sign-in, apart from the one other Claude tools on this computer use
+SIGNED_IN = "@signed-in"  # in place of a key: use that profile
+
+
+class PlanToken(str):
+    """A ChatGPT sign-in, used in place of an OpenAI key. The work then counts against the founder's ChatGPT plan."""
+
+    models: tuple[str, ...] = ()  # what the plan has, when known
+
+
 @dataclass(frozen=True)
 class Choice:
     provider: str
@@ -83,8 +93,11 @@ class Setup:
         if self.key("anthropic"):
             return Choice("anthropic", get_settings().anthropic_model)
         for name, provider in PROVIDERS.items():
-            if provider.suggested and self.key(name):
-                return Choice(name, provider.suggested[tier])
+            key = self.key(name)
+            if provider.suggested and key:
+                model = provider.suggested[tier]
+                has = getattr(key, "models", ())  # a plan can lack the model a key would use
+                return Choice(name, has[0] if has and model not in has else model)
         return None
 
 
@@ -111,6 +124,14 @@ def read_choices(stored: dict | None) -> dict[str, Choice]:
 
 async def use(db: AsyncSession, user: User) -> Setup:
     """From here on, AI calls in this request or job use this founder's models and keys."""
-    setup = Setup(user.id, await secrets.load(db, user.id, "ai:"), read_choices(user.ai_models))
+    saved = await secrets.load(db, user.id, "ai:")
+    if await secrets.load(db, user.id, "oauth:openai"):
+        from ..integrations import signin
+
+        token = await signin.token(user.id, "openai")
+        if token:
+            saved["openai"] = PlanToken(token)
+            saved["openai"].models = (await signin.status(user.id, "openai")).models
+    setup = Setup(user.id, saved, read_choices(user.ai_models))
     _current.set(setup)
     return setup

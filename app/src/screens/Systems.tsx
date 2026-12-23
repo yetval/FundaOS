@@ -21,6 +21,7 @@ export default function Systems() {
   const { data, error, loading, reload } = useAsync("systems", () => api.systems());
   const [checking, setChecking] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [addError, setAddError] = useState<Error | null>(null);
@@ -43,7 +44,9 @@ export default function Systems() {
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     setAddError(null);
+    setSaving(true);
     try {
       await api.addMonitor(name || "Website", url);
       setName("");
@@ -52,6 +55,8 @@ export default function Systems() {
       await reload();
     } catch (err) {
       setAddError(err as Error);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -117,7 +122,7 @@ export default function Systems() {
                 required
                 className={cn(fieldClass, "min-w-64 flex-1")}
               />
-              <Button variant="primary" type="submit">
+              <Button variant="primary" type="submit" loading={saving}>
                 Start monitoring
               </Button>
             </form>
@@ -158,7 +163,7 @@ export default function Systems() {
                 <p className="tabular mt-5 text-sm text-muted">
                   {[
                     m.status === "up" ? "Up" : m.status === "down" ? "Down" : "Not checked yet",
-                    m.uptime_24h !== null && `${m.uptime_24h}% today`,
+                    m.uptime_24h !== null && `${m.uptime_24h}% in 24 h`,
                     m.latency_ms !== null && `${m.latency_ms} ms`,
                     m.last_checked_at && `checked ${timeAgo(m.last_checked_at)}`,
                   ]
@@ -215,7 +220,7 @@ function IncidentDetail({ id, onClose }: { id: number; onClose: () => void }) {
   const [explainError, setExplainError] = useState<Error | null>(null);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("[role=dialog]") && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import AppPicker from "../components/AppPicker";
 import LinkApps, { useApps } from "../components/LinkApps";
 import { Button, ErrorNote, fieldClass, PageHeader, Spinner } from "../components/ui";
@@ -35,7 +35,11 @@ function AppsSection() {
   const { data, error, load } = useApps();
   const [params] = useSearchParams();
   const wanted = params.get("open");
+  const { key } = useLocation();
   const [picking, setPicking] = useState(wanted === "apps");
+  useEffect(() => {
+    if (wanted === "apps") setPicking(true);
+  }, [wanted, key]);
   const [picked, setPicked] = useState<string[]>(me?.selected_apps ?? FIRST_APPS);
   const [saveError, setSaveError] = useState<Error | null>(null);
 
@@ -54,7 +58,7 @@ function AppsSection() {
     <div id="settings-apps" tabIndex={-1} className="outline-none">
       <LinkApps data={data} ids={shown} load={load} onLinked={refreshMe} />
       <Button className="mt-5" onClick={() => setPicking(!picking)} aria-expanded={picking}>
-        {picking ? "Hide the apps" : "Connect more apps"}
+        {picking ? "Hide the apps" : "Link more apps"}
       </Button>
       {picking && (
         <div className="mt-4">
@@ -67,6 +71,11 @@ function AppsSection() {
   );
 }
 
+type Company = Record<"name" | "company_name" | "cash_on_hand" | "monthly_expenses" | "voice_notes" | "investor_emails" | "github_repos", string>;
+
+// What was typed and not saved, kept for when the founder looks at another screen and comes back.
+let unsaved: { id: string; form: Company } | null = null;
+
 export default function Settings() {
   const { me, setMe } = useApp();
   const navigate = useNavigate();
@@ -74,7 +83,7 @@ export default function Settings() {
   const demo = local && localServer().mode === "demo";
   const { signOut } = useAuth();
   useOpenSettingsPart();
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<Company>(() => (unsaved && unsaved.id === me?.id ? unsaved.form : {
     name: me?.name || "",
     company_name: me?.company_name || "",
     cash_on_hand: me?.cash_on_hand?.toString() || "",
@@ -82,7 +91,8 @@ export default function Settings() {
     voice_notes: me?.voice_notes || "",
     investor_emails: (me?.investor_emails || []).join(", "),
     github_repos: (me?.github_repos || []).join(", "),
-  });
+  }));
+  const [typed, setTyped] = useState(unsaved !== null && unsaved.id === me?.id);
   const [server, setServer] = useState(local ? "" : apiUrl());
   const [own, setOwn] = useState(!local);
   const [switching, setSwitching] = useState(false);
@@ -92,8 +102,12 @@ export default function Settings() {
   const [error, setError] = useState<Error | null>(null);
   const [dark, setDark] = useState(document.documentElement.classList.contains("dark"));
 
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }));
+  const set = (k: keyof Company) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const next = { ...form, [k]: e.target.value };
+    unsaved = me ? { id: me.id, form: next } : null;
+    setForm(next);
+    setTyped(true);
+  };
 
   async function save() {
     setError(null);
@@ -111,6 +125,8 @@ export default function Settings() {
       });
       cache.clear();
       setMe({ ...updated, server: me?.server });
+      unsaved = null;
+      setTyped(false);
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
     } catch (e) {
@@ -161,15 +177,15 @@ export default function Settings() {
           title="Apps"
           hint={
             local
-              ? "Keys and sign-ins are saved on this computer, where only your account can read them. FundaOS reads from your apps, and only sends email when you press Send."
-              : "Keys and sign-ins are held by your own server, never in this app. FundaOS reads from your apps, and only sends email when you press Send."
+              ? "Keys and sign-ins are saved on this computer, where only your account can read them. FundaOS reads from your apps, and only sends email or posts when you press the button."
+              : "Keys and sign-ins are held by your own server, never in this app. FundaOS reads from your apps, and only sends email or posts when you press the button."
           }
         >
           <AppsSection />
         </Section>
 
-        <Section title="AI models" hint={me?.server?.ai_enabled ? "Which model leads, which ones do the work, and how many tokens are left." : "Add a key to turn on AI. Without one, FundaOS sorts mail and writes replies with simple rules."}>
-          <Button onClick={() => navigate("/models")}>{me?.server?.ai_enabled ? "Choose models" : "Add an AI key"}</Button>
+        <Section title="AI models" hint={me?.server?.ai_enabled ? "Which model leads, which ones do the work, and how many tokens are left." : "Sign in to an AI company, or add a key. Without one, FundaOS sorts mail and writes replies with simple rules."}>
+          <Button onClick={() => navigate("/models")}>{me?.server?.ai_enabled ? "Choose models" : "Set up AI"}</Button>
         </Section>
 
         <Section title="Company">
@@ -214,6 +230,7 @@ export default function Settings() {
             <Button variant="primary" onClick={save}>
               Save
             </Button>
+            {typed && <span className="text-xs text-accent">Not saved yet</span>}
             {saved && <span className="text-sm text-good">Saved</span>}
           </div>
           <ErrorNote error={error} className="mt-3" />

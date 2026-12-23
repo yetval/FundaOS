@@ -8,7 +8,7 @@ import { fetchEmail, keepEmail, peekEmail, saveDraft } from "../../lib/inbox";
 import { useReconnect } from "../../lib/online";
 import { whenLabel } from "../../lib/snooze";
 import { useAsync } from "../../lib/useAsync";
-import { cn, modKey, timeAgo } from "../../lib/utils";
+import { cn, modKey, openExternal, timeAgo } from "../../lib/utils";
 import { isDesktop } from "../../workspace/catalog";
 import { fixChanges, fixFor } from "../../workspace/fix";
 import { Bone, Button, Chip, ErrorNote, Spinner } from "../ui";
@@ -42,6 +42,8 @@ let lastSent = 0;
 interface Props {
   id: string;
   aiEnabled: boolean;
+  /** Opened to answer it, so the reply box is ready to type in. */
+  reply?: boolean;
   snoozing: boolean;
   setSnoozing: (open: boolean) => void;
   onDone: (email: EmailSummary) => void;
@@ -52,7 +54,7 @@ interface Props {
   onSendFailed: (error: Error) => void;
 }
 
-export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDone, onSnooze, onReturn, onSent, onSendFailed }: Props) {
+export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, onSnooze, onReturn, onSent, onSendFailed }: Props) {
   const [email, setEmailState] = useState<EmailFull | null>(() => peekEmail(id));
   const [draft, setDraft] = useState(() => peekEmail(id)?.draft || "");
   const [drafting, setDrafting] = useState(false);
@@ -237,8 +239,8 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      // ⌘↵ in the ask window, the command bar or a one-line field must not send the email behind it.
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !chatOpen && !commandOpen && !(e.target instanceof HTMLInputElement)) {
+      // ⌘↵ in the ask window, the command bar, a one-line field or on a button above the email must not send the email behind it.
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !chatOpen && !commandOpen && !(e.target instanceof HTMLInputElement) && !(e.target as HTMLElement).closest?.("[data-email-tools]")) {
         e.preventDefault();
         // After a send the next email opens by itself. A held or second press was meant for the last one.
         if (e.repeat || Date.now() - lastSent < 1700) return;
@@ -248,6 +250,11 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [send, chatOpen, commandOpen]);
+
+  const here = Boolean(email);
+  useEffect(() => {
+    if (reply && here) document.getElementById("reply")?.focus();
+  }, [reply, here]);
 
   if (!email) {
     return error ? <ErrorNote error={error} className="m-8" /> : <EmailSkeleton />;
@@ -265,13 +272,13 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
     <div className="mx-auto max-w-3xl px-8 py-7">
       <div className="flex flex-wrap items-start justify-end gap-x-4 gap-y-3">
         <div className="min-w-60 flex-1">
-          <h2 className="text-2xl font-medium tracking-[-0.025em] text-fg [overflow-wrap:anywhere]">{email.subject || "(no subject)"}</h2>
+          <h2 id="email-title" tabIndex={-1} className="text-2xl font-medium tracking-[-0.025em] text-fg outline-none [overflow-wrap:anywhere]">{email.subject || "(no subject)"}</h2>
           <div className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">
             {email.from_name} <span className="text-subtle">&lt;{email.from_email}&gt;</span> · {timeAgo(email.received_at)}
           </div>
           {email.reply_to && <div className="mt-0.5 text-sm text-muted [overflow-wrap:anywhere]">Your reply goes to {email.reply_to}</div>}
         </div>
-        <div className="flex items-center gap-1">
+        <div data-email-tools className="flex items-center gap-1">
           {email.lane !== "fyi" && <FixButton email={email} quiet={!bug} />}
           {(isDone || email.snoozed) && (
             <Button variant="ghost" onClick={() => onReturn(email)} title="Move back to the inbox (U)">
@@ -296,8 +303,16 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
       {facts.length > 0 && (
         <dl aria-label="What your other tools know" className="mt-5 flex flex-wrap gap-2">
           {facts.map((f) => (
-            <div key={f.kind} className="min-w-0 rounded-xl bg-base-3 px-3.5 py-2.5">
-              <dt className="tabular text-sm font-medium text-fg">{f.value}</dt>
+            <div key={f.kind} className="relative min-w-0 rounded-xl bg-base-3 px-3.5 py-2.5 has-[button:hover]:bg-base-4">
+              <dt className="tabular text-sm font-medium text-fg">
+                {f.url ? (
+                  <button onClick={() => void openExternal(f.url!)} title="Opens in your browser" className="after:absolute after:inset-0 after:rounded-xl">
+                    {f.value}
+                  </button>
+                ) : (
+                  f.value
+                )}
+              </dt>
               <dd className="max-w-64 truncate text-xs text-subtle" title={f.note}>
                 {f.note}
               </dd>
@@ -319,7 +334,7 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
           </div>
         </section>
       ) : (
-        <div className="mt-7 rounded-xl bg-base-3">
+        <div className="mt-7 rounded-xl bg-base-3 ring-[rgb(var(--fg-3)/0.6)] focus-within:ring-1">
           <div className="flex items-center gap-2 px-4 pt-3">
             <span className="text-sm text-subtle">Reply</span>
             <div className="flex flex-1 flex-wrap gap-1">
@@ -329,11 +344,12 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
                 </Chip>
               ))}
               {template && <Chip>Template, not written for this email</Chip>}
+              {!template && !aiEnabled && email.draft_sources.length > 0 && <Chip>Fixed wording, live numbers</Chip>}
             </div>
             {!sent && fix && (
               <Button
                 variant="secondary"
-                className="px-2.5 py-1 text-xs"
+                className="bg-base-4 px-2.5 py-1 text-xs"
                 onClick={() => void generate(true)}
                 disabled={drafting || rewriting || sending}
                 title={`Sends what changed in ${fix.cwd} to your FundaOS server to write the reply`}
@@ -344,7 +360,9 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
             {!sent && (
               <Button
                 variant={draft || fix ? "ghost" : "secondary"}
-                className="px-2.5 py-1 text-xs"
+                className="bg-base-4 px-2.5 py-1 text-xs"
+                data-draft
+                title="Draft a reply (D)"
                 onClick={() => void generate()}
                 disabled={drafting || rewriting || sending}
               >
@@ -370,7 +388,7 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
               onBlur={() => void keep()}
               readOnly={sending || sent}
               maxLength={20000}
-              rows={9}
+              rows={7}
               placeholder="Write a reply…"
               className={cn("block w-full resize-y bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none", drafts > 0 && "appear")}
             />
@@ -388,7 +406,7 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
             <ErrorNote error={error} className="mx-4 mb-3" />
             <div className="flex items-center justify-between gap-3 px-4 pb-3 pt-1">
               <span role="status" className="text-xs text-subtle">
-                {note || "Nothing sends until you press Send."}
+                {note || (sent ? "" : "Nothing sends until you press Send.")}
               </span>
               <AnimatePresence mode="wait">
                 {sent ? (
@@ -401,7 +419,7 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
                     <CheckCircle2 className="h-4 w-4" /> Sent
                   </motion.span>
                 ) : (
-                  <Button key="send" variant="primary" onClick={send} loading={sending} disabled={drafting || rewriting || !draft.trim()}>
+                  <Button key="send" variant="primary" className="disabled:bg-base-4" onClick={send} loading={sending} disabled={drafting || rewriting || !draft.trim()}>
                     <Send className="h-4 w-4" /> Send <kbd className="ml-1 text-2xs opacity-70">{modKey}↵</kbd>
                   </Button>
                 )}

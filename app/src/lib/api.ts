@@ -193,6 +193,10 @@ export interface AppInfo {
   /** "core" apps feed FundaOS's panels, "oauth" ones have their own sign-in, "key" ones take a token. */
   how: "core" | "oauth" | "key";
   state: "linked" | "expired" | "off";
+  /** How it is linked: "signin", "key", "nango", or null when it isn't. */
+  via: string | null;
+  /** Whether signing in works on this server. Where it doesn't, the app takes a key. */
+  signin: boolean;
   key_label: string;
   key_hint: string;
   key_url: string;
@@ -219,8 +223,31 @@ export interface AiUsage {
   by_model: { tier: Tier; provider: AiProvider; model: string; input: number; output: number; calls: number }[];
 }
 
+export interface AiSignIn {
+  /** ChatGPT and OpenRouter sign in in the browser. Claude does it with a command in a terminal. */
+  in: "browser" | "terminal";
+  on: boolean;
+  ended: boolean;
+  account: string | null;
+  /** Signed in, but without letting FundaOS use the plan. */
+  declined: boolean;
+  command?: string;
+}
+
+export interface AiCompany {
+  id: AiProvider;
+  name: string;
+  logo: string;
+  keys_url: string;
+  setting: string;
+  key: "app" | "server" | "signin" | null;
+  /** Null where only a key works. */
+  signin: AiSignIn | null;
+  suggested: Partial<Record<Tier, string>>;
+}
+
 export interface AiState {
-  providers: { id: AiProvider; name: string; logo: string; keys_url: string; setting: string; key: "app" | "server" | null; suggested: Partial<Record<Tier, string>> }[];
+  providers: AiCompany[];
   tiers: Record<Tier, { provider: AiProvider | null; model: string | null; picked: boolean; missing_key: string | null }>;
   usage: AiUsage;
 }
@@ -230,6 +257,82 @@ export interface TeamMember {
   name: string;
   provider: AiProvider;
   model: string;
+}
+
+// ---- Marketplace ----
+
+export interface MarketItem {
+  /** An agent's own id ("codex"), or a skill's ("stripe@claude-plugins-official"). */
+  id: string;
+  name: string;
+  maker: string;
+  about: string;
+  logo: string;
+  url: string;
+}
+
+export interface Market {
+  agents: MarketItem[];
+  skills: (MarketItem & { topic: string })[];
+  for_you: { id: string; why: string }[];
+  stack: string[];
+  /** False when the list is the one that came with the app. */
+  live: boolean;
+}
+
+// ---- Media ----
+
+export interface Network {
+  id: string;
+  name: string;
+  logo: string;
+  /** False for the ones Buffer can hold, but FundaOS doesn't post to. */
+  writes: boolean;
+  limit: number;
+  picture: boolean;
+  /** A page that opens with the text filled in, when the network has one. */
+  share: string | null;
+  open: string | null;
+}
+
+export interface MediaPage {
+  networks: Network[];
+  buffer: { state: "linked" | "expired" | "off"; logo: string };
+  press: { email_id: string; name: string; subject: string | null; at: string | null; answered: boolean }[];
+  watch: string | null;
+  demo: boolean;
+}
+
+export interface SocialPost {
+  id: string;
+  network: string;
+  channel: string | null;
+  text: string;
+  status: string;
+  at: string | null;
+  link: string | null;
+  error: string | null;
+  metrics: { name: string; value: number; unit: string }[];
+}
+
+export interface Accounts {
+  organizations: number;
+  channels: { id: string; network: string; name: string; ok: boolean }[];
+  planned: SocialPost[];
+  sent: SocialPost[];
+}
+
+export interface MentionList {
+  items: { source: string; logo: string | null; title: string; text: string; at: string | null; url: string }[];
+  /** A news search for the same words, to open in the browser. */
+  more: string | null;
+}
+
+export interface PublishRequest {
+  posts: { channel: string; text: string }[];
+  when: "now" | "queue" | "at";
+  at?: string;
+  picture?: { name: string; data: string };
 }
 
 // ---- Raising, issues and leads ----
@@ -454,8 +557,23 @@ export const api = {
   aiModels: (provider: AiProvider) => request<{ models: { id: string; name: string }[] }>("GET", `/ai/models/${provider}`),
   saveAiKey: (provider: AiProvider, key: string) => request<AiState & { checked: boolean }>("PUT", `/ai/keys/${provider}`, { key }),
   removeAiKey: (provider: AiProvider) => request<AiState>("DELETE", `/ai/keys/${provider}`),
+  /** A link for the browser. For Claude, it looks whether the sign-in in the terminal works. */
+  aiSignInLink: (provider: AiProvider, another = false) => request<{ url: string }>("POST", `/ai/signin/${provider}`, { another }),
+  checkClaudeSignIn: () => request<AiState>("POST", "/ai/signin/anthropic", {}),
+  aiSignOut: (provider: AiProvider) => request<AiState & { told: boolean }>("DELETE", `/ai/signin/${provider}`),
   changeAi: (patch: Partial<Record<Tier, { provider: AiProvider; model: string } | null>> & { monthly_budget?: number | null }) =>
     request<AiState>("PATCH", "/ai", patch),
+
+  market: () => request<Market>("GET", "/market"),
+  changeStack: (id: string, on: boolean) => request<{ stack: string[] }>("PUT", "/market/stack", { id, on }),
+
+  media: () => request<MediaPage>("GET", "/media"),
+  mediaAccounts: (fresh = false) => request<Accounts>("GET", `/media/accounts${fresh ? "?fresh=true" : ""}`),
+  mentions: () => request<MentionList>("GET", "/media/mentions"),
+  watchFor: (words: string | null) => request<{ watch: string | null }>("PUT", "/media/watch", { words }),
+  writePosts: (about: string, networks: string[]) => request<{ posts: { network: string; text: string; added: string[] }[] }>("POST", "/media/write", { about, networks }),
+  /** Only the Post button calls this. */
+  publishPosts: (body: PublishRequest) => request<{ results: { channel: string; ok: boolean; error: string | null }[] }>("POST", "/media/post", body),
 
   raise: () => request<Raise>("GET", "/raise"),
   scanRaise: () => request<Raise>("POST", "/raise/scan"),

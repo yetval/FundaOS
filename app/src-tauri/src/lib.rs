@@ -1,6 +1,7 @@
 mod pty;
 mod repo;
 mod server;
+mod tools;
 
 use tauri::Manager;
 
@@ -17,6 +18,7 @@ pub fn run() {
       pty::pty_kill,
       repo::repo_head,
       repo::repo_changes,
+      tools::tools_installed,
       server::local_server,
       server::local_server_choose,
       server::local_server_keys

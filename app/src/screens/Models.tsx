@@ -1,4 +1,4 @@
-import { AiKeys, AiLoading, ModelPicker, useAi } from "../components/AiModels";
+import { AiAccess, AiLoading, ModelPicker, useAi } from "../components/AiModels";
 import { Card, PageHeader } from "../components/ui";
 import { TokenUsage } from "../workspace/panels/RolePanels";
 
@@ -20,9 +20,9 @@ export default function Models() {
                 <ModelPicker state={state} change={change} />
               </Card>
               <Card className="p-5">
-                <h2 className="text-sm font-semibold text-fg">Keys</h2>
-                <p className="mb-4 mt-0.5 text-xs text-subtle">Each company bills you for what you use with its key. Text from your mail and accounts goes to the companies whose models you pick.</p>
-                <AiKeys state={state} change={change} />
+                <h2 className="text-sm font-semibold text-fg">Your AI companies</h2>
+                <p className="mb-4 mt-0.5 text-xs text-subtle">Sign in, or paste a key. Each company counts or bills what you use. Text from your mail and accounts goes to the companies whose models you pick.</p>
+                <AiAccess state={state} change={change} />
               </Card>
             </div>
             <Card className="py-5">

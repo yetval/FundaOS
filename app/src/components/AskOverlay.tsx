@@ -13,12 +13,18 @@ const credits = (team: TeamMember[]) => [...new Set(team.map((t) => `${t.name} $
 
 /** The conversation opens over the page, centered, where ⌘K left off. */
 export default function AskOverlay() {
-  const { chatOpen, setChatOpen, chat, asking, ask, resetChat, me } = useApp();
+  const { chatOpen, setChatOpen, chat, asking, ask, resetChat, me, held, setHeld } = useApp();
   const [input, setInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   useDialogFocus(boxRef, chatOpen);
+
+  useEffect(() => {
+    if (!chatOpen || !held) return;
+    setInput(held);
+    setHeld("");
+  }, [chatOpen, held, setHeld]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });

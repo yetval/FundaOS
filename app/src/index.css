@@ -9,17 +9,14 @@
     --bg-2: 255 255 253;
     --bg-3: 238 236 230;
     --bg-4: 228 225 217;
-    --shell: 240 238 232;
     --fg: 24 23 20;
     --fg-2: 70 67 61;
     --fg-3: 95 91 84;
     --border: 219 216 207;
     --line-strong: 150 145 135;
     --accent: 150 85 0;
-    --accent-2: 136 78 0;
-    --accent-fg: 255 255 255;
     --good: 17 110 52;
-    --bad: 196 43 32;
+    --bad: 182 36 27;
     --ring: 150 85 0;
   }
 
@@ -29,15 +26,12 @@
     --bg-2: 24 24 22;
     --bg-3: 34 34 31;
     --bg-4: 48 47 43;
-    --shell: 11 11 10;
     --fg: 244 242 237;
     --fg-2: 208 204 196;
     --fg-3: 166 161 152;
     --border: 40 39 36;
     --line-strong: 74 72 66;
     --accent: 242 178 59;
-    --accent-2: 214 148 32;
-    --accent-fg: 22 17 8;
     --good: 98 214 141;
     --bad: 255 112 97;
     --ring: 242 178 59;
@@ -117,6 +111,8 @@
   --text-sm--line-height: 1.45;
   --text-base: 1rem;
   --text-base--line-height: 1.45;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.4;
   --text-xl: 1.375rem;
   --text-xl--line-height: 1.25;
   --text-2xl: 1.625rem;
@@ -137,7 +133,6 @@
   --color-muted: rgb(var(--fg-2));
   --color-subtle: rgb(var(--fg-3));
   --color-accent: rgb(var(--accent));
-  --color-on-accent: rgb(var(--accent-fg));
   --color-good: rgb(var(--good));
   --color-bad: rgb(var(--bad));
 }
@@ -147,7 +142,6 @@
 @utility bg-base-3 { background-color: rgb(var(--bg-3)); }
 @utility bg-base-4 { background-color: rgb(var(--bg-4)); }
 @utility border-base { border-color: rgb(var(--border)); }
-@utility border-strong { border-color: rgb(var(--line-strong)); }
 
 /* Placeholders wait a moment, so a quick load never flashes one. */
 .appear-late { animation: appear 160ms ease-out 140ms both; }
@@ -170,17 +164,34 @@
 :hover::-webkit-scrollbar-thumb { background-color: rgb(var(--bg-4)); }
 ::-webkit-scrollbar-thumb:hover { background: rgb(var(--fg-3)); }
 
-/* Cards: a soft fill, and a wash of the color the founder picked. */
-[data-tint="amber"] { --tint: 242 178 59; }
-[data-tint="green"] { --tint: 84 200 130; }
-[data-tint="blue"] { --tint: 96 160 250; }
-[data-tint="violet"] { --tint: 168 138 250; }
-[data-tint="rose"] { --tint: 246 112 134; }
-/* Its own layer, so what lies over a card while customizing never covers the grips beside it. */
+/* Cards. A color the founder picks becomes the card's own surfaces, so fields and buttons on it match. */
 .card { background-color: rgb(var(--bg-2)); isolation: isolate; }
-.card[data-tint]:not([data-tint="none"]) { background-image: linear-gradient(rgb(var(--tint) / 0.13), rgb(var(--tint) / 0.13)); }
-.card-swatch { background: rgb(var(--tint, var(--bg-4))); }
-.card-swatch[data-tint="none"] { background: rgb(var(--bg-2)); box-shadow: inset 0 0 0 1px rgb(var(--line-strong)); }
+.card[data-tint="amber"] { --bg-2: 253 245 228; --bg-3: 239 228 206; --bg-4: 230 218 193; }
+.dark .card[data-tint="amber"] { --bg-2: 52 44 27; --bg-3: 63 54 35; --bg-4: 77 67 45; }
+.card[data-tint="green"] { --bg-2: 233 248 237; --bg-3: 216 231 216; --bg-4: 206 221 204; }
+.dark .card[data-tint="green"] { --bg-2: 32 47 36; --bg-3: 41 57 45; --bg-4: 53 70 56; }
+.card[data-tint="blue"] { --bg-2: 234 243 253; --bg-3: 218 225 233; --bg-4: 208 215 222; }
+.dark .card[data-tint="blue"] { --bg-2: 33 42 52; --bg-3: 43 52 62; --bg-4: 55 64 74; }
+.card[data-tint="violet"] { --bg-2: 244 240 253; --bg-3: 228 222 233; --bg-4: 219 212 222; }
+.dark .card[data-tint="violet"] { --bg-2: 43 39 52; --bg-3: 53 49 62; --bg-4: 66 61 74; }
+.card[data-tint="rose"] { --bg-2: 250 236 244; --bg-3: 235 218 223; --bg-4: 226 208 211; }
+.dark .card[data-tint="rose"] { --bg-2: 49 35 43; --bg-3: 59 45 52; --bg-4: 73 56 64; }
+/* Text a shade stronger, to read as well on color as it does on gray. */
+.card[data-tint]:not([data-tint="none"]) { --fg-3: 80 76 70; --accent: 128 71 0; --good: 13 88 42; --bad: 160 28 20; }
+.dark .card[data-tint]:not([data-tint="none"]) { --fg-3: 192 187 178; --accent: 246 190 84; --good: 120 224 160; --bad: 255 152 140; }
+.card-swatch { background: rgb(var(--bg-2)); box-shadow: inset 0 0 0 1px rgb(var(--line-strong)); }
+.card-swatch[data-swatch="amber"] { background: rgb(247 209 137); box-shadow: none; }
+.dark .card-swatch[data-swatch="amber"] { background: rgb(144 109 42); box-shadow: none; }
+.card-swatch[data-swatch="green"] { background: rgb(152 222 179); box-shadow: none; }
+.dark .card-swatch[data-swatch="green"] { background: rgb(57 121 81); box-shadow: none; }
+.card-swatch[data-swatch="blue"] { background: rgb(160 198 251); box-shadow: none; }
+.dark .card-swatch[data-swatch="blue"] { background: rgb(64 99 147); box-shadow: none; }
+.card-swatch[data-swatch="violet"] { background: rgb(203 185 251); box-shadow: none; }
+.dark .card-swatch[data-swatch="violet"] { background: rgb(103 87 147); box-shadow: none; }
+.card-swatch[data-swatch="rose"] { background: rgb(230 168 209); box-shadow: none; }
+.dark .card-swatch[data-swatch="rose"] { background: rgb(128 71 109); box-shadow: none; }
+/* More below the edge. */
+.card-more::after { content: ""; position: absolute; inset: auto 0 0; height: 44px; pointer-events: none; background: linear-gradient(to top, rgb(var(--bg-2)), rgb(var(--bg-2) / 0)); }
 
 /* Cards resize from the right edge, the bottom edge and the corner. The grip shows where the pointer is. */
 .react-grid-item > .react-resizable-handle { z-index: 2; opacity: 0; transition: opacity 150ms; background: none; }
@@ -196,7 +207,7 @@
 .customizing .react-grid-item > .react-resizable-handle { opacity: 1; }
 .react-grid-item.react-draggable-dragging { z-index: 30; }
 .react-grid-item.react-draggable-dragging .card { box-shadow: 0 30px 60px -18px rgb(0 0 0 / 0.65); }
-.customizing .card { outline: 1.5px dashed rgb(var(--line-strong)); outline-offset: -1.5px; }
+.customizing .card::before { content: ""; position: absolute; inset: 0; z-index: 15; pointer-events: none; border: 1.5px dashed rgb(var(--line-strong)); border-radius: inherit; }
 .react-grid-item.react-grid-placeholder { background: rgb(var(--fg)) !important; opacity: 0.07 !important; border-radius: 18px; }
 
 /* Terminal scrollbars follow the theme too. */

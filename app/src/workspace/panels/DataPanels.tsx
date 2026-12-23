@@ -1,5 +1,5 @@
 import { ChevronRight, Minus, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import AiKeyNote from "../../components/AiKeyNote";
 import FixButton from "../../components/inbox/FixButton";
@@ -9,38 +9,17 @@ import { api, ApiError, type AIPrep, type MeetingPrep, type Metrics } from "../.
 import { useApp } from "../../lib/app";
 import { looksLikeBug } from "../../lib/day";
 import { loadInbox, syncInbox, useInbox, warmEmail } from "../../lib/inbox";
-import { CAP_MONTHS, EMPTY_PLAN, forecast, monthKey, monthsText, round1, runwaySource, startingPoint, untilText } from "../../lib/runway";
+import { CAP_MONTHS, EMPTY_PLAN, forecast, forecastText, monthKey, monthsText, round1, runwaySource, startingPoint, untilText } from "../../lib/runway";
 import { roleDef, roleOf } from "../roles";
 import { settingsLink } from "../../lib/settings";
 import { useAsync } from "../../lib/useAsync";
 import { clock, cn, modKey, money, openExternal, timeAgo } from "../../lib/utils";
+import { useReconnect } from "../../lib/online";
+import { useOnBoard } from "../onBoard";
+import { Loading, SetUp } from "./shared";
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <div className="flex h-full items-center justify-center px-4 text-center text-sm text-subtle">{children}</div>;
-}
-
-/** Nothing set up yet: what would show here, and the way to it. */
-function SetUp({ to, action, children }: { to: string; action: string; children: React.ReactNode }) {
-  const navigate = useNavigate();
-  return (
-    <div className="flex h-full flex-col items-start gap-3 overflow-y-auto px-6 pb-4 *:shrink-0">
-      <p className="max-w-sm text-sm leading-relaxed text-subtle">{children}</p>
-      <Button onClick={() => navigate(to)}>{action}</Button>
-    </div>
-  );
-}
-
-function Loading() {
-  return (
-    <div className="appear-late space-y-4 px-6 pt-1" aria-busy="true" aria-label="Loading">
-      {[78, 62, 70].map((w) => (
-        <div key={w} className="space-y-2">
-          <Bone style={{ width: `${w}%` }} />
-          <Bone className="h-2.5" style={{ width: `${w - 25}%` }} />
-        </div>
-      ))}
-    </div>
-  );
 }
 
 function LoadingNumbers({ count }: { count: number }) {
@@ -79,12 +58,13 @@ function runwayLabel(m: Metrics): string {
 export function MetricsPanel() {
   const metrics = useAsync("metrics", () => api.metrics());
   const m = metrics.data;
+  const runwayShown = useOnBoard().has("runway");
   if (metrics.error) return <ErrorNote error={metrics.error} className="m-4" />;
-  if (!m) return <LoadingNumbers count={4} />;
-  if (!m.connected) return <SetUp to={settingsLink("stripe")} action="Connect Stripe">See MRR, new customers and churn here.</SetUp>;
+  if (!m) return <LoadingNumbers count={runwayShown ? 3 : 4} />;
+  if (!m.connected) return <SetUp to={settingsLink("stripe")} action="Link Stripe">See MRR, new customers and churn here.</SetUp>;
   const change = m.mrr_change_pct;
   return (
-    <div className="flex h-full flex-wrap content-start gap-y-4 overflow-y-auto pb-4">
+    <div className="flex h-full flex-wrap content-start gap-y-4 overflow-y-auto pb-3">
       <Tile
         label="MRR"
         value={money(m.mrr, m.currency)}
@@ -106,7 +86,7 @@ export function MetricsPanel() {
         sub={m.churned_mrr_30d ? `${money(m.churned_mrr_30d, m.currency)} MRR lost` : "last 30 days"}
         tone={(m.churned_30d ?? 0) > 3 ? "bad" : undefined}
       />
-      <Tile label="Runway" value={runwayLabel(m)} sub={m.net_burn && m.net_burn > 0 ? `${money(m.net_burn)} net burn / mo` : m.note ?? ""} tone={m.runway_months !== null && m.runway_months < 9 ? "bad" : undefined} />
+      {!runwayShown && <Tile label="Runway" value={runwayLabel(m)} sub={m.net_burn && m.net_burn > 0 ? `${money(m.net_burn)} net burn / mo` : m.note ?? ""} tone={m.runway_months !== null && m.runway_months < 9 ? "bad" : undefined} />}
     </div>
   );
 }
@@ -135,15 +115,15 @@ export function RunwayPanel() {
   const step = "flex h-7 w-7 items-center justify-center rounded-md bg-base-3 text-fg transition-[background-color,opacity,scale] duration-150 hover:bg-base-4 active:scale-90 disabled:pointer-events-none disabled:opacity-40";
   return (
     <div className="flex h-full flex-col overflow-y-auto overflow-x-hidden px-6 pb-5 *:shrink-0">
-      <div className="flex items-baseline gap-2.5 whitespace-nowrap" aria-live="polite" aria-label={`Runway ${runwayLabel(shown)}`}>
+      <div className="flex items-baseline gap-2.5 whitespace-nowrap" aria-live="polite" aria-label={`Runway ${extra > 0 ? forecastText(tried) : runwayLabel(shown)}`}>
         <span className={cn("tabular text-5xl font-medium leading-tight tracking-[-0.045em] text-fg transition-colors duration-300", low && "text-bad")}>
-          {months !== null && months >= 0 && months <= CAP_MONTHS ? <Roll value={months} format={(n) => `${n.toFixed(1)} mo`} /> : runwayLabel(shown)}
+          {months !== null && months >= 0 && months <= CAP_MONTHS ? <Roll value={months} format={(n) => `${n.toFixed(1)} mo`} /> : extra > 0 ? forecastText(tried) : runwayLabel(shown)}
         </span>
         <span className={cn("text-xs text-subtle transition-opacity duration-200", extra > 0 ? "opacity-100" : "opacity-0")} aria-hidden={extra === 0}>
           was {runwayLabel(m)}
         </span>
       </div>
-      <div className="tabular mt-1 truncate text-sm text-muted">
+      <div className="tabular mt-1 truncate text-sm text-muted" title={`${money(cash)} cash, ${money(burn + extra)} net burn a month`}>
         {money(cash)} cash · {burn + extra > 0 ? <><Roll value={burn + extra} format={(n) => money(n)} /> net burn / mo</> : "not burning cash"}
       </div>
       <div className="mt-0.5 truncate text-xs text-subtle" title={runwaySource(m)}>
@@ -165,7 +145,7 @@ export function RunwayPanel() {
           style={{ width: `${share(months)}%` }}
         />
       </div>
-      <div className="mt-auto flex flex-wrap items-center gap-2 pt-4 text-sm text-muted">
+      <div className="mt-7 flex flex-wrap items-center gap-2 text-sm text-muted">
         <button onClick={() => setHires(Math.max(0, hires - 1))} disabled={!hires} aria-label="Remove a planned hire" className={step}>
           <Minus className="h-3.5 w-3.5" />
         </button>
@@ -199,27 +179,29 @@ export function InboxPanel() {
   const [error, setError] = useState<Error | null>(null);
   const [problem, setProblem] = useState<Error | null>(null);
   const [synced, setSynced] = useState(false);
-  useEffect(() => {
+  const fetchMail = useCallback(() => {
     // The stored list shows first. Fetching new mail can take a few seconds.
     void loadInbox().catch((e) => setError(e as Error));
     void syncInbox()
-      .catch((e: Error) => setProblem(e))
+      .then(() => setProblem(null), (e: Error) => setProblem(e))
       .finally(() => setSynced(true));
   }, []);
+  useEffect(fetchMail, [fetchMail]);
+  useReconnect(fetchMail);
   if (error && !all) return <ErrorNote error={error} className="m-4" />;
   if (!all) return <Loading />;
   const emails = [...all.filter((e) => e.lane === "urgent"), ...all.filter((e) => e.lane === "reply")];
   // An empty list only means inbox zero when the mail could be fetched.
   if (emails.length === 0) {
     if (!synced) return <Loading />;
-    if (problem instanceof ApiError && problem.code === "not_connected") return <SetUp to={settingsLink("gmail")} action="Connect Gmail">See who needs a reply here.</SetUp>;
+    if (problem instanceof ApiError && problem.code === "not_connected") return <SetUp to={settingsLink("gmail")} action="Link Gmail">See who needs a reply here.</SetUp>;
     return <Empty>{problem?.message ?? "Inbox zero. Nothing needs a reply."}</Empty>;
   }
   return (
     <div className="h-full overflow-y-auto px-3 pb-4">
       {emails.map((e) => (
-        <div key={e.id} className="group/mail relative rounded-xl transition-colors duration-150 focus-within:bg-base-3 hover:bg-base-3">
-          <button onClick={() => navigate(`/inbox?id=${encodeURIComponent(e.id)}`)} onMouseEnter={() => warmEmail(e.id)} className="block w-full rounded-xl px-3 py-2.5 text-left">
+        <div key={e.id} className="flex items-center gap-2 rounded-xl pr-3 transition-colors duration-150 focus-within:bg-base-3 hover:bg-base-3">
+          <button onClick={() => navigate(`/inbox?id=${encodeURIComponent(e.id)}`)} onMouseEnter={() => warmEmail(e.id)} title={e.subject ?? undefined} className="min-w-0 flex-1 rounded-xl py-2 pl-3 text-left">
             <span className="flex items-center gap-2">
               <span className="truncate text-sm font-medium text-fg">{e.from_name || e.from_email}</span>
               {e.lane === "urgent" && (
@@ -231,11 +213,7 @@ export function InboxPanel() {
             </span>
             <span className="mt-0.5 block truncate text-sm text-subtle">{e.subject || e.summary}</span>
           </button>
-          {looksLikeBug(e) && (
-            <div className="px-3 pb-3">
-              <FixButton email={e} />
-            </div>
-          )}
+          {looksLikeBug(e) && <FixButton email={e} />}
         </div>
       ))}
     </div>
@@ -276,7 +254,7 @@ function Meeting({ m, aiOn, past }: { m: MeetingPrep; aiOn: boolean; past: boole
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-start gap-3 text-left">
         <span className="tabular w-[60px] shrink-0 whitespace-nowrap pt-px text-xs text-subtle">{clock(m.start)}</span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium text-fg">
+          <div className="truncate text-sm font-medium text-fg" title={m.title}>
             {m.title}
             {past && <span className="font-normal"> (over)</span>}
           </div>
@@ -336,7 +314,7 @@ export function MeetingsPanel() {
   const data = useAsync("meetings", () => api.meetingsToday());
   if (data.error) return <ErrorNote error={data.error} className="m-4" />;
   if (!data.data) return <Loading />;
-  if (!data.data.connected) return <SetUp to={settingsLink("calendar")} action="Connect Google Calendar">See today's meetings here, with who you're meeting and what to know.</SetUp>;
+  if (!data.data.connected) return <SetUp to={settingsLink("calendar")} action="Link Google Calendar">See today's meetings here, with who you're meeting and what to know.</SetUp>;
   const events = data.data.events;
   if (events.length === 0) return <Empty>No meetings today.</Empty>;
   const now = Date.now();
@@ -397,7 +375,7 @@ export function SystemsPanel() {
 export function GithubPanel() {
   const activity = useAsync("github", () => api.githubActivity(7));
   if (activity.error) {
-    if ((activity.error as { status?: number }).status === 409) return <SetUp to={settingsLink("github")} action="Connect GitHub">See what shipped this week here.</SetUp>;
+    if ((activity.error as { status?: number }).status === 409) return <SetUp to={settingsLink("github")} action="Link GitHub">See what shipped this week here.</SetUp>;
     return <ErrorNote error={activity.error} className="m-4" />;
   }
   if (!activity.data) return <Loading />;
@@ -478,19 +456,20 @@ export function AskPanel() {
           if (q.trim()) void ask(q);
           setQ("");
         }}
-        className="flex items-center gap-2 rounded-lg bg-base px-3 py-2"
+        className="flex items-center gap-2 rounded-lg bg-base-3 px-3 py-2 ring-[rgb(var(--ring))] focus-within:ring-1"
       >
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          aria-label="Ask about the business"
           placeholder="Ask anything about the business"
           className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
         />
-        <kbd className="rounded border border-base px-1.5 text-2xs text-subtle">{modKey}K</kbd>
+        <kbd className="text-2xs text-subtle">{modKey}K</kbd>
       </form>
       <div className="mt-2 flex min-h-0 flex-wrap gap-1.5 overflow-hidden">
-        {roleDef(roleOf(me)).questions.slice(0, 3).map((s) => (
-          <button key={s} onClick={() => void ask(s)} className="rounded-full border border-base px-2.5 py-1 text-xs text-muted hover:text-fg">
+        {roleDef(roleOf(me)).questions.slice(0, 2).map((s) => (
+          <button key={s} onClick={() => void ask(s)} className="rounded-lg bg-base-3 px-2.5 py-1 text-left text-xs text-muted transition-colors duration-150 hover:bg-base-4 hover:text-fg">
             {s}
           </button>
         ))}

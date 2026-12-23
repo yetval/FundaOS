@@ -35,23 +35,22 @@ export interface PanelDef {
   minH: number;
   /** More than one copy can live on the board. */
   multiple?: boolean;
-  desktopOnly?: boolean;
 }
 
 export const PANELS: PanelDef[] = [
   { type: "brief", name: "Morning brief", description: "What needs you today, from email, revenue, uptime and code.", icon: Sparkles, w: 7, h: 8, minW: 4, minH: 4 },
   { type: "metrics", name: "Revenue", description: "MRR, new customers, churn and runway from Stripe.", icon: TrendingUp, w: 12, h: 3, minW: 4, minH: 3 },
-  { type: "runway", name: "Runway", description: "Months of cash left, from your bank balance and burn.", icon: Gauge, w: 4, h: 5, minW: 3, minH: 5 },
+  { type: "runway", name: "Runway", description: "Months of cash left, from your bank balance and burn.", icon: Gauge, w: 4, h: 6, minW: 3, minH: 6 },
   { type: "meetings", name: "Meetings", description: "Today's calendar, with prep from email, Stripe and GitHub for each one.", icon: CalendarDays, w: 5, h: 8, minW: 3, minH: 4 },
   { type: "inbox", name: "Inbox", description: "Who needs a reply, urgent first. Bug reports can go straight to AI.", icon: Inbox, w: 5, h: 8, minW: 3, minH: 4 },
   { type: "systems", name: "Systems", description: "Uptime for your site and API, plus open incidents.", icon: Activity, w: 4, h: 5, minW: 3, minH: 3 },
   { type: "github", name: "Shipping", description: "Merged pull requests and commits from your repos.", icon: GitPullRequest, w: 5, h: 7, minW: 3, minH: 4 },
-  { type: "investors", name: "Investor update", description: "This month's update, drafted from real numbers.", icon: Send, w: 4, h: 4, minW: 3, minH: 3 },
+  { type: "investors", name: "Investor update", description: "This month's update, drafted from real numbers.", icon: Send, w: 4, h: 4, minW: 3, minH: 4 },
   { type: "raise", name: "Raising", description: "Your round, and who is likely to invest, read from your email.", icon: Handshake, w: 5, h: 8, minW: 3, minH: 5 },
   { type: "leads", name: "Leads", description: "People asking about price, a demo or a bigger plan, and who still needs an answer.", icon: UserPlus, w: 7, h: 8, minW: 3, minH: 4 },
   { type: "issues", name: "Issues", description: "Sites that are down, bugs customers reported, and open GitHub issues.", icon: Bug, w: 7, h: 9, minW: 3, minH: 4 },
   { type: "ai_usage", name: "AI tokens", description: "Tokens left this month, and which models used them.", icon: Zap, w: 5, h: 9, minW: 3, minH: 5 },
-  { type: "terminal", name: "Terminal", description: "A real terminal. Launch Claude Code, Codex or any CLI in one click.", icon: SquareTerminal, w: 7, h: 10, minW: 4, minH: 5, multiple: true, desktopOnly: true },
+  { type: "terminal", name: "Terminal", description: "A real terminal. Launch Claude Code, Codex or any CLI in one click.", icon: SquareTerminal, w: 7, h: 10, minW: 4, minH: 5, multiple: true },
   { type: "ask", name: "Ask", description: "Ask anything about the business, answered with sources.", icon: MessageSquare, w: 5, h: 4, minW: 3, minH: 3 },
   { type: "todo", name: "To-do", description: "What you want done, in your order. Check it off as you go.", icon: ListTodo, w: 4, h: 6, minW: 3, minH: 4, multiple: true },
   { type: "numbers", name: "Your numbers", description: "Orders, signups, open quotes: type a value each week and see the trend.", icon: ChartSpline, w: 8, h: 5, minW: 3, minH: 4, multiple: true },
@@ -84,12 +83,13 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     panels: [
       { type: "brief", w: 8, h: 8 },
       { type: "runway", w: 4, h: 8 },
-      { type: "inbox", w: 4, h: 6 },
-      { type: "meetings", w: 4, h: 6 },
-      { type: "systems", w: 4, h: 6 },
+      { type: "inbox", w: 4, h: 7 },
+      { type: "meetings", w: 4, h: 7 },
+      { type: "systems", w: 4, h: 3 },
+      { type: "investors", w: 4, h: 4 },
       { type: "metrics" },
-      { type: "github", w: 8, h: 6 },
-      { type: "investors", w: 4, h: 6 },
+      { type: "github", w: 8, h: 7 },
+      { type: "todo", w: 4, h: 7 },
     ],
   },
   {
@@ -141,9 +141,9 @@ export const BUSINESS_TYPES: BusinessDef[] = [
       { type: "numbers", w: 12, h: 5, config: NUMBERS([["Orders"], ["Sales", "$"], ["Returns"], ["Average order", "$"]]) },
       { type: "inbox", w: 6, h: 8 },
       { type: "brief", w: 6, h: 8 },
-      { type: "systems", w: 4, h: 5, title: "Storefront" },
-      { type: "runway", w: 4, h: 5 },
-      { type: "links", w: 4, h: 5, config: LINKS([["Shopify", "https://admin.shopify.com"], ["Stripe", "https://dashboard.stripe.com"]]) },
+      { type: "systems", w: 4, h: 6, title: "Storefront" },
+      { type: "runway", w: 4, h: 6 },
+      { type: "links", w: 4, h: 6, config: LINKS([["Shopify", "https://admin.shopify.com"], ["Stripe", "https://dashboard.stripe.com"]]) },
     ],
   },
   {
@@ -151,9 +151,9 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     name: "Hardware / deep tech",
     blurb: "Long build cycles. Runway, investors and notes matter most.",
     panels: [
-      { type: "runway", w: 4, h: 5 },
-      { type: "investors", w: 4, h: 5 },
-      { type: "meetings", w: 4, h: 5 },
+      { type: "runway", w: 4, h: 6 },
+      { type: "investors", w: 4, h: 6 },
+      { type: "meetings", w: 4, h: 6 },
       { type: "numbers", w: 8, h: 5, config: NUMBERS([["Units built"], ["Preorders"], ["Cost per unit", "$"]]) },
       { type: "todo", w: 4, h: 5 },
       { type: "brief", w: 7, h: 8 },
@@ -201,9 +201,9 @@ const ROLE_PANELS: Record<Exclude<Role, "ceo">, Seed[]> = {
     { type: "raise", w: 5, h: 8 },
     { type: "numbers", w: 12, h: 5, title: "Marketing", config: NUMBERS([["Site visitors"], ["Signups"], ["Demos booked"], ["Ad spend", "$"]]) },
     { type: "metrics" },
-    { type: "inbox", w: 4, h: 7 },
-    { type: "brief", w: 4, h: 7 },
-    { type: "investors", w: 4, h: 3 },
+    { type: "inbox", w: 4, h: 8 },
+    { type: "brief", w: 4, h: 8 },
+    { type: "investors", w: 4, h: 4 },
     { type: "todo", w: 4, h: 4, title: "Campaigns" },
   ],
 };
@@ -225,7 +225,7 @@ export function newPanelId(type: string): string {
 }
 
 /** Packs items left to right, wrapping rows, the way a person would lay them out. */
-export function pack(sizes: { i: string; w: number; h: number }[]): WorkspaceLayoutItem[] {
+function pack(sizes: { i: string; w: number; h: number }[]): WorkspaceLayoutItem[] {
   const heights = new Array(GRID_COLS).fill(0);
   return sizes.map(({ i, w, h }) => {
     const width = Math.min(w, GRID_COLS);
@@ -254,12 +254,6 @@ export function buildWorkspace(business: BusinessType | null | undefined, role?:
     sizes.push({ i: id, w: seed.w ?? panelDef.w, h: seed.h ?? panelDef.h });
   }
   return { version: 1, panels, layout: pack(sizes) };
-}
-
-/** Where a newly added panel goes: the bottom of the board, full width if it wants it. */
-export function placeNew(layout: WorkspaceLayoutItem[], id: string, def: PanelDef): WorkspaceLayoutItem {
-  const bottom = layout.reduce((max, l) => Math.max(max, l.y + l.h), 0);
-  return { i: id, x: 0, y: bottom, w: def.w, h: def.h };
 }
 
 export const isDesktop = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;

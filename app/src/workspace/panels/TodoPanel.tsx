@@ -62,7 +62,7 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
   return (
     <div className="flex h-full flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-3">
-        {items.length === 0 && <p className="px-2 pt-1 text-sm text-subtle">Nothing to do yet. Add the first thing below.</p>}
+        {items.length === 0 && <p className="px-3 pt-1 text-sm text-subtle">Nothing to do yet. Add the first thing below.</p>}
         <Reorder.Group ref={list} axis="y" values={items.map((t) => t.id)} onReorder={(ids: string[]) => save(ids.flatMap((id) => items.find((t) => t.id === id) ?? []))}>
           {items.map((t, i) => (
             <Row
@@ -89,7 +89,7 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
           e.preventDefault();
           add();
         }}
-        className="flex shrink-0 items-center gap-2 px-6 pb-3 pt-1.5"
+        className="mx-3 mb-3 mt-1 flex shrink-0 items-center gap-2 rounded-xl px-3 focus-within:bg-base-3"
       >
         <Plus className="h-3.5 w-3.5 shrink-0 text-subtle" />
         <input
@@ -99,7 +99,7 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
           onChange={(e) => setDraft(e.target.value)}
           aria-label="Add a to-do"
           placeholder="Add a to-do"
-          className="h-7 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
+          className="h-9 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
         />
         {done > 0 && (
           <button
@@ -131,7 +131,7 @@ function Row({
   const controls = useDragControls();
   // Edits save as they are typed, so leaving the screen halfway keeps them. This is what Escape goes back to.
   const [before, setBefore] = useState<string | null>(null);
-  const quiet = "shrink-0 rounded p-0.5 text-subtle opacity-0 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100";
+  const quiet = "-my-0.5 shrink-0 rounded-md p-[5px] text-subtle opacity-0 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100";
 
   return (
     <Reorder.Item
@@ -139,14 +139,14 @@ function Row({
       dragListener={false}
       dragControls={controls}
       transition={{ duration: 0.15 }}
-      className="group relative flex items-start gap-2 rounded-lg bg-base-2 px-2 py-1.5 hover:bg-base-3"
+      className="group relative flex items-start gap-2 rounded-xl bg-base-2 px-3 py-1.5 hover:bg-base-3"
     >
       <input
         type="checkbox"
         checked={item.done}
         onChange={(e) => onChange({ done: e.target.checked })}
         aria-label={item.text}
-        className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-[rgb(var(--fg-3))] focus-visible:[outline:2px_solid_rgb(var(--ring))] focus-visible:[outline-offset:2px] dark:[color-scheme:dark]"
+        className="mt-0.5 h-4 w-4 shrink-0 accent-[rgb(var(--fg-3))] focus-visible:[outline:2px_solid_rgb(var(--ring))] focus-visible:[outline-offset:2px] dark:[color-scheme:dark]"
       />
       {before !== null ? (
         <input
@@ -187,11 +187,11 @@ function Row({
         }}
         title="Drag to move, or use the arrow keys"
         aria-label={`Move ${item.text}`}
-        className={cn(quiet, "mt-0.5 cursor-grab touch-none active:cursor-grabbing")}
+        className={cn(quiet, "cursor-grab touch-none active:cursor-grabbing")}
       >
         <GripVertical className="h-3.5 w-3.5" />
       </button>
-      <button onClick={onRemove} title="Remove" aria-label={`Remove ${item.text}`} className={cn(quiet, "mt-0.5")}>
+      <button onClick={onRemove} title="Remove" aria-label={`Remove ${item.text}`} className={quiet}>
         <X className="h-3.5 w-3.5" />
       </button>
     </Reorder.Item>

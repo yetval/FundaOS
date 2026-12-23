@@ -30,7 +30,7 @@ test("a customer's email carries their plan, the pull request and the next meeti
 });
 
 test("an investor's email carries the two numbers, whatever the case of the address", () => {
-  assert.deepEqual(factsFor(dana, known).map((f) => f.value), ["$18,420 MRR", "15.5 months"]);
+  assert.deepEqual(factsFor(dana, known).map((f) => f.value), ["$18,420 MRR", "15.5 mo"]);
   assert.equal(factsFor(dana, { ...known, metrics: { ...metrics, mrr_change_pct: -2 } })[0].note, "Down 2% this week");
 });
 
@@ -77,6 +77,8 @@ test("the fix button leads on bug reports, not on an investor's question", () =>
   assert.ok(looksLikeBug(priya));
   assert.ok(looksLikeBug({ subject: "Help", body: "I can't log in since this morning" }));
   assert.ok(!looksLikeBug({ subject: "Quick metrics check before Thursday partner meeting", body: "Could you send current MRR, recent growth and runway?" }));
+  for (const subject of ["Quote for 500 seats", "$500 credit on our plan", "Can we sit down on Thursday?", "Nail down pricing for next year", "Trial and error", "I'm down for lunch", "Down to two vendors"]) assert.ok(!looksLikeBug({ subject }), subject);
+  for (const subject of ["Your API returns 502", "The site is down", "Import is stuck at 90%", "Getting a 500 on upload", "HTTP 503 since noon"]) assert.ok(looksLikeBug({ subject }), subject);
   assert.ok(!looksLikeBug({ subject: "Enterprise plan + SSO pricing?", body: "Before we roll out to 120 seats, do you support SAML SSO?" }));
 });
 
@@ -85,5 +87,7 @@ test("⌘K goes places first, and asks when it reads like a question", () => {
   assert.deepEqual(order("inbox", groups), ["go", "mail", "ask"]);
   assert.equal(order("how much runway do we have", groups)[0], "ask");
   assert.ok(isQuestion("runway?") && !isQuestion("runway") && !isQuestion("who") && !isQuestion("show"));
+  assert.ok(!isQuestion("will smith") && isQuestion("will we run out of money?"));
+  assert.ok(matches("Dana: Follow-up on terms", "follow-up") && matches("Sean O'Brien: Hi", "o'brien") && matches("PR #142", "#142"));
   assert.ok(matches("Go to Investor update", "inv up") && matches("Go to Inbox", "inbox") && !matches("Go to Inbox", "box"));
 });

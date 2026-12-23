@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 
 interface RichTextProps {
   text?: string | null;
-  className?: string;
 }
 
 function isBoldToken(token: string): boolean {
@@ -33,13 +32,13 @@ function renderInline(text: string): ReactNode[] {
   });
 }
 
-export default function RichText({ text, className }: RichTextProps) {
+export default function RichText({ text }: RichTextProps) {
   const value = typeof text === "string" ? text : "";
   if (!value) return null;
 
   const paragraphs = value.split(/\n{2,}/g);
   return (
-    <span className={className}>
+    <span>
       {paragraphs.map((paragraph, paragraphIndex) => (
         <span key={paragraphIndex}>
           {paragraphIndex > 0 && <br />}

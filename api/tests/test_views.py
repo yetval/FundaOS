@@ -37,10 +37,12 @@ def test_each_role_keeps_its_own_boards(client, me):
 
 def test_the_brief_leads_with_what_the_role_cares_about(client, me):
     kinds = {}
+    hours = (8 - datetime.now(timezone.utc).hour + 12) % 24 - 12  # where it is morning, so today's meetings are still to come
+    today = f"/brief/today?tz_offset={hours * 60}"
     for role in ("ceo", "engineer", "gtm"):
         me(role=role)
-        brief = client.post("/brief/today", headers=AUTH).json()["brief"]
-        assert client.post("/brief/today", headers=AUTH).json()["brief"]["id"] == brief["id"]
+        brief = client.post(today, headers=AUTH).json()["brief"]
+        assert client.post(today, headers=AUTH).json()["brief"]["id"] == brief["id"]
         kinds[role] = [i["kind"] for i in brief["items"] if i["priority"] != "high"]
     assert kinds["engineer"].index("system") < kinds["engineer"].index("meeting")
     assert kinds["gtm"].index("meeting") < kinds["gtm"].index("system")

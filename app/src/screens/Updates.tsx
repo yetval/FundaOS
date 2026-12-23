@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { Button, ErrorNote, fieldClass, PageHeader, Spinner } from "../components/ui";
 import { api, type InvestorUpdate } from "../lib/api";
 import * as cache from "../lib/cache";
+import { monthsText } from "../lib/runway";
 import { cn, money, parseEmails } from "../lib/utils";
 
 type Saved = { updates: InvestorUpdate[] };
@@ -61,10 +62,11 @@ export default function Updates() {
   return (
     <div className="flex h-full flex-col">
       <PageHeader
+        className="max-w-5xl"
         title="Investor update"
         actions={
-          <Button variant={current?.status === "draft" ? "secondary" : "primary"} onClick={generate} disabled={generating}>
-            {generating ? "Writing…" : current?.status === "draft" ? "Start a new draft" : "Draft this month's update"}
+          <Button variant={current ? "secondary" : "primary"} onClick={generate} disabled={generating}>
+            {generating ? "Writing…" : current ? "Start a new draft" : "Draft this month's update"}
           </Button>
         }
       />
@@ -100,15 +102,16 @@ export default function Updates() {
                 key={current.id}
                 update={current}
                 onChange={(u) => {
-                  setCurrent(u);
+                  // A save can land after another version was opened.
+                  setCurrent((now) => (now?.id === u.id ? u : now));
                   setUpdates((list) => (list ?? []).map((x) => (x.id === u.id ? u : x)));
                 }}
               />
             )}
             {!generating && !current && updates?.length === 0 && (
               <div>
-                <h2 className="text-lg font-semibold tracking-[-0.01em] text-fg">Your first update takes one click.</h2>
-                <p className="mt-1 text-sm text-muted">FundaOS writes it from real data: metrics, wins, lowlights and asks.</p>
+                <h2 className="text-lg font-medium tracking-[-0.01em] text-fg">Your first update takes one click.</h2>
+                <p className="mt-1 text-sm text-muted">FundaOS fills in your real numbers and what shipped. The wins, the lowlights and what you need are yours to add.</p>
               </div>
             )}
           </div>
@@ -132,6 +135,21 @@ function Editor({ update, onChange }: { update: InvestorUpdate; onChange: (u: In
   function leave() {
     if (!sent && (subject !== update.subject || body !== update.body || list.join() !== update.recipients.join())) void save();
   }
+
+  // A shortcut leaves the page without leaving the field, so what was typed is saved on the way out.
+  const typed = useRef({ update, subject, body, list, sent });
+  typed.current = { update, subject, body, list, sent };
+  useEffect(
+    () => () => {
+      const { update: u, subject: s, body: b, list: to, sent: gone } = typed.current;
+      if (gone || (s === u.subject && b === u.body && to.join() === u.recipients.join())) return;
+      void api.patchUpdate(u.id, { subject: s, body: b, recipients: to }).then(
+        (saved) => cache.put<Saved>("updates", { updates: (cache.peek<Saved>("updates")?.updates ?? []).map((x) => (x.id === saved.id ? saved : x)) }),
+        () => undefined,
+      );
+    },
+    [],
+  );
 
   async function save(): Promise<InvestorUpdate | null> {
     setState("Saving…");
@@ -169,7 +187,7 @@ function Editor({ update, onChange }: { update: InvestorUpdate; onChange: (u: In
   if (m.mrr != null) figures.push(["MRR", money(m.mrr, m.currency)]);
   if (change != null) figures.push(["This week", `${change > 0 ? "+" : ""}${change}%`]);
   if (m.new_customers_30d !== undefined) figures.push(["New customers, 30 days", String(m.new_customers_30d)]);
-  if (m.runway_months != null) figures.push(["Runway", `${m.runway_months} months`]);
+  if (m.runway_months != null) figures.push(["Runway", monthsText(m.runway_months)]);
   const id = (name: string) => `update-${update.id}-${name}`;
   const label = "mb-1.5 block text-xs font-medium text-subtle";
   return (
@@ -210,7 +228,7 @@ function Editor({ update, onChange }: { update: InvestorUpdate; onChange: (u: In
         onChange={(e) => setBody(e.target.value)}
         onBlur={leave}
         disabled={sent}
-        rows={18}
+        rows={14}
         className={cn(fieldClass, "bg-base-2", "resize-y px-4 py-3 text-base leading-relaxed")}
       />
       <ErrorNote error={error} className="mt-3" />
@@ -229,7 +247,7 @@ function Editor({ update, onChange }: { update: InvestorUpdate; onChange: (u: In
             <span className="text-sm text-muted">
               Send to {list.length} investor{list.length === 1 ? "" : "s"}?
             </span>
-            <Button onClick={() => setConfirming(false)}>Cancel</Button>
+            <Button autoFocus onClick={() => setConfirming(false)}>Cancel</Button>
             <Button variant="primary" onClick={send} loading={busy} disabled={list.length === 0 || invalid.length > 0}>
               <Send className="h-4 w-4" /> Yes, send
             </Button>

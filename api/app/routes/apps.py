@@ -1,4 +1,4 @@
-"""Picking apps and linking them: with the app's own sign-in where it has one, else with a checked token."""
+"""Picking apps and linking them: by signing in where that is possible, else with a checked token."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import current_user
 from ..config import get_settings
 from ..db import get_db
-from ..integrations import app_oauth
+from ..integrations import app_oauth, buffer, mcp_read, signin
 from ..integrations import apps as catalog
 from ..integrations.apps import APPS, BY_ID, App
 from ..integrations.client import ProviderError, Rejected, connection_status
@@ -34,24 +34,47 @@ def _app(app_id: str, how: str | None = None) -> App:
     return app
 
 
+def base_of(request: Request) -> str:
+    """Where the browser reaches this server."""
+    return signin.browser_base(get_settings().public_url or str(request.base_url))
+
+
+def can_sign_in(app: App, base: str) -> bool:
+    service = signin.SERVICE_OF.get(app.id)
+    return bool(app.mcp or (service and signin.available(service, base)) or (app.how == "core" and get_settings().nango_enabled))
+
+
 @router.get("/apps")
-async def list_apps(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    demo = get_settings().demo_mode
+async def list_apps(request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    demo, base = get_settings().demo_mode, base_of(request)
     core = await connection_status(user.id)
     keys = {} if demo else await secrets.load(db, user.id, "app:")
     signed_in = {} if demo else await app_oauth.status(user.id)
 
-    def state(app: App) -> str:
+    services = {} if demo else {s: await signin.status(user.id, s) for s in set(signin.SERVICE_OF.values())}
+
+    def state(app: App) -> tuple[str, str | None]:
+        """Whether it is linked, and how: "signin", "key", or what connection_status says."""
+        service = services.get(signin.SERVICE_OF.get(app.id, ""))
+        ended = bool(service and service.expired) or signed_in.get(app.id) == "expired"
         if app.how == "core":
-            return "linked" if core[catalog.CORE[app.id]]["connected"] else "off"
-        if app.how == "key":
-            return "linked" if app.id in keys else "off"
-        return {"authorized": "linked", "expired": "expired"}.get(signed_in.get(app.id, ""), "off")
+            now = core[catalog.CORE[app.id]]
+            if now["connected"]:
+                return "linked", "signin" if now["via"] in ("signin", "mcp") else now["via"]
+        elif app.how == "key":
+            if service and signin.covers(signin.SERVICE_OF[app.id], app.id, service):
+                return "linked", "signin"
+            if app.id in keys:
+                return "linked", "key"
+        elif signed_in.get(app.id) == "authorized":
+            return "linked", "signin"
+        return ("expired" if ended else "off"), None
 
     return {
         "apps": [
             {
-                "id": a.id, "name": a.name, "logo": logo(a.id), "category": a.category, "why": a.why, "how": a.how, "state": state(a),
+                "id": a.id, "name": a.name, "logo": logo(a.id), "category": a.category, "why": a.why, "how": a.how, "state": state(a)[0], "via": state(a)[1],
+                "signin": can_sign_in(a, base),
                 "key_label": a.key_label, "key_hint": a.key_hint, "key_url": a.key_url,
             }
             for a in APPS
@@ -84,36 +107,50 @@ async def save_token(app_id: str, body: Token, user: User = Depends(current_user
 
 @router.delete("/apps/{app_id}")
 async def unlink(app_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    app = _app(app_id)
-    if app.how == "core":
+    app, service = _app(app_id), signin.SERVICE_OF.get(app_id)
+    signed_in = service and ((now := await signin.status(user.id, service)).on or now.expired)
+    if app.how == "core" and not (signed_in or app.mcp):
         raise HTTPException(status_code=404, detail="Remove this one where its key is")
+    if signed_in:  # one Google sign-in is both Gmail and the calendar, so both go
+        await signin.sign_out(user.id, service or "")
     if app.how == "key":
         await secrets.remove(db, user.id, f"app:{app.id}")
-    else:
+    if app.mcp:
         await app_oauth.disconnect(user.id, app)
+        mcp_read.forget(user.id)
+        buffer.forget(user.id)
     return {"ok": True}
 
 
 # ---- Signing in ----
 
 
-@router.post("/apps/{app_id}/signin")
-async def sign_in(app_id: str, request: Request, user: User = Depends(current_user)):
+def sign_in_link(user: User, request: Request, to: App | signin.Service, fresh: bool = False) -> dict[str, str]:
     """A link to open in the browser. It works once, for ten minutes."""
-    app = _app(app_id, "oauth")
-    if get_settings().demo_mode:
-        raise HTTPException(status_code=409, detail=SAMPLE)
     secrets.seal("")  # say now, and not after the sign-in, that this server can't keep it
-    base = (get_settings().public_url or str(request.base_url)).rstrip("/")
+    base = base_of(request)
     at = urlsplit(base)
-    if at.scheme != "https" and at.hostname not in ("127.0.0.1", "localhost", "::1"):
-        raise HTTPException(status_code=400, detail="Signing in to apps needs HTTPS. Put it in front of your server and set PUBLIC_URL to that address.")
-    ticket = app_oauth.new_ticket(user.id, user.email or user.name or "your account", app, base)
+    if at.scheme != "https" and at.hostname not in signin.LOOPBACK:
+        raise HTTPException(status_code=400, detail="Signing in needs HTTPS. Put it in front of your server and set PUBLIC_URL to that address.")
+    ticket = app_oauth.new_ticket(user.id, user.email or user.name or "your account", to, base, fresh)
     return {"url": f"{base}/oauth/start/{ticket}"}
 
 
-def _page(title: str, text: str, link: tuple[str, str] | None = None, status: int = 200, app: App | None = None) -> HTMLResponse:
-    marks = [("FundaOS", logo("fundaos")), *([(app.name, logo(app.id))] if app else [])]
+@router.post("/apps/{app_id}/signin")
+async def sign_in(app_id: str, request: Request, user: User = Depends(current_user)):
+    app = _app(app_id)
+    if get_settings().demo_mode:
+        raise HTTPException(status_code=409, detail=SAMPLE)
+    if app.mcp:
+        return sign_in_link(user, request, app)
+    service = signin.SERVICE_OF.get(app.id)
+    if not service or not signin.available(service, base_of(request)):
+        raise HTTPException(status_code=404, detail="That app can't be linked this way")
+    return sign_in_link(user, request, signin.SERVICES[service])
+
+
+def _page(title: str, text: str, link: tuple[str, str] | None = None, status: int = 200, app: App | signin.Service | None = None) -> HTMLResponse:
+    marks = [("FundaOS", logo("fundaos")), *([(app.name, logo(getattr(app, "mark", "") or app.id))] if app else [])]
     images = "".join(f'<img src="{src}" alt="{html.escape(name)}" class="{"own" if name == "FundaOS" else "app"}">' for name, src in marks)
     button = f'<p><a href="{html.escape(link[1])}">{html.escape(link[0])}</a></p>' if link else ""
     return HTMLResponse(
@@ -135,7 +172,7 @@ async def oauth_start(ticket: str):
         return _page("This link was already used", "Go back to FundaOS and press Sign in again.", status=410)
     found, session = taken
     try:
-        url = await app_oauth.start(found, session)
+        url = await (signin.start if isinstance(found.app, signin.Service) else app_oauth.start)(found, session)
     except OAuthError as exc:
         print(f"[apps] sign-in to {found.app.id} didn't start: {exc.__class__.__name__}")
         return _page(f"{found.app.name} isn't answering", "Go back to FundaOS and try again in a moment.", status=502, app=found.app)
@@ -149,14 +186,30 @@ async def oauth_start(ticket: str):
     return page
 
 
+EXPIRED = ("This sign-in has expired", "Go back to FundaOS and press the button again.")
+
+
+@router.get("/oauth/done/{service}", include_in_schema=False)
+async def service_callback(service: str, request: Request, fundaos_signin: str | None = Cookie(None)):
+    """Back from ChatGPT, OpenRouter, Google and the others in signin.py."""
+    try:
+        done = await signin.finish(fundaos_signin, service, dict(request.query_params))
+    except signin.SignInFailed as exc:
+        return _page("That didn't work", str(exc), status=400, app=signin.SERVICES.get(service))
+    if not done:
+        return _page(*EXPIRED, status=400)
+    text = "FundaOS now uses your ChatGPT plan. You can close this page and go back." if service == "openai" else "You can close this page and go back to FundaOS."
+    return _page(f"{done.app.name} is linked", text, app=done.app)
+
+
 @router.get("/oauth/{issuer}/callback", include_in_schema=False)
 async def oauth_callback(issuer: str, request: Request, fundaos_signin: str | None = Cookie(None)):
-    base = (get_settings().public_url or str(request.base_url)).rstrip("/")
+    base = base_of(request)
     try:
         done = await app_oauth.finish(fundaos_signin, f"{base}{request.url.path}?{request.url.query}")
     except OAuthError as exc:
         print(f"[apps] sign-in didn't finish: {exc.__class__.__name__}")
         return _page("That didn't work", "The app didn't confirm the sign-in. Go back to FundaOS and try again.", status=400)
     if not done:
-        return _page("This sign-in has expired", "Go back to FundaOS and press Sign in again.", status=400)
+        return _page(*EXPIRED, status=400)
     return _page(f"{done.app.name} is linked", "You can close this page and go back to FundaOS.", app=done.app)

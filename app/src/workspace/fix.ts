@@ -76,7 +76,7 @@ export async function fixChanges({ cwd, base }: FixStart): Promise<FixChanges> {
 export function withFixTerminal(me: Me, prompt: string, cwd: string, subject: string | null): Workspace {
   const doc = toBoards(saver.current(me) ?? buildWorkspace(me.business_type, me.role));
   const board = activeBoard(doc);
-  if (isFull(board)) throw new Error(`The board "${board.name}" is full. Remove a panel from it, then try again.`);
+  if (isFull(board)) throw new Error(`The board "${board.name}" is full. Remove a card from it, then try again.`);
   const title = `Fix: ${flatten(subject || "customer bug")}`.slice(0, 80);
   const panel = {
     id: newPanelId("terminal"),
