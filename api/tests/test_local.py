@@ -34,7 +34,8 @@ def quit_app(process: subprocess.Popen) -> None:
 
 @pytest.mark.parametrize("mode", ["demo", "company"])
 def test_starts_on_its_own_and_stops_with_the_app(tmp_path, mode):
-    process, http = start(tmp_path / "it's 100% #1?", mode)
+    awkward = "it's 100% #1" if os.name == "nt" else "it's 100% #1?"  # Windows has no ? in names
+    process, http = start(tmp_path / awkward, mode)
     me = http.get("/me").json()
     assert me["server"]["demo_mode"] is (mode == "demo")
     assert me["onboarded"] is (mode == "demo")
