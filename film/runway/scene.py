@@ -109,7 +109,7 @@ SP = 4.15           # light spacing
 NA, NB = 24, 3      # pairs ahead, pairs behind the camera
 Y0 = 2.6
 YEND = Y0+SP*(NA-1)
-RISE = 6.4
+RISE = 3.2
 def gz(y):          # long vertical curve: the far end lifts into view, as real runways do
     y = np.asarray(y, float); t = np.clip(y-8, 0, None)/(YEND-8)
     z = RISE*t*t; k = 1.12
