@@ -55,6 +55,7 @@ class User(Base):
     ai_monthly_budget: Mapped[int | None] = mapped_column(Integer)  # tokens
     stack: Mapped[list[str] | None] = mapped_column(JSON)  # agents and skills from the marketplace, by id
     fundraise: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    media: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # {"watch": the words to look for mentions of}
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 

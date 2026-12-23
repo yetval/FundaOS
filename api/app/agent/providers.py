@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel
 
-from .setup import PROVIDERS, Choice
+from .setup import PROVIDERS, Choice, PlanToken
 
 
 class AIError(RuntimeError):
@@ -27,7 +27,7 @@ class AIError(RuntimeError):
     def __init__(self, provider: str, kind: str, status: int | None = None):
         super().__init__(f"{PROVIDERS[provider].name}: {kind}")
         self.provider = PROVIDERS[provider].name
-        self.kind = kind  # key | limit | timeout | offline | model | refused | other
+        self.kind = kind  # key | limit | timeout | offline | model | refused | plan_limit | plan_off | signin | other
         self.status = status
 
 
@@ -54,6 +54,8 @@ OnUsage = Callable[[Usage], Awaitable[None]]
 async def _request(method: str, provider: str, key: str, path: str, timeout: float, body: dict[str, Any] | None = None) -> dict[str, Any]:
     if not key.isascii() or not key.isprintable():
         raise AIError(provider, "key")
+    if isinstance(key, PlanToken) and path == "/responses":
+        return await _stream(provider, key, path, timeout, body or {})
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.request(method, f"{PROVIDERS[provider].base}{path}", headers={"Authorization": f"Bearer {key}"}, json=body)
@@ -66,7 +68,7 @@ async def _request(method: str, provider: str, key: str, path: str, timeout: flo
     if resp.status_code >= 400:
         # Google answers a wrong key with 400.
         wrong_key = resp.status_code in (401, 403) or (resp.status_code == 400 and "api key" in resp.text.lower())
-        kind = "key" if wrong_key else {404: "model", 429: "limit", 402: "limit"}.get(resp.status_code, "other")
+        kind = ("signin" if isinstance(key, PlanToken) else "key") if wrong_key else {404: "model", 429: "limit", 402: "limit"}.get(resp.status_code, "other")
         print(f"[ai] {provider} {path} {resp.status_code}")
         raise AIError(provider, kind, resp.status_code)
     try:
@@ -76,6 +78,72 @@ async def _request(method: str, provider: str, key: str, path: str, timeout: flo
     if not isinstance(data, dict):
         raise AIError(provider, "other", resp.status_code)
     return data
+
+
+# ---- With a ChatGPT sign-in in place of a key ----
+
+PLAN_ERRORS = {
+    "subscription_sharing_usage_limit_exceeded": "plan_limit",
+    "subscription_sharing_user_not_eligible": "plan_off",
+    "chatpass_v2_scope_not_authorized": "plan_off",
+    "subscription_sharing_invalid_user": "signin",
+}
+
+
+def _code(error: Any) -> str:
+    return str(error.get("code") or "") if isinstance(error, dict) else ""
+
+
+async def _stream(provider: str, key: str, path: str, timeout: float, body: dict[str, Any]) -> dict[str, Any]:
+    """The same request as `_request`, for a ChatGPT plan. It only answers in a stream, which is read to its end here."""
+    items: list[dict[str, Any]] = []
+    headers = {"Authorization": f"Bearer {key}", "Accept": "text/event-stream"}
+    try:
+        async with asyncio.timeout(timeout), httpx.AsyncClient(timeout=timeout) as client:
+            async with client.stream("POST", f"{PROVIDERS[provider].base}{path}", headers=headers, json={**body, "stream": True}) as resp:
+                if resp.status_code >= 400:
+                    raw = (await resp.aread()).decode(errors="replace")
+                    if resp.status_code == 400 and (_drop_effort(body, raw) or _drop_unsupported(body, raw)):
+                        return await _stream(provider, key, path, timeout, body)
+                    try:
+                        code = _code(json.loads(raw).get("error"))
+                    except (ValueError, AttributeError):
+                        code = ""
+                    print(f"[ai] {provider} plan {path} {resp.status_code} {code[:60]}")
+                    kind = PLAN_ERRORS.get(code) or {401: "signin", 403: "plan_off", 404: "model", 429: "limit"}.get(resp.status_code, "other")
+                    raise AIError(provider, kind, resp.status_code)
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    try:
+                        event = json.loads(line[5:])
+                    except ValueError:
+                        continue
+                    kind = event.get("type")
+                    if kind == "response.output_item.done" and isinstance(event.get("item"), dict):
+                        items.append(event["item"])
+                    elif kind in ("response.completed", "response.incomplete"):
+                        done = event.get("response") or {}
+                        return {**done, "output": done.get("output") or items}
+                    elif kind in ("response.failed", "error"):
+                        code = _code((event.get("response") or {}).get("error")) or _code(event)
+                        print(f"[ai] {provider} plan {path} failed {code[:60]}")
+                        raise AIError(provider, PLAN_ERRORS.get(code, "other"))
+    except (httpx.TimeoutException, TimeoutError):
+        raise AIError(provider, "timeout") from None
+    except httpx.HTTPError:
+        raise AIError(provider, "offline") from None
+    raise AIError(provider, "other")  # it ended without saying it was done
+
+
+def _drop_unsupported(body: dict[str, Any], why: str) -> bool:
+    """A plan doesn't take every setting a key does. Only ones the answer doesn't depend on are left out."""
+    try:
+        error = json.loads(why).get("error") or {}
+    except (ValueError, AttributeError):
+        return False
+    name = str(error.get("param") or "").split(".")[0]
+    return name in ("max_output_tokens", "include", "reasoning") and body.pop(name, None) is not None
 
 
 def _drop_effort(body: dict[str, Any], why: str) -> bool:
@@ -279,6 +347,9 @@ async def list_models(provider: str, key: str) -> list[dict[str, str]]:
     if provider == "openrouter":
         await _request("GET", provider, key, "/key", 15)  # its list of models is public, so it proves nothing
     data = await _request("GET", provider, key, "/models", 20)
+    if isinstance(key, PlanToken):  # what this ChatGPT account can use, in OpenAI's order
+        rows = [m for m in data.get("models") or [] if isinstance(m, dict) and m.get("slug") and m.get("visibility") == "list"]
+        return [{"id": str(m["slug"]), "name": str(m.get("display_name") or m["slug"])} for m in rows]
     rows = [m for m in data.get("data") or [] if isinstance(m, dict) and m.get("id")]
     rows.sort(key=lambda m: m.get("created") or 0, reverse=True)
     out = []

@@ -6,7 +6,7 @@ export default function AiKeyNote({ what, onLeave }: { what: string; onLeave?: (
   const navigate = useNavigate();
   return (
     <>
-      {what} need an AI key.{" "}
+      {what} need an AI model.{" "}
       <button
         type="button"
         onClick={() => {
@@ -15,7 +15,7 @@ export default function AiKeyNote({ what, onLeave }: { what: string; onLeave?: (
         }}
         className="text-muted underline underline-offset-2 hover:text-fg"
       >
-        Add one
+        Set one up
       </button>
     </>
   );

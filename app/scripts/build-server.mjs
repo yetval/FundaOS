@@ -5,7 +5,7 @@
 // Needs Python 3.12 or newer on this computer. Set PYTHON to choose which one.
 // The result only runs on the kind of computer it was built on.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,6 +45,12 @@ mkdirSync(work, { recursive: true });
 // because the packed server would otherwise hand it Python's older copy, and it wouldn't start.
 if (process.platform === "darwin" && process.arch === "x64") process.env.OPENSSL_STATIC = "1";
 
+// FundaOS as registered with Google and GitHub, so people who download the app can sign in to them. It ends up inside the
+// installer, where anyone can read it. Both companies expect that of desktop apps.
+const clients = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"].filter((name) => process.env[name]);
+for (const name of clients) if (!/^[\w.-]+$/.test(process.env[name])) fail(`${name} doesn't look right. Copy it again.`);
+writeFileSync(join(work, "clients.env"), clients.map((name) => `${name}=${process.env[name]}\n`).join(""));
+
 const venvPython = join(venv, windows ? "Scripts/python.exe" : "bin/python");
 run(python, ["-m", "venv", venv], "Preparing Python");
 run(venvPython, ["-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements-local.txt", "pyinstaller==6.22.3"], "Installing what the server needs");
@@ -60,6 +66,7 @@ run(
     "--collect-data", "tzdata",
     "--collect-data", "app.logos",
     "--collect-data", "app.market",
+    "--add-data", `${join(work, "clients.env")}:app`,
     "--exclude-module", "tkinter",
     "--distpath", join(work, "dist"), "--workpath", join(work, "work"), "--specpath", work,
     join(api, "app/local.py"),

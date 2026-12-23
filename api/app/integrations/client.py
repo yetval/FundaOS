@@ -76,11 +76,18 @@ def _direct_token(provider: Provider) -> str | None:
 @dataclass
 class ProviderClient:
     provider: Provider
-    via: Literal["nango", "token"]
+    via: Literal["nango", "token", "signin", "mcp"]  # "signin" has a token too, "mcp" reads through the app's MCP server
     connection_id: str | None = None
     token: str | None = None
+    user_id: str = ""
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
+        if self.via == "mcp":
+            from . import mcp_read
+
+            if method != "GET":
+                raise ProviderError(f"FundaOS can only read from {NAMES[self.provider]}.")
+            return await mcp_read.get(self.user_id, self.provider, path, kwargs.get("params"))
         if self.via == "nango":
             resp = await nango.proxy(
                 method,
@@ -99,7 +106,8 @@ class ProviderClient:
             except httpx.HTTPError:
                 raise unreachable(NAMES[self.provider]) from None
             if resp.status_code == 401:
-                raise Rejected(f"{NAMES[self.provider]} didn't accept the saved key. Add a new one in Settings.")
+                ended = f"{NAMES[self.provider]} ended your sign-in. Sign in again in Settings."
+                raise Rejected(ended if self.via == "signin" else f"{NAMES[self.provider]} didn't accept the saved key. Add a new one in Settings.")
         if resp.status_code >= 400:
             raise ProviderError(f"{self.provider} {method} {path} failed ({resp.status_code}): {resp.text[:300]}")
         if not resp.content:
@@ -122,10 +130,26 @@ async def get_client(user_id: str, provider: Provider) -> ProviderClient:
             conn = None
         if conn:
             return ProviderClient(provider, "nango", connection_id=conn.get("connection_id"))
+    signed_in = await _signed_in(user_id, provider)
+    if signed_in:
+        return signed_in
     token = _direct_token(provider)
     if token:
         return ProviderClient(provider, "token", token=token)
     raise NotConnected(provider)
+
+
+async def _signed_in(user_id: str, provider: Provider) -> ProviderClient | None:
+    """The founder signed in to the provider itself, from Settings or setup."""
+    from . import app_oauth, signin
+    from .apps import BY_ID
+
+    app = BY_ID[provider]
+    if app.mcp:
+        state = (await app_oauth.oauth_app().auth(app.mcp, user_id=user_id).status()).state
+        return ProviderClient(provider, "mcp", user_id=user_id) if state == "authorized" else None
+    token = await signin.app_token(user_id, provider)
+    return ProviderClient(provider, "signin", token=token, user_id=user_id) if token else None
 
 
 def _pasted(provider: Provider) -> str | None:

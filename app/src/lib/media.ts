@@ -1,0 +1,48 @@
+import type { SocialPost } from "./api";
+
+const URL = /https?:\/\/\S+/g;
+const EMOJI = /\p{Extended_Pictographic}(?:\u200d\p{Extended_Pictographic}|\ufe0f|\p{Emoji_Modifier})*/gu;
+
+/** How long a post is, the way its network counts. X and Mastodon count a link as 23, whatever its length. */
+export function postLength(network: string, text: string): number {
+  switch (network) {
+    case "x":
+      return [...text.replace(URL, "x".repeat(23)).replace(EMOJI, "xx")].length;
+    case "mastodon":
+      return text.replace(URL, "x".repeat(23)).length;
+    case "linkedin":
+      return text.replace(URL, "x".repeat(24)).length;
+    case "threads":
+    case "bluesky":
+      return [...text].length;
+    case "instagram":
+      return text.length + (text.match(/\n/g)?.length ?? 0);
+    default:
+      return text.length;
+  }
+}
+
+/** The numbers of a post in a few words. Empty when the network gave none. */
+export function numbers(post: Pick<SocialPost, "metrics">, most = 3): string {
+  return post.metrics
+    .slice(0, most)
+    .map((m) => (m.unit === "percentage" ? `${m.value.toFixed(1)}% ${m.name.toLowerCase()}` : `${Math.round(m.value).toLocaleString("en-US")} ${m.name.toLowerCase()}`))
+    .join(" · ");
+}
+
+/** When a planned post goes out, in the founder's own time. */
+export function goesOut(iso: string | null, now = new Date()): string {
+  if (!iso) return "In the queue";
+  const at = new Date(iso);
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days === 0) return `Today, ${time}`;
+  if (days === 1) return `Tomorrow, ${time}`;
+  return `${at.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, ${time}`;
+}
+
+/** What the box for a date and time takes: local time, without seconds. */
+export function forInput(at: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}

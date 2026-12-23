@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from pydantic import Field
@@ -15,8 +16,12 @@ DEFAULT_ORIGINS = [
 ]
 
 
+# Client IDs that came with an installer (app/scripts/build-server.mjs), so signing in works there without setup.
+CLIENTS = Path(__file__).with_name("clients.env")
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore")
+    model_config = SettingsConfigDict(env_file=(CLIENTS, ".env", "../.env"), extra="ignore")
 
     # Core
     database_url: str = "sqlite+aiosqlite:///./fundaos.db"
@@ -60,6 +65,16 @@ class Settings(BaseSettings):
     gmail_address: str | None = None
     gmail_app_password: str | None = None
     calendar_ics_url: str | None = None  # a secret too: anyone who has it can read the calendar
+
+    # FundaOS as registered with these companies, for their sign-in. Without them, their apps take a key.
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    github_client_id: str | None = None
+    github_client_secret: str | None = None
+    slack_client_id: str | None = None
+    slack_client_secret: str | None = None
+    hubspot_client_id: str | None = None
+    hubspot_client_secret: str | None = None
 
     # Keys and sign-ins added in the app are encrypted with this. Required with AUTH_MODE=firebase.
     credentials_key: str | None = None

@@ -13,7 +13,7 @@ from .config import get_settings
 from .db import init_db
 from .firebase import init_firebase
 from .integrations.client import NotConnected, ProviderError
-from .routes import ai, apps, assistant, core, inbox, market, raising, runway, systems, work
+from .routes import ai, apps, assistant, core, inbox, market, media, raising, runway, systems, work
 from .services.secrets import CannotStore
 
 
@@ -45,7 +45,7 @@ async def _not_connected(_: Request, exc: NotConnected):
     return JSONResponse(status_code=409, content={"detail": str(exc), "provider": exc.provider, "code": "not_connected"})
 
 
-@app.exception_handler(llm.APIError)
+@app.exception_handler(llm.AnthropicError)
 @app.exception_handler(llm.AIError)
 @app.exception_handler(llm.NoAnswer)
 async def _ai_error(_: Request, exc: Exception):
@@ -88,3 +88,4 @@ app.include_router(ai.router)
 app.include_router(raising.router)
 app.include_router(work.router)
 app.include_router(market.router)
+app.include_router(media.router)

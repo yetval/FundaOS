@@ -67,6 +67,11 @@ jobs:
         working-directory: app
         env:
           PYTHON: python
+          # Optional: FundaOS as registered with Google and GitHub. Secret names can't start with GITHUB.
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GITHUB_CLIENT_ID: ${{ secrets.GH_APP_CLIENT_ID }}
+          GITHUB_CLIENT_SECRET: ${{ secrets.GH_APP_CLIENT_SECRET }}
         run: pnpm build:server
 
       - uses: tauri-apps/tauri-action@v1

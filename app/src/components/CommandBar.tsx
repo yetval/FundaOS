@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, Blocks, Bot, Gauge, Handshake, Inbox, LayoutDashboard, ListRestart, type LucideIcon, Mail, PanelsTopLeft, PenLine, Plus, Search, Send, Settings, Sparkles, Store, UserRound } from "lucide-react";
+import { Activity, Blocks, Bot, Gauge, Handshake, Inbox, LayoutDashboard, ListRestart, type LucideIcon, Mail, Megaphone, PanelsTopLeft, PenLine, Plus, Search, Send, Settings, Sparkles, Store, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Role } from "../lib/api";
@@ -14,7 +14,7 @@ import { ROLES, roleDef, roleOf } from "../workspace/roles";
 import { saver } from "../workspace/saver";
 import { Kbd } from "./ui";
 
-const ICONS: Record<string, LucideIcon> = { "/": LayoutDashboard, "/inbox": Inbox, "/systems": Activity, "/updates": Send, "/runway": Gauge, "/raise": Handshake, "/models": Bot, "/market": Store };
+const ICONS: Record<string, LucideIcon> = { "/": LayoutDashboard, "/inbox": Inbox, "/systems": Activity, "/updates": Send, "/runway": Gauge, "/raise": Handshake, "/models": Bot, "/market": Store, "/media": Megaphone };
 
 interface Command {
   label: string;

@@ -16,7 +16,8 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | Automated runway | Cash across your Mercury accounts, what you spend in an average month, and where that is heading over the next six. The runway page plans hires, growth, one-off costs and a raise month by month | Mercury |
 | Raise | Which round you're on, its target, who is likely to invest and where each conversation stands, read from your email. Correct anything, and it stays corrected | Gmail |
 | Issues, leads and AI tokens | Sites that are down, bugs customers reported and open GitHub issues for the engineer. People asking about price or a demo for go-to-market. Tokens left of a monthly budget | Gmail, GitHub, Stripe |
-| AI from several companies | Pick a model for the orchestrator, the agents and the subagents, from Anthropic, OpenAI, Google, xAI or OpenRouter, in any mix | Your AI keys |
+| AI from several companies | Pick a model for the orchestrator, the agents and the subagents, from Anthropic, OpenAI, Google, xAI or OpenRouter, in any mix. Sign in with ChatGPT, Claude or OpenRouter, or paste a key | Your AI accounts |
+| Media | Write one note and get a post for Instagram, TikTok, X, LinkedIn, Threads, Bluesky, Facebook and Mastodon. Post or schedule them in one click, see what is planned and what went out, who names you on Hacker News, and which press wrote to you | Buffer, Gmail |
 | Marketplace | AI agents for your terminal and over 300 Claude skills, with the ones that fit your role and your linked apps first. Adding one installs it, in a terminal you can see | Your computer |
 | 20 apps to link | Pick them as tiles in setup or Settings, then sign in or paste a key. Agents read from them to answer questions | See below |
 | Meeting prep | Today's meetings, each with who they are (investor, customer), their open emails, their Stripe plan and related PRs. One click for an AI briefing | Google Calendar, Gmail, Stripe, GitHub |
@@ -24,7 +25,7 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | Systems | Uptime checks every minute, incidents explained in plain English | Your website URL |
 | Investor update | Drafts the monthly update from real data and sends it to your list | Stripe, GitHub, Gmail |
 
-Trust rule: nothing leaves the app (an email, an update) without one human click.
+Trust rule: nothing leaves the app (an email, an update, a post) without one human click.
 
 "Fix with AI" hands text a customer wrote to a coding agent on your computer. The report is labelled as data and edits and commands that could change something need your approval, which lowers the risk of a malicious email but does not remove it. Read what you approve. "Reply with the fix" sends the change (up to 12,000 characters of diff) to your FundaOS server, and from there to the AI model when one is set up.
 
@@ -32,11 +33,36 @@ Trust rule: nothing leaves the app (an email, an update) without one human click
 
 | How | Apps |
 | --- | --- |
-| Their own sign-in, in your browser. Nothing to set up first | Notion, Linear, Jira, Sentry, Vercel, Ramp, Attio, Intercom, PostHog, Mixpanel, Granola, Airtable |
-| A token you paste, checked before it is saved | Slack, HubSpot, Brex |
-| A key you paste, or Nango on your own server. These feed the panels | Gmail, Google Calendar, Stripe, Mercury, GitHub |
+| Their own sign-in, in your browser. Nothing to set up first | Stripe, Mercury, Notion, Linear, Jira, Sentry, Vercel, Ramp, Attio, Intercom, PostHog, Mixpanel, Granola, Airtable, and Buffer on the Media page |
+| Their own sign-in, once FundaOS is registered with them. Until then, a key you paste | Gmail, Google Calendar, GitHub, Slack, HubSpot |
+| A token you paste, checked before it is saved | Brex |
 
-The first group runs MCP servers where an app can register itself, so FundaOS signs in with OAuth and no client ID. Slack and HubSpot only allow that for apps they approved. Agents only get the tools an app marks as read-only. What they read goes to the AI companies whose models you picked.
+The first group runs MCP servers where an app can register itself, so FundaOS signs in with OAuth and no client ID. Stripe and Mercury also still take a key. A Stripe sign-in lasts 14 days. Nango on your own server works too, for Gmail, Google Calendar, Stripe, Mercury and GitHub. Agents only get the tools an app marks as read-only. What they read goes to the AI companies whose models you picked.
+
+#### Registering FundaOS with Google, GitHub, Slack and HubSpot
+
+Whoever runs or ships FundaOS does this once. Put the client ID and secret in `.env` on a server, or in `keys.env` in the app's data folder on your own computer. To put Google's and GitHub's in the installers, set them when you run `pnpm build:app`, or as repository secrets for the GitHub build (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GH_APP_CLIENT_ID`, `GH_APP_CLIENT_SECRET`). Anyone can read them out of an installer.
+
+- **Google**: in Google Cloud, turn on the Gmail and Calendar APIs, fill in the consent screen, and make an OAuth client of the type Desktop app (or Web application, for a server). Until Google has verified the app, only the test users you list can sign in, and Google ends their sign-in after a week. Reading mail is a restricted scope, so verification includes a security review.
+- **GitHub**: make a GitHub App with read-only access to code, issues and pull requests, and the way back `http://127.0.0.1/oauth/done/github`. Install it on the repositories FundaOS may read.
+- **Slack** and **HubSpot**: only on a server with an `https://` address, because they don't come back to a computer.
+
+### Signing in to AI companies
+
+- **ChatGPT**: what FundaOS asks counts toward your ChatGPT plan. Only for FundaOS on your own computer, through OpenAI's sign-in for open-source and local apps.
+- **Claude**: runs Anthropic's `ant auth login` in a terminal you can see, and gets that tool first if it's missing. Usage is billed to your Claude Console organization, not to a claude.ai plan. FundaOS uses its own profile, `fundaos`. Not on Windows yet.
+- **OpenRouter**: gives FundaOS a key of its own, which you can limit or remove at OpenRouter.
+- **Gemini** and **Grok** only take a key. Neither has a sign-in that other apps may use.
+
+### Media
+
+Instagram, TikTok, LinkedIn and the others only let companies they reviewed post for people. [Buffer](https://buffer.com) is one, so one Buffer sign-in links all your accounts. It has a free plan.
+
+- Nothing is posted before you press Post. The button says how many accounts it posts to, and each says whether it worked.
+- Without Buffer, FundaOS writes the posts and you copy them over, or open the network with the text filled in.
+- When the AI puts in a number or a name that wasn't in your note, the post says so.
+- Numbers such as views show when Buffer gives them. Not every Buffer account gets them.
+- Mentions start when you press the button. Your company's name then goes to Hacker News's search, once an hour at most.
 
 ### Which AI does what
 
@@ -85,11 +111,11 @@ The app never talks to Gmail or Stripe directly. It asks the API; the API's agen
 The installers include the server. Open the app and pick one:
 
 - **Look around with a sample company**: made-up data. Nothing to connect, and nothing is sent.
-- **Set up my company**: starts empty. Pick your apps, then paste a key or sign in. Each one is checked before it is saved. If the computer is offline, it is saved and the app says it wasn't checked.
+- **Set up my company**: starts empty. Pick your apps, then sign in or paste a key. Each one is checked before it is saved. If the computer is offline, it is saved and the app says it wasn't checked.
 
 The server runs on your computer only while the app is open, and other computers can't reach it. Data, keys and the log are in the app's data folder, under `server` (on a Mac, `~/Library/Application Support/com.fundaos.desktop/server`). Keys are in a plain file, and sign-ins and AI keys in the database next to it. Only your account can read either. To use your own server instead, go to Settings.
 
-What to paste for Google. There is no extra server and no Google app review:
+What to paste for Google when "Sign in" isn't there. There is no extra server and no Google app review:
 
 - **Gmail**: your address and an [app password](https://myaccount.google.com/apppasswords) (16 letters). The app reads your inbox without marking anything as read, and sends only when you press Send.
   - Your account needs 2-Step Verification. App passwords may be missing for work accounts, with Advanced Protection, or when 2-Step Verification uses only security keys. A Workspace admin can also turn IMAP off.

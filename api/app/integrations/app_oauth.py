@@ -79,9 +79,10 @@ def oauth_app(base: str | None = None) -> OAuthApp:
 class Ticket:
     user_id: str
     who: str
-    app: App
+    app: Any  # an App here, or a Service of signin.py
     base: str
     until: float
+    fresh: bool = False  # with another account than last time
 
 
 # In memory: a sign-in takes a minute, and the API is one process.
@@ -96,10 +97,10 @@ def _sweep() -> None:
             del held[key]
 
 
-def new_ticket(user_id: str, who: str, app: App, base: str) -> str:
+def new_ticket(user_id: str, who: str, app: Any, base: str, fresh: bool = False) -> str:
     _sweep()
     ticket = random.token_urlsafe(32)
-    _tickets[ticket] = Ticket(user_id, who, app, base, time.monotonic() + TICKET_SECONDS)
+    _tickets[ticket] = Ticket(user_id, who, app, base, time.monotonic() + TICKET_SECONDS, fresh)
     return ticket
 
 
@@ -114,6 +115,16 @@ def take_ticket(ticket: str) -> tuple[Ticket, str] | None:
     return found, session
 
 
+def session_ticket(session: str | None) -> Ticket | None:
+    """What this browser is signing in to."""
+    _sweep()
+    return _sessions.get(session or "")
+
+
+def end_session(session: str | None) -> None:
+    _sessions.pop(session or "", None)
+
+
 async def start(ticket: Ticket, session: str) -> str:
     """The app's own sign-in page."""
     auth = oauth_app(ticket.base).auth(ticket.app.mcp, user_id=ticket.user_id)
@@ -122,12 +133,11 @@ async def start(ticket: Ticket, session: str) -> str:
 
 async def finish(session: str | None, callback_url: str) -> Ticket | None:
     """Exchange the code for tokens. None when this browser didn't start a sign-in."""
-    _sweep()
-    ticket = _sessions.get(session or "")
-    if not ticket:
+    ticket = session_ticket(session)
+    if not ticket or not isinstance(ticket.app, App):
         return None
     await oauth_app(ticket.base).finish_authorization(callback_url, user_id=ticket.user_id, session_id=session or "")
-    _sessions.pop(session or "", None)
+    end_session(session)
     return ticket
 
 
@@ -137,7 +147,7 @@ async def finish(session: str | None, callback_url: str) -> Ticket | None:
 async def status(user_id: str) -> dict[str, str]:
     """For each app with a sign-in: "authorized", or "expired" when the founder has to sign in again."""
     app = oauth_app()
-    states = {a.id: (await app.auth(a.mcp, user_id=user_id).status()).state for a in APPS if a.how == "oauth"}
+    states = {a.id: (await app.auth(a.mcp, user_id=user_id).status()).state for a in APPS if a.mcp}
     return {k: v for k, v in states.items() if v != "not_authorized"}
 
 

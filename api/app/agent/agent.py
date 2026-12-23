@@ -213,16 +213,20 @@ TEXT = {"type": "string", "maxLength": 4000}
 
 async def _apps_of(user: User, area: str) -> tuple[list[Any], dict[str, str]]:
     """The connected apps that belong to an area, and the tokens of those that use one."""
-    from ..integrations import app_oauth
-    from ..integrations.apps import APPS
+    from ..integrations import app_oauth, signin
+    from ..integrations.apps import APPS, KEY_TOOLS
     from ..services import secrets
 
     if get_settings().demo_mode:
         return [], {}
     async with SessionLocal() as db:
         keys = await secrets.load(db, user.id, "app:")
+    for app in KEY_TOOLS:  # on a server that has their sign-in, it stands in for the token
+        if app in signin.SERVICE_OF and (token := await signin.app_token(user.id, app)):
+            keys[app] = token
     signed_in = await app_oauth.status(user.id)
-    return [a for a in APPS if area in a.areas and (a.id in keys or signed_in.get(a.id) == "authorized")], keys
+    # What the core apps know comes from FundaOS's own tools.
+    return [a for a in APPS if area in a.areas and a.how != "core" and (a.id in keys or signed_in.get(a.id) == "authorized")], keys
 
 
 async def _app_tools(stack: AsyncExitStack, user: User, area: str) -> list[AgentTool]:

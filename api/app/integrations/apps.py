@@ -1,9 +1,11 @@
 """The 20 apps a founder can link, and how each one is linked.
 
-- "core" apps feed FundaOS's own panels. They connect through Nango, or with what the founder pastes (client.py).
+- "core" apps feed FundaOS's own panels. They connect through Nango, by signing in, or with what the founder pastes
+  (client.py). Stripe and Mercury sign in through their MCP servers, Google and GitHub through signin.py.
 - "oauth" apps run their own MCP server where an app can register itself, so signing in works with nothing set up
   beforehand (app_oauth.py). Their read-only tools go to the agents.
-- "key" apps only offer sign-in to apps they approved first, so they take a token, checked before it is saved.
+- "key" apps only offer sign-in to apps they approved first, so they take a token, checked before it is saved. Slack and
+  HubSpot also sign in on a server that registered FundaOS with them (signin.py).
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ class App:
     why: str
     how: Literal["core", "oauth", "key"]
     areas: tuple[Area, ...] = ("finance", "engineering", "growth")  # whose agents get its tools
-    mcp: str = ""  # its MCP server, for "oauth"
+    mcp: str = ""  # its MCP server, when signing in goes through that
     key_label: str = ""
     key_hint: str = ""
     key_url: str = ""
@@ -45,8 +47,8 @@ APPS: tuple[App, ...] = (
         key_url="https://api.slack.com/apps",
     ),
     App("notion", "Notion", "Team", "Your docs, notes and plans", "oauth", mcp="https://mcp.notion.com/mcp"),
-    App("stripe", "Stripe", "Money", "MRR, customers and churn", "core"),
-    App("mercury", "Mercury", "Money", "Cash and spending, so runway keeps itself up to date", "core"),
+    App("stripe", "Stripe", "Money", "MRR, customers and churn", "core", mcp="https://mcp.stripe.com"),
+    App("mercury", "Mercury", "Money", "Cash and spending, so runway keeps itself up to date", "core", mcp="https://mcp.mercury.com/mcp"),
     App("ramp", "Ramp", "Money", "Card spending and bills", "oauth", ("finance",), mcp="https://mcp.ramp.com/mcp"),
     App(
         "brex", "Brex", "Money", "Balances of your Brex cash accounts", "key", ("finance",),
@@ -72,7 +74,9 @@ APPS: tuple[App, ...] = (
     App("granola", "Granola", "Team", "Notes from your meetings", "oauth", mcp="https://mcp.granola.ai/mcp"),
     App("airtable", "Airtable", "Team", "The bases your team works in", "oauth", mcp="https://mcp.airtable.com/mcp"),
 )
-BY_ID = {a.id: a for a in APPS}
+# The social accounts on the Media page all come through this one, so it isn't one of the 20 tiles.
+BUFFER = App("buffer", "Buffer", "Publicity", "Your social accounts, and posting to them", "oauth", (), mcp="https://mcp.buffer.com/mcp")
+BY_ID = {a.id: a for a in (*APPS, BUFFER)}
 CORE: dict[str, Provider] = {a.id: a.id for a in APPS if a.how == "core"}  # type: ignore[misc]
 
 

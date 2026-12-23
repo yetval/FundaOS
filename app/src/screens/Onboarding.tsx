@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AiKeys, AiLoading, ModelPicker, useAi } from "../components/AiModels";
+import { AiAccess, AiLoading, ModelPicker, useAi } from "../components/AiModels";
 import AppPicker from "../components/AppPicker";
 import LinkApps, { useApps } from "../components/LinkApps";
 import { Brand, Button, ErrorNote, fieldClass, Spinner } from "../components/ui";
@@ -223,7 +223,7 @@ export default function Onboarding() {
               <>
                 <Title>Link your apps.</Title>
                 <p className="text-sm text-muted">
-                  Apps with their own sign-in open in your browser. The others take a key, which is {usingLocal() ? "kept on this computer" : "kept on your server"}. FundaOS reads from them, and only sends email when you press Send. Skip any you want.
+                  Sign in, and your browser opens the app's own page. Some apps take a key instead, which is {usingLocal() ? "kept on this computer" : "kept on your server"}. FundaOS reads from them, and only sends email when you press Send. Skip any you want.
                 </p>
                 {apps.data ? (
                   <LinkApps
@@ -241,11 +241,11 @@ export default function Onboarding() {
             {at === "AI models" && (
               <>
                 <Title>Which AI should do the work?</Title>
-                <p className="text-sm text-muted">Add a key from one or more companies, then choose who does what. An Anthropic model can lead while a GPT model does the small work, or any other mix.</p>
+                <p className="text-sm text-muted">Sign in to one or more companies, or paste a key, then choose who does what. An Anthropic model can lead while a GPT model does the small work, or any other mix.</p>
                 {ai.state ? (
                   <>
                     <ModelPicker state={ai.state} change={ai.change} />
-                    <AiKeys state={ai.state} change={ai.change} onTyped={onTyped} />
+                    <AiAccess state={ai.state} change={ai.change} onTyped={onTyped} />
                   </>
                 ) : (
                   <AiLoading error={ai.error} />

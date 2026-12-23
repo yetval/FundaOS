@@ -252,6 +252,7 @@ async def seed_user(db: AsyncSession, user: User) -> None:
     user.monthly_expenses = 112_000
     user.investor_emails = ["dana@northside.vc", "investors@example.com"]
     user.onboarded = True
+    user.media = {"watch": COMPANY}
     user.business_type = user.business_type or "saas"
     site = Monitor(user_id=user.id, name="Website", url="https://lumenlabs.example", last_status="up", last_latency_ms=182, last_checked_at=_now())
     api = Monitor(user_id=user.id, name="API", url="https://api.lumenlabs.example/health", last_status="up", last_latency_ms=95, last_checked_at=_now())
@@ -338,4 +339,44 @@ def demo_investor_mail() -> list[RawEmail]:
             subject=subject, snippet=body[:140], body=body, received_at=_ago(**age), labels=[],
         )
         for i, (addr, name, subject, body, age) in enumerate(rows)
+    ]
+
+
+def demo_social() -> dict[str, Any]:
+    names = [("instagram", "lumenlabs"), ("tiktok", "lumenlabs"), ("linkedin", "Lumen Labs"), ("x", "@lumenlabs"), ("youtube", "Lumen Labs")]
+    channels = [{"id": f"demo-{network}", "network": network, "name": name, "ok": True} for network, name in names]
+    of = {c["network"]: c["name"] for c in channels}
+
+    def post(i: int, network: str, text: str, at: datetime, status: str, **numbers: float) -> dict[str, Any]:
+        metrics = [{"name": k.replace("_", " ").capitalize(), "value": v, "unit": "count"} for k, v in numbers.items()]
+        return {"id": f"demo-post-{i}", "network": network, "channel": of[network], "text": text, "status": status, "at": at.isoformat(), "link": None, "error": None, "metrics": metrics}
+
+    return {
+        "organizations": 1,
+        "channels": channels,
+        "planned": [
+            post(1, "linkedin", "Large workspaces can take a while to export. Here is how we're rebuilding CSV export so size stops mattering.", _now() + timedelta(hours=21), "scheduled"),
+            post(2, "instagram", "Whiteboard to working export in one week.", _now() + timedelta(days=2, hours=3), "scheduled"),
+        ],
+        "sent": [
+            post(3, "linkedin", "We asked 12 customers what slows them down on Mondays. Nine said the same thing: finding last week's numbers.", _ago(days=1, hours=4), "sent", impressions=8420, reactions=163, comments=27),
+            post(4, "x", "Shipped: saved views. Pin the numbers you check every morning.", _ago(days=2), "sent", impressions=3910, likes=74, reposts=11),
+            post(5, "tiktok", "A day of support tickets, sorted before coffee.", _ago(days=4, hours=6), "sent", views=12800, likes=941, comments=38),
+            post(6, "instagram", "The team behind the dashboard.", _ago(days=6), "sent", reach=2150, likes=188, comments=14),
+        ],
+    }
+
+
+def demo_mentions() -> list[dict[str, Any]]:
+    from ..logos import logo
+
+    return [
+        {
+            "source": "Hacker News", "logo": logo("hackernews"), "title": "Ask HN: What do you use for customer reporting?",
+            "text": "We moved to Lumen Labs in the summer. Saved views are good, exporting a big workspace is still slow.", "at": _ago(hours=9).isoformat(), "url": "https://news.ycombinator.com/",
+        },
+        {
+            "source": "Hacker News", "logo": logo("hackernews"), "title": "Show HN: A weekly numbers email for tiny teams",
+            "text": "This is close to what Lumen Labs does with saved views, minus the dashboard.", "at": _ago(days=3).isoformat(), "url": "https://news.ycombinator.com/",
+        },
     ]

@@ -138,8 +138,8 @@ export default function Shell({ children }: { children: ReactNode }) {
                 onClick={() => navigate("/systems")}
                 className="mr-2 flex items-center gap-2 rounded-md text-sm font-medium text-bad"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-bad" />
-                {down.map((m) => m.name).join(", ")} down
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-bad" />
+                <span className="max-w-24 truncate xl:max-w-56">{down.map((m) => m.name).join(", ")}</span> down
               </button>
             )}
             {!reachable && (

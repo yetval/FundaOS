@@ -12,7 +12,7 @@ from ..auth import current_user
 from ..config import get_settings
 from ..db import get_db
 from ..integrations import github, gmail, key_check, nango
-from ..integrations.apps import BY_ID
+from ..integrations.apps import APPS
 from ..integrations.client import _integration_key, connection_status
 from ..models import User
 from ..services import meetings
@@ -85,7 +85,7 @@ async def update_me(patch: ProfilePatch, user: User = Depends(current_user), db:
     if "github_repos" in data:
         data["github_repos"] = [r.strip() for r in data["github_repos"] or [] if r.strip().count("/") == 1][:5]
     if data.get("selected_apps"):
-        data["selected_apps"] = [a for a in BY_ID if a in data["selected_apps"]]
+        data["selected_apps"] = [a.id for a in APPS if a.id in data["selected_apps"]]
     if "role" in data:
         open_view(user, data.pop("role") or "ceo")
     for key, value in data.items():

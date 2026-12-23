@@ -25,7 +25,7 @@ const FIELDS: Field[] = [
     label: "Gmail app password",
     hint: "16 letters from Google, not your own password.",
     link: { text: "Get one", url: "https://myaccount.google.com/apppasswords" },
-    note: "Needs 2-Step Verification, and some work accounts don't allow it. Google recommends its own sign-in where an app has it, and FundaOS doesn't yet. An app password can read and send your mail until you remove it.",
+    note: "Needs 2-Step Verification, and some work accounts don't allow it. Google recommends its own sign-in over this. An app password can read and send your mail until you remove it.",
   },
   {
     name: "CALENDAR_ICS_URL",

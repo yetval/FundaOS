@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type AppInfo, type Apps, type Provider } from "../lib/api";
 import * as cache from "../lib/cache";
 import { localServer, usingLocal } from "../lib/server";
+import { useSignInWait } from "../lib/signin";
 import { cn, openExternal } from "../lib/utils";
 import { AppMark } from "./AppPicker";
 import Keys, { KEY_APPS } from "./Keys";
@@ -38,7 +39,7 @@ export function useApps() {
   return { data, error, load };
 }
 
-/** One row per app: signs in where the app has its own sign-in, and asks for a key where it doesn't. */
+/** One row per app: signs in where that works, and asks for a key where it doesn't. */
 export default function LinkApps({
   data,
   ids,
@@ -53,7 +54,7 @@ export default function LinkApps({
   /** Whether something is typed that isn't saved yet. */
   onTyped?: (typed: boolean) => void;
 }) {
-  const [waiting, setWaiting] = useState<string | null>(null);
+  const [withKey, setWithKey] = useState<string[]>([]);
   const [error, setError] = useState<{ id: string; error: Error } | null>(null);
   const [typed, setTyped] = useState<Record<string, boolean>>({});
   const local = usingLocal();
@@ -68,26 +69,17 @@ export default function LinkApps({
     await onLinked?.();
   }, [load, onLinked]);
 
-  // While the sign-in happens in the browser, look every few seconds until it's done.
-  useEffect(() => {
-    if (!waiting) return;
-    const look = window.setInterval(async () => {
-      const next = await load();
-      if (next?.apps.find((a) => a.id === waiting)?.state !== "linked") return;
-      setWaiting(null);
-      void linked();
-    }, 2500);
-    const stop = window.setTimeout(() => setWaiting(null), 10 * 60 * 1000);
-    return () => {
-      window.clearInterval(look);
-      window.clearTimeout(stop);
-    };
-  }, [waiting, load, linked]);
+  const [waiting, setWaiting] = useSignInWait(async (id) => {
+    const next = await load();
+    if (next?.apps.find((a) => a.id === id)?.state !== "linked") return false;
+    void linked();
+    return true;
+  });
 
   async function signIn(app: AppInfo) {
     setError(null);
     try {
-      const url = app.how === "core" ? (await api.connectSession(app.id as Provider)).connect_link : (await api.signIn(app.id)).url;
+      const url = app.how === "core" && data.nango_enabled ? (await api.connectSession(app.id as Provider)).connect_link : (await api.signIn(app.id)).url;
       if (!url) throw new Error("The server did not return a link");
       await openExternal(url);
       setWaiting(app.id);
@@ -107,8 +99,9 @@ export default function LinkApps({
   }
 
   const apps = data.apps.filter((a) => ids.includes(a.id));
-  // On this computer, the apps FundaOS reads itself take keys, saved together in one form.
-  const pasted = local && !data.nango_enabled && !data.demo ? apps.filter((a) => a.id in KEY_APPS) : [];
+  // On this computer, the apps FundaOS reads itself can take keys, saved together in one form. Signing in comes first.
+  const takesKey = (a: AppInfo) => local && !data.nango_enabled && a.id in KEY_APPS;
+  const pasted = apps.filter((a) => takesKey(a) && a.via !== "signin" && (!a.signin || a.state === "linked" || withKey.includes(a.id)));
   const rows = apps.filter((a) => !pasted.includes(a));
 
   if (data.demo) {
@@ -119,9 +112,9 @@ export default function LinkApps({
   return (
     <div>
       {rows.length > 0 && (
-        <div className="divide-y divide-[rgb(var(--border))]">
+        <div className="grid gap-5">
           {rows.map((a) => (
-            <div key={a.id} id={`settings-${a.id}`} tabIndex={-1} className="py-3 first:pt-0">
+            <div key={a.id} id={`settings-${a.id}`} tabIndex={-1} className="outline-none">
               <div className="flex items-center gap-3">
                 <AppMark app={a} />
                 <div className="min-w-0 flex-1">
@@ -133,7 +126,7 @@ export default function LinkApps({
                     <span className="flex items-center gap-1.5">
                       <CheckCircle2 className="h-4 w-4" /> Linked
                     </span>
-                    {a.how !== "core" && (
+                    {(a.how !== "core" || a.via === "signin") && (
                       <button type="button" onClick={() => void unlink(a)} className="hover:text-fg" aria-label={`Unlink ${a.name}`}>
                         Unlink
                       </button>
@@ -146,10 +139,17 @@ export default function LinkApps({
                       Cancel
                     </button>
                   </span>
-                ) : a.how === "oauth" || (a.how === "core" && data.nango_enabled) ? (
-                  <Button onClick={() => void signIn(a)} disabled={waiting !== null}>
-                    {a.state === "expired" ? "Sign in again" : "Sign in"} <ExternalLink className="h-3.5 w-3.5" />
-                  </Button>
+                ) : a.signin ? (
+                  <span className="flex items-center gap-3">
+                    {takesKey(a) && (
+                      <button type="button" onClick={() => setWithKey((ids) => [...ids, a.id])} className="text-xs text-subtle hover:text-fg" aria-label={`Use a key for ${a.name}`}>
+                        Use a key
+                      </button>
+                    )}
+                    <Button onClick={() => void signIn(a)} disabled={waiting !== null}>
+                      {a.state === "expired" ? "Sign in again" : "Sign in"} <ExternalLink className="h-3.5 w-3.5" />
+                    </Button>
+                  </span>
                 ) : a.how === "core" ? (
                   <span className="max-w-56 text-right text-xs text-subtle">
                     Set <code className="font-mono">{SETTING[a.id]}</code> on the server
@@ -163,7 +163,7 @@ export default function LinkApps({
         </div>
       )}
       {pasted.length > 0 && (
-        <div className={cn(rows.length > 0 && "mt-5 border-t border-base pt-5")}>
+        <div className={cn(rows.length > 0 && "mt-7")}>
           <Keys apps={pasted} saved={localServer().keys} onTyped={keysTyped} onSaved={linked} />
         </div>
       )}

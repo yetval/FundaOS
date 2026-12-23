@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Any, TypeVar
 
-from anthropic import APIError, APITimeoutError, AsyncAnthropic, AuthenticationError, NotFoundError, PermissionDeniedError, RateLimitError
+from anthropic import AnthropicError, APIError, APITimeoutError, AsyncAnthropic, AuthenticationError, NotFoundError, PermissionDeniedError, RateLimitError
 from pydantic import BaseModel
 
 from ..config import get_settings
@@ -34,7 +34,7 @@ class NoAnswer(RuntimeError):
 
 
 # Everything that can go wrong with an AI call once a key is set.
-ERRORS = (APIError, AIError, Refused, NoAnswer)
+ERRORS = (AnthropicError, AIError, Refused, NoAnswer)
 
 # The SDK's default is ten minutes, far longer than anyone watches a spinner. One retry can double this.
 TIMEOUT_SECONDS = 60.0
@@ -48,6 +48,9 @@ EXPLAIN = {
     "timeout": "{0} took too long to answer. Try again.",
     "offline": "Couldn't reach {0}. Check your internet connection.",
     "model": "{0} doesn't have this model any more, or your key can't use it. Pick another one in Settings, under AI models.",
+    "plan_limit": "You've reached a usage limit on your ChatGPT plan. See it at chatgpt.com/settings/usage, or pick another model.",
+    "plan_off": "ChatGPT doesn't let this account use its plan in other apps. Add an OpenAI key, or pick another model.",
+    "signin": "Your {0} sign-in has ended. Sign in again under AI models.",
     "refused": "The AI declined this request.",
 }
 
@@ -58,6 +61,8 @@ def explain(exc: Exception) -> str:
         return EXPLAIN.get(exc.kind, "{0} didn't answer. Try again in a moment.").format(exc.provider)
     if isinstance(exc, NotFoundError):
         return EXPLAIN["model"].format("Anthropic")
+    if isinstance(exc, (AuthenticationError, PermissionDeniedError)) and setup.current().key("anthropic") == setup.SIGNED_IN:
+        return EXPLAIN["signin"].format("Claude")
     if isinstance(exc, (AuthenticationError, PermissionDeniedError)):
         return "Anthropic didn't accept the AI key. Add a new one in Settings, or check ANTHROPIC_API_KEY on your server."
     if isinstance(exc, RateLimitError):
@@ -66,6 +71,8 @@ def explain(exc: Exception) -> str:
         return "The AI took too long to answer. Try again."
     if isinstance(exc, Refused):
         return "The AI declined this request."
+    if isinstance(exc, AnthropicError) and not isinstance(exc, APIError):  # the SDK couldn't use the sign-in on this computer
+        return EXPLAIN["signin"].format("Claude")
     return "The AI didn't answer. Try again in a moment."
 
 
@@ -88,6 +95,8 @@ def timeout() -> float:
 
 @lru_cache(maxsize=32)
 def _client(key: str, seconds: float, retries: int) -> AsyncAnthropic:
+    if key == setup.SIGNED_IN:  # the SDK reads the sign-in and keeps it alive
+        return AsyncAnthropic(profile=setup.CLAUDE_PROFILE, timeout=seconds, max_retries=retries)
     return AsyncAnthropic(api_key=key, timeout=seconds, max_retries=retries)
 
 

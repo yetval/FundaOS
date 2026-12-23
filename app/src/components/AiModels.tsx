@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
-import { api, type AiProvider, type AiState, type Tier } from "../lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, type AiCompany, type AiProvider, type AiState, type Tier } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
+import { useDialogFocus } from "../lib/dialog";
 import { localServer, saveKeys, usingLocal } from "../lib/server";
+import { useSignInWait } from "../lib/signin";
 import { cn, openExternal } from "../lib/utils";
 import { AppMark } from "./AppPicker";
+import ClaudeSignIn from "./ClaudeSignIn";
 import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
 
 const input = fieldClass;
@@ -49,12 +52,12 @@ export function ModelPicker({ state, change }: { state: AiState; change: Change 
   const [failed, setFailed] = useState<string[]>([]);
   const [error, setError] = useState<Error | null>(null);
   const withKey = state.providers.filter((p) => p.key);
-  const keyed = withKey.map((p) => p.id).join();
+  const keyed = withKey.map((p) => `${p.id}:${p.key}`).join(); // a plan has other models than a key
 
   useEffect(() => {
     let current = true;
     setFailed([]);
-    for (const id of keyed.split(",").filter(Boolean) as AiProvider[]) {
+    for (const id of keyed.split(",").filter(Boolean).map((k) => k.split(":")[0] as AiProvider)) {
       api.aiModels(id).then(
         (r) => current && setModels((m) => ({ ...m, [id]: r.models })),
         () => current && setFailed((f) => [...f, id]),
@@ -65,7 +68,7 @@ export function ModelPicker({ state, change }: { state: AiState; change: Change 
     };
   }, [keyed]);
 
-  if (withKey.length === 0) return <p className="text-sm text-muted">Add a key from one or more companies below. Then you can pick a model for each job.</p>;
+  if (withKey.length === 0) return <p className="text-sm text-muted">Sign in to one or more companies below, or add a key. Then you can pick a model for each job.</p>;
 
   async function pick(tier: Tier, value: string) {
     setError(null);
@@ -79,19 +82,19 @@ export function ModelPicker({ state, change }: { state: AiState; change: Change 
 
   return (
     <div>
-      <div className="divide-y divide-[rgb(var(--border))]">
+      <div className="grid gap-5">
         {TIERS.map((t) => {
           const now = state.tiers[t.id];
           const company = state.providers.find((p) => p.id === now.provider);
           const value = now.picked ? `${now.provider}|${now.model}` : "";
           return (
-            <div key={t.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3 first:pt-0">
+            <div key={t.id} className="flex flex-wrap items-center gap-x-6 gap-y-2">
               <div className="min-w-52 flex-1">
                 <label htmlFor={`tier-${t.id}`} className="text-sm font-medium text-fg">
                   {t.name}
                 </label>
                 <p className="mt-0.5 text-xs leading-relaxed text-subtle">{t.job}</p>
-                {now.missing_key && <p className="mt-1 text-xs text-bad">The model you picked needs a key for {now.missing_key}. Until then, another one does this.</p>}
+                {now.missing_key && <p className="mt-1 text-xs text-bad">The model you picked needs {now.missing_key}, which isn't linked. Until then, another one does this.</p>}
               </div>
               {company && <AppMark app={company} className="-mr-3" />}
               <select id={`tier-${t.id}`} value={value} onChange={(e) => void pick(t.id, e.target.value)} className={cn(input, "w-72")}>
@@ -129,14 +132,31 @@ export function ModelPicker({ state, change }: { state: AiState; change: Change 
   );
 }
 
-/** One key per company. Each is tried before it is saved, and never shown again. */
-export function AiKeys({ state, change, onTyped }: { state: AiState; change: Change; onTyped?: (typed: boolean) => void }) {
+const SIGN_IN: Partial<Record<AiProvider, string>> = { openai: "Continue with ChatGPT", anthropic: "Sign in with Claude", openrouter: "Sign in" };
+const USAGE = "https://chatgpt.com/settings/usage";
+const WELCOMED = "fundaos.chatgpt-welcomed";
+const onWindows = /win/i.test(navigator.platform);
+const linkClass = "text-muted underline underline-offset-2 hover:text-fg";
+
+/** How FundaOS gets into each company: by signing in where that is possible, or with a key. Neither is ever shown again. */
+export function AiAccess({ state, change, onTyped }: { state: AiState; change: Change; onTyped?: (typed: boolean) => void }) {
   const [values, setValues] = useState<Partial<Record<AiProvider, string>>>({});
   const [busy, setBusy] = useState<AiProvider | null>(null);
   const [note, setNote] = useState<{ id: AiProvider; text: string } | null>(null);
   const [error, setError] = useState<{ id: AiProvider; error: Error } | null>(null);
+  const [claude, setClaude] = useState(false);
+  const [welcome, setWelcome] = useState(false);
   const typed = Object.values(values).some((v) => v?.trim());
   useEffect(() => onTyped?.(typed), [typed, onTyped]);
+
+  const [waiting, setWaiting] = useSignInWait(async (id) => {
+    const next = await api.ai();
+    const now = next.providers.find((p) => p.id === id);
+    if (now?.key !== (id === "openrouter" ? "app" : "signin")) return false;
+    await change(async () => next);
+    if (id === "openai" && !localStorage.getItem(WELCOMED)) setWelcome(true);
+    return true;
+  });
 
   async function run(id: AiProvider, work: () => Promise<string>) {
     setBusy(id);
@@ -152,74 +172,186 @@ export function AiKeys({ state, change, onTyped }: { state: AiState; change: Cha
     }
   }
 
+  function signIn(p: AiCompany, another = false) {
+    if (p.signin?.in === "terminal") return setClaude(true);
+    void run(p.id, async () => {
+      await openExternal((await api.aiSignInLink(p.id, another)).url);
+      setWaiting(p.id);
+      return "";
+    });
+  }
+
+  const signOut = (p: AiCompany) =>
+    void run(p.id, async () => {
+      const { told } = await change(() => api.aiSignOut(p.id));
+      return told ? "Signed out." : "Signed out here. ChatGPT couldn't be told, so also remove FundaOS in its settings.";
+    });
+
+  const chatgpt = state.providers.find((p) => p.id === "openai")!;
+  const anthropic = state.providers.find((p) => p.id === "anthropic")!;
+
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-7">
       {state.providers.map((p) => {
         // A key from before this page existed is in the keys file on this computer, and can be removed there.
         const inFile = p.key === "server" && usingLocal() && p.id === "anthropic" && localServer().keys.includes("ANTHROPIC_API_KEY");
         const removable = p.key === "app" || inFile;
+        const how = p.signin && !(p.signin.in === "terminal" && onWindows) ? p.signin : null;
         return (
-          <form
-            key={p.id}
-            className="text-xs text-subtle"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void run(p.id, async () => {
-                const { checked } = await change(() => api.saveAiKey(p.id, (values[p.id] ?? "").trim()));
-                return checked ? "Saved." : `Saved, but not checked. ${p.name} didn't answer.`;
-              });
-            }}
-          >
-            <div className="flex items-center gap-2">
-              <AppMark app={p} className="h-5 w-5 rounded-[5px]" />
-              <label htmlFor={`ai-key-${p.id}`} className="flex-1">
-                {p.name}
-              </label>
-              {removable && (
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  className="hover:text-fg"
-                  aria-label={`Remove the ${p.name} key`}
-                  onClick={() =>
-                    void run(p.id, async () => {
-                      if (inFile) await saveKeys({ ANTHROPIC_API_KEY: "" });
-                      await change(() => (inFile ? api.ai() : api.removeAiKey(p.id)));
-                      return "Removed.";
-                    })
-                  }
-                >
-                  Remove
-                </button>
+          <div key={p.id} className="text-xs text-subtle">
+            <div className="flex min-h-8 items-center gap-3">
+              <AppMark app={p} />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium text-fg">{p.name}</div>
+                {how?.on ? (
+                  <div className="truncate">
+                    {p.id === "openai" ? "Using your ChatGPT plan" : "Signed in, billed to your Claude Console"}
+                    {how.account && `, ${how.account}`}
+                  </div>
+                ) : how?.ended ? (
+                  <div className="text-accent">Your sign-in has ended</div>
+                ) : how?.declined ? (
+                  <div>Signed in, but FundaOS may not use your plan</div>
+                ) : p.id === "openrouter" ? (
+                  <div>One account for models from many companies</div>
+                ) : null}
+              </div>
+              {how?.on ? (
+                <span className="flex items-center gap-3">
+                  {p.id === "openai" && (
+                    <button type="button" onClick={() => void openExternal(USAGE)} className="hover:text-fg">
+                      Manage usage
+                    </button>
+                  )}
+                  <button type="button" disabled={busy !== null} onClick={() => signOut(p)} className="hover:text-fg" aria-label={`Sign out of ${p.id === "openai" ? "ChatGPT" : "Claude"}`}>
+                    Sign out
+                  </button>
+                </span>
+              ) : waiting === p.id ? (
+                <span className="flex items-center gap-2" role="status">
+                  <Spinner /> Finish in your browser…
+                  <button type="button" onClick={() => setWaiting(null)} className="hover:text-fg">
+                    Cancel
+                  </button>
+                </span>
+              ) : (
+                how &&
+                !(p.id === "openrouter" && p.key === "app") && (
+                  <Button onClick={() => signIn(p)} disabled={waiting !== null || busy !== null}>
+                    {p.id === "openai" && <AppMark app={p} className="h-4 w-4 rounded-[4px]" />}
+                    {SIGN_IN[p.id]}
+                  </Button>
+                )
               )}
             </div>
-            <div className="mt-1 flex gap-2">
-              <input
-                id={`ai-key-${p.id}`}
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                className={input}
-                placeholder={p.key === "app" || inFile ? "Saved" : p.key === "server" ? "Set on your server" : "Not set"}
-                value={values[p.id] ?? ""}
-                onChange={(e) => setValues((v) => ({ ...v, [p.id]: e.target.value }))}
-              />
-              <Button type="submit" loading={busy === p.id} disabled={(values[p.id] ?? "").trim().length < 8 || busy !== null}>
-                Save
-              </Button>
-            </div>
-            <div className="mt-1 flex gap-2">
-              <button type="button" onClick={() => void openExternal(p.keys_url)} className="text-muted underline underline-offset-2 hover:text-fg" aria-label={`Get a key from ${p.name}`}>
-                Get one
-              </button>
-              {p.id === "openrouter" && <span>One key for models from many companies.</span>}
-              <span role="status">{note?.id === p.id && note.text}</span>
-            </div>
-            <ErrorNote error={error?.id === p.id ? error.error : null} className="mt-2" />
-          </form>
+            {!how?.on && (
+              <form
+                className="mt-2 pl-11"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void run(p.id, async () => {
+                    const { checked } = await change(() => api.saveAiKey(p.id, (values[p.id] ?? "").trim()));
+                    return checked ? "Saved." : `Saved, but not checked. ${p.name} didn't answer.`;
+                  });
+                }}
+              >
+                <div className="flex gap-2">
+                  <input
+                    id={`ai-key-${p.id}`}
+                    aria-label={`${p.name} key`}
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className={input}
+                    placeholder={p.key === "app" || inFile ? "Key saved" : p.key === "server" ? "Key set on your server" : how ? "Or paste a key" : "Paste a key"}
+                    value={values[p.id] ?? ""}
+                    onChange={(e) => setValues((v) => ({ ...v, [p.id]: e.target.value }))}
+                  />
+                  <Button type="submit" loading={busy === p.id && Boolean(values[p.id])} disabled={(values[p.id] ?? "").trim().length < 8 || busy !== null}>
+                    Save
+                  </Button>
+                </div>
+                <div className="mt-1.5 flex gap-3">
+                  <button type="button" onClick={() => void openExternal(p.keys_url)} className={linkClass} aria-label={`Get a key from ${p.name}`}>
+                    Get a key
+                  </button>
+                  {how?.account && !how.on && (
+                    <button type="button" disabled={waiting !== null || busy !== null} onClick={() => signIn(p, true)} className={linkClass}>
+                      Use another account
+                    </button>
+                  )}
+                  {removable && (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      className={linkClass}
+                      aria-label={`Remove the ${p.name} key`}
+                      onClick={() =>
+                        void run(p.id, async () => {
+                          if (inFile) await saveKeys({ ANTHROPIC_API_KEY: "" });
+                          await change(() => (inFile ? api.ai() : api.removeAiKey(p.id)));
+                          return "Removed.";
+                        })
+                      }
+                    >
+                      Remove the key
+                    </button>
+                  )}
+                </div>
+              </form>
+            )}
+            <p role="status" className="pl-11">{note?.id === p.id && note.text}</p>
+            <ErrorNote error={error?.id === p.id ? error.error : null} className="ml-11 mt-2" />
+          </div>
         );
       })}
+      {claude && anthropic.signin?.command && (
+        <ClaudeSignIn logo={anthropic.logo} command={anthropic.signin.command} check={() => change(() => api.checkClaudeSignIn())} onClose={() => setClaude(false)} />
+      )}
+      {welcome && (
+        <PlanWelcome
+          logo={chatgpt.logo}
+          onClose={() => {
+            localStorage.setItem(WELCOMED, "1");
+            setWelcome(false);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+/** Shown once, after the first ChatGPT sign-in, as OpenAI asks of apps that use a plan. */
+function PlanWelcome({ logo, onClose }: { logo: string; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(box, true);
+  useEffect(() => box.current?.querySelector("button")?.focus(), []);
+  return (
+    <>
+      <div className="fixed inset-0 z-40 bg-black/45" onClick={onClose} />
+      <div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="plan-title"
+        onKeyDown={(e) => e.key === "Escape" && onClose()}
+        className="fixed left-1/2 top-[22vh] z-50 flex w-[400px] max-w-[92vw] -translate-x-1/2 flex-col items-start gap-4 rounded-2xl bg-base-2 p-6 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
+      >
+        <AppMark app={{ name: "ChatGPT", logo }} className="h-12 w-12 rounded-xl" />
+        <h2 id="plan-title" className="text-lg font-medium text-fg">
+          You're using your ChatGPT plan
+        </h2>
+        <p className="text-sm leading-relaxed text-muted">What FundaOS asks OpenAI's models counts toward your ChatGPT plan. You can see and limit that in ChatGPT's settings.</p>
+        <div className="flex gap-2">
+          <Button variant="primary" onClick={onClose}>
+            Got it
+          </Button>
+          <Button variant="ghost" onClick={() => void openExternal(USAGE)}>
+            Manage usage
+          </Button>
+        </div>
+      </div>
+    </>
   );
 }
 
