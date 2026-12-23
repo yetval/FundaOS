@@ -24,6 +24,7 @@ from . import inbox
 from .metrics import business_metrics
 
 MAX_ITEMS = 6
+RETRY_AFTER = timedelta(minutes=15)
 AI_SECONDS = 45  # the founder is looking at the panel while this runs
 
 
@@ -358,6 +359,7 @@ async def _write(db: AsyncSession, user: User, offset: int, ai: bool) -> Brief:
             "cash": m.get("cash_on_hand"),
             "cash_source": m.get("cash_source"),
             "missing": data["missing"],
+            "failed": data["failed"],
         },
         written_by=written_by,
     )
@@ -408,11 +410,17 @@ async def _gained_account(user: User, brief: Brief) -> bool:
     return any(status[k]["connected"] for k in missing if k in status) or ("company" in missing and status["mercury"]["connected"])
 
 
+def _had_gaps(brief: Brief, now: datetime) -> bool:
+    """True when an account didn't answer, for example before the Wi-Fi came back, and it's time for another try."""
+    return bool((brief.facts or {}).get("failed")) and now - brief.created_at >= RETRY_AFTER
+
+
 async def today(db: AsyncSession, user: User, offset: int) -> Brief:
     """Today's brief, written now if there isn't one."""
     async with _locks[user.id]:
         last = await latest(db, user)
-        if last and last.created_at >= day_start(offset, datetime.now(timezone.utc)) and not await _gained_account(user, last):
+        now = datetime.now(timezone.utc)
+        if last and last.created_at >= day_start(offset, now) and not _had_gaps(last, now) and not await _gained_account(user, last):
             return last
         return await _write(db, user, offset, ai=not get_settings().demo_mode)
 

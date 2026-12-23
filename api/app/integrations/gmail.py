@@ -29,6 +29,7 @@ class RawEmail:
     body: str
     received_at: datetime | None
     labels: list[str]
+    reply_to: str | None = None  # only when it isn't the sender
 
 
 def _b64decode(data: str) -> str:
@@ -81,6 +82,12 @@ def _extract_body(payload: dict[str, Any]) -> str:
     return ""
 
 
+def reply_address(header: str | None, sender: str) -> str | None:
+    """Where the sender asked for replies to go, when that is one other address."""
+    found = valid_addresses([addr for _, addr in getaddresses([" ".join((header or "").split())])])
+    return found[0] if len(found) == 1 and len(found[0]) <= 320 and found[0].lower() != sender.lower() else None
+
+
 def parse_message(msg: dict[str, Any]) -> RawEmail:
     payload = msg.get("payload") or {}
     headers = {h["name"].lower(): h["value"] for h in payload.get("headers", [])}
@@ -106,6 +113,7 @@ def parse_message(msg: dict[str, Any]) -> RawEmail:
         body=body[:20000],
         received_at=received,
         labels=msg.get("labelIds") or [],
+        reply_to=reply_address(headers.get("reply-to"), addr),
     )
 
 

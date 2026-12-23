@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import update
 
 from app.agent import llm
+from app.config import get_settings
 from app.db import SessionLocal
 from app.integrations.gmail import RawEmail
 from app.main import app
@@ -319,6 +320,7 @@ async def test_an_email_cannot_pose_as_another_one_when_sorted(client, monkeypat
         asked.append(prompt)
         raise llm.NoAnswer("x")
 
+    monkeypatch.setattr(get_settings(), "demo_mode", False)
     monkeypatch.setattr(llm, "available", lambda: True)
     monkeypatch.setattr(llm, "parse", parse)
     async with SessionLocal() as db:
@@ -343,3 +345,16 @@ async def test_an_investor_update_pressed_twice_goes_out_once(client, monkeypatc
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as http:
         answers = await asyncio.gather(*(http.post(f"/updates/{u['id']}/send", headers=AUTH) for _ in range(2)))
     assert sorted(a.status_code for a in answers) == [200, 409] and len(sent) == 1
+
+
+def test_reply_goes_where_the_sender_asked(client, add, monkeypatch):
+    sent = []
+
+    async def send_reply(user_id, **mail):
+        sent.append(mail["to"])
+
+    monkeypatch.setattr(inbox.gmail, "send_reply", send_reply)
+    i = add(from_email="forms@site.co", reply_to="customer@x.co")
+    assert client.get(f"/inbox/{i}", headers=AUTH).json()["reply_to"] == "customer@x.co"
+    assert client.post(f"/inbox/{i}/send", json={"body": "Hi"}, headers=AUTH).status_code == 200
+    assert sent == ["customer@x.co"]

@@ -168,6 +168,7 @@ async def _sync(db: AsyncSession, user: User) -> int:
             from_name=r.from_name,
             from_email=r.from_email,
             to=r.to,
+            reply_to=r.reply_to,
             subject=r.subject,
             snippet=r.snippet,
             body=r.body,
@@ -369,7 +370,7 @@ async def send(db: AsyncSession, user: User, e: Email, body: str) -> Email:
             raise AlreadySent("Already sent")
         await gmail.send_reply(
             user.id,
-            to=e.from_email,
+            to=e.reply_to or e.from_email,
             subject=e.subject,
             body=body,
             thread_id=e.thread_id,

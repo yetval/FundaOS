@@ -60,6 +60,7 @@ class Email(Base):
     from_name: Mapped[str | None] = mapped_column(String(320))
     from_email: Mapped[str | None] = mapped_column(String(320), index=True)
     to: Mapped[str | None] = mapped_column(Text)
+    reply_to: Mapped[str | None] = mapped_column(String(320))  # only when replies don't go to the sender
     subject: Mapped[str | None] = mapped_column(Text)
     snippet: Mapped[str | None] = mapped_column(Text)
     body: Mapped[str | None] = mapped_column(Text)

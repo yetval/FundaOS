@@ -37,7 +37,7 @@ def email_out(e: Email, full: bool = False) -> dict:
         "sent_preview": " ".join((e.draft or "").split())[:140] if e.status == "sent" else None,
     }
     if full:
-        out.update({"body": e.body, "to": e.to, "draft": e.draft, "draft_sources": e.draft_sources or []})
+        out.update({"body": e.body, "to": e.to, "reply_to": e.reply_to, "draft": e.draft, "draft_sources": e.draft_sources or []})
     return out
 
 

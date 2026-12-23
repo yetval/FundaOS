@@ -512,3 +512,17 @@ async def test_a_line_break_hidden_in_a_subject_can_be_replied_to(google):
 def test_an_address_broken_over_two_lines_is_refused():
     with pytest.raises(Rejected):
         calendar_ics.check_address("https://calendar.google.com/calendar/ical/a%40b.co/private-abc\ndef/basic.ics")
+
+
+@pytest.mark.parametrize(
+    ("header", "goes_to"),
+    [
+        ("Support <help@acme.co>", "help@acme.co"),
+        ("ADA@b.co", None),
+        ("not an address", None),
+        ("a@x.co, b@x.co", None),
+        (None, None),
+    ],
+)
+def test_reply_address(header, goes_to):
+    assert gmail.reply_address(header, "ada@b.co") == goes_to

@@ -257,6 +257,7 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
           <div className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">
             {email.from_name} <span className="text-subtle">&lt;{email.from_email}&gt;</span> · {timeAgo(email.received_at)}
           </div>
+          {email.reply_to && <div className="mt-0.5 text-sm text-muted [overflow-wrap:anywhere]">Your reply goes to {email.reply_to}</div>}
         </div>
         <div className="flex items-center gap-1">
           {email.lane !== "fyi" && <FixButton email={email} />}

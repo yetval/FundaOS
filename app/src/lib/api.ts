@@ -132,6 +132,8 @@ export type SideView = "snoozed" | "sent" | "done";
 export interface EmailFull extends EmailSummary {
   body: string | null;
   to: string | null;
+  /** Set when replies go to another address than the sender's. */
+  reply_to: string | null;
   draft: string | null;
   draft_sources: string[];
 }

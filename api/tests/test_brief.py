@@ -137,6 +137,8 @@ async def test_offline_accounts_are_not_reported_as_good_news(founder, real_mode
     assert b.headline == "Your accounts didn't answer just now."
     assert [i["kind"] for i in b.items] == ["other"]
     assert (await brief.today(db, user, 0)).id == b.id  # not written again on every open
+    monkeypatch.setattr(brief, "RETRY_AFTER", timedelta(0))
+    assert (await brief.today(db, user, 0)).id != b.id
     m = await metrics.business_metrics(user)
     assert m["connected"] and m["error"] == "Stripe didn't answer. Try again in a moment." and "Mercury" in m["bank_error"]
 

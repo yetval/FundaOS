@@ -27,7 +27,7 @@ import httpx
 
 from ..config import get_settings
 from .client import ProviderError, Rejected, Unreachable, unreachable
-from .gmail import WIRE, RawEmail, _strip_html
+from .gmail import WIRE, RawEmail, _strip_html, reply_address
 
 IMAP = ("imap.gmail.com", 993)
 SMTP = ("smtp.gmail.com", 465)
@@ -200,6 +200,7 @@ def parse(raw: bytes, message_id: int, thread_id: int | None, received: datetime
         body=body[:20000],
         received_at=received,
         labels=["INBOX"],
+        reply_to=reply_address(headers.get("reply-to"), addr),
     )
 
 
