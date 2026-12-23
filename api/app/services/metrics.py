@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
+
+import httpx
 
 from ..agent.agent import founder_context
 from ..agent.toolbox import runway
@@ -14,26 +17,32 @@ def bank_runway(bank: dict[str, Any]) -> dict[str, Any]:
     net_burn = bank.get("net_burn") or 0
     if net_burn <= 0:
         return {"runway_months": None, "net_burn": round(net_burn, 2), "note": "Money in covers money out (default alive)."}
-    return {"runway_months": round(bank["cash"] / net_burn, 1), "net_burn": round(net_burn, 2)}
+    return {"runway_months": round(max(0, bank["cash"]) / net_burn, 1), "net_burn": round(net_burn, 2)}
+
+
+def _reason(exc: BaseException, name: str) -> str:
+    if isinstance(exc, httpx.HTTPError):
+        return f"{name} didn't answer. Try again in a moment."
+    if isinstance(exc, ProviderError):
+        return str(exc)[:300]
+    raise exc
 
 
 async def business_metrics(user: User) -> dict[str, Any]:
     """Stripe metrics plus runway. Uses Mercury cash and burn when connected. Never raises for a missing connection."""
     out: dict[str, Any] = {"connected": True, "error": None}
-    try:
-        out.update(await stripe.metrics(user.id))
-    except NotConnected:
+    revenue, bank = await asyncio.gather(stripe.metrics(user.id), mercury.summary(user.id), return_exceptions=True)
+    if isinstance(revenue, NotConnected):
         out.update({"connected": False, "mrr": None})
-    except ProviderError as exc:
-        out.update({"error": str(exc)[:300], "mrr": None})
+    elif isinstance(revenue, BaseException):
+        out.update({"error": _reason(revenue, "Stripe"), "mrr": None})
+    else:
+        out.update(revenue)
 
-    bank = None
-    try:
-        bank = await mercury.summary(user.id)
-    except NotConnected:
-        pass
-    except ProviderError as exc:
-        out["bank_error"] = str(exc)[:300]
+    if isinstance(bank, BaseException):
+        if not isinstance(bank, NotConnected):
+            out["bank_error"] = _reason(bank, "Mercury")
+        bank = None
 
     if bank:
         out.update(bank_runway(bank))

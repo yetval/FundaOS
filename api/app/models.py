@@ -45,6 +45,8 @@ class User(Base):
     onboarded: Mapped[bool] = mapped_column(Boolean, default=False)
     business_type: Mapped[str | None] = mapped_column(String(40))
     workspace: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    runway_plan: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    tz_offset: Mapped[int | None] = mapped_column(Integer)  # minutes east of UTC, from the app
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
@@ -58,6 +60,7 @@ class Email(Base):
     from_name: Mapped[str | None] = mapped_column(String(320))
     from_email: Mapped[str | None] = mapped_column(String(320), index=True)
     to: Mapped[str | None] = mapped_column(Text)
+    reply_to: Mapped[str | None] = mapped_column(String(320))  # only when replies don't go to the sender
     subject: Mapped[str | None] = mapped_column(Text)
     snippet: Mapped[str | None] = mapped_column(Text)
     body: Mapped[str | None] = mapped_column(Text)
@@ -69,6 +72,8 @@ class Email(Base):
     draft_sources: Mapped[list[str]] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(16), default="new")  # new | drafted | sent | archived
     sent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    done_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    snoozed_until: Mapped[datetime | None] = mapped_column(UtcDateTime)  # in the past: back from snooze
 
 
 class Monitor(Base):
@@ -117,6 +122,9 @@ class Brief(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
     headline: Mapped[str] = mapped_column(Text)
     items: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # That morning's numbers, so the next brief can say what changed, and which accounts were missing.
+    facts: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    written_by: Mapped[str | None] = mapped_column(String(16))  # ai | rules | ai_failed
 
 
 class InvestorUpdate(Base):

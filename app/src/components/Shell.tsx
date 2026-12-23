@@ -1,68 +1,82 @@
 import { Search, Settings } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api, type Monitor } from "../lib/api";
 import { useApp } from "../lib/app";
-import { cn, modKey } from "../lib/utils";
+import * as cache from "../lib/cache";
+import { loadInbox, useInbox } from "../lib/inbox";
+import { useAsync } from "../lib/useAsync";
+import { NAV, shortcutTarget } from "../lib/nav";
+import { useReachable, useReconnect } from "../lib/online";
+import { savePlan } from "../lib/runwayPlan";
+import { cn, isMac, modKey } from "../lib/utils";
 import AskOverlay from "./AskOverlay";
 import CommandBar from "./CommandBar";
-
-const NAV = [
-  { to: "/", label: "Home" },
-  { to: "/inbox", label: "Inbox" },
-  { to: "/systems", label: "Systems" },
-  { to: "/updates", label: "Investor update" },
-];
 
 /**
  * The top bar's bottom edge is the business's horizon line: a hairline while
  * everything is up, a red line with the name of what broke when something is down.
  */
-function useHealth(pathname: string) {
-  const [down, setDown] = useState<Monitor[] | null>(null);
+function useHealth(pathname: string): Monitor[] {
+  const { data } = useAsync("systems", () => api.systems());
   useEffect(() => {
-    let alive = true;
-    const load = () =>
-      api
-        .systems()
-        .then((r) => alive && setDown(r.monitors.filter((m) => m.status === "down")))
-        .catch(() => alive && setDown(null));
-    void load();
+    const load = () => void cache.load("systems", () => api.systems()).catch(() => undefined);
+    load();
     const t = window.setInterval(load, 60_000);
-    return () => {
-      alive = false;
-      window.clearInterval(t);
-    };
+    return () => window.clearInterval(t);
   }, [pathname]);
-  return down;
+  return data?.monitors.filter((m) => m.status === "down") ?? [];
 }
 
 export default function Shell({ children }: { children: ReactNode }) {
-  const { me, setCommandOpen } = useApp();
+  const { me, commandOpen, setCommandOpen, setChatOpen } = useApp();
   const location = useLocation();
   const navigate = useNavigate();
-  const [urgent, setUrgent] = useState(0);
   const down = useHealth(location.pathname);
+  const urgent = useInbox()?.filter((e) => e.lane === "urgent").length ?? 0;
 
   useEffect(() => {
-    api
-      .inbox("urgent")
-      .then((r) => setUrgent(r.emails.length))
-      .catch(() => setUrgent(0));
+    void loadInbox().catch(() => undefined);
   }, [location.pathname]);
+  useEffect(() => {
+    // Snoozed mail comes back by itself, even when the app stays open on one screen.
+    const t = window.setInterval(() => void loadInbox().catch(() => undefined), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+  useReconnect(() => {
+    void loadInbox(true).catch(() => undefined);
+    void savePlan().catch(() => undefined);
+  });
+
+  const reachable = useReachable();
+  useEffect(() => {
+    if (reachable) return;
+    const t = window.setInterval(() => void api.me().catch(() => undefined), 3000);
+    return () => window.clearInterval(t);
+  }, [reachable]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setCommandOpen(true);
+        setCommandOpen(!commandOpen);
+        return;
       }
+      // On Windows and Linux, Ctrl belongs to the program running in the terminal.
+      if (!isMac && (e.target as HTMLElement).closest?.(".xterm")) return;
+      const to = shortcutTarget(e.key);
+      if (!to) return;
+      e.preventDefault();
+      setCommandOpen(false);
+      setChatOpen(false);
+      navigate(to);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setCommandOpen]);
+  }, [commandOpen, setCommandOpen, setChatOpen, navigate]);
 
-  const outage = down && down.length > 0;
+  const outage = down.length > 0;
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-base">
@@ -73,8 +87,8 @@ export default function Shell({ children }: { children: ReactNode }) {
           </button>
 
           <nav className="flex h-full items-stretch gap-5" aria-label="Main">
-            {NAV.map(({ to, label }) => (
-              <NavLink key={to} to={to} end={to === "/"} className="group relative flex items-center">
+            {NAV.map(({ to, label }, i) => (
+              <NavLink key={to} to={to} end={to === "/"} title={`${label} (${modKey}${i + 1})`} className="group relative flex items-center">
                 {({ isActive }) => (
                   <span
                     className={cn(
@@ -97,8 +111,13 @@ export default function Shell({ children }: { children: ReactNode }) {
                 className="mr-2 flex items-center gap-2 text-[12px] text-bad"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-bad" />
-                {down!.map((m) => m.name).join(", ")} down
+                {down.map((m) => m.name).join(", ")} down
               </button>
+            )}
+            {!reachable && (
+              <span role="status" className="appear mr-2 text-[12px] text-muted" title="Your FundaOS server can't be reached. What you see is from the last time it could.">
+                Reconnecting…
+              </span>
             )}
             {me?.server?.demo_mode && <span className="mr-2 text-[12px] text-subtle">Demo</span>}
             <button
@@ -110,7 +129,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             </button>
             <NavLink
               to="/settings"
-              title="Settings"
+              title={`Settings (${modKey},)`}
               className={({ isActive }) =>
                 cn("rounded-lg p-2 transition-colors duration-150 hover:bg-base-3 hover:text-fg", isActive ? "text-fg" : "text-subtle")
               }

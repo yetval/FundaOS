@@ -97,12 +97,18 @@ async def run_agent(
         )
         calls: list[dict[str, Any]] = []
         final = None
-        async for message in runner:
-            final = message
-            for block in message.content:
-                if block.type == "tool_use":
-                    calls.append({"name": block.name, "input": block.input})
+        failure: Exception | None = None
+        try:
+            async for message in runner:
+                final = message
+                for block in message.content:
+                    if block.type == "tool_use":
+                        calls.append({"name": block.name, "input": block.input})
+        except llm.ERRORS as exc:  # raised below: leaving the MCP client with it would wrap it in an ExceptionGroup
+            failure = exc
 
+    if failure is not None:
+        raise failure
     if final is None:
         return AgentResult(text="")
     if final.stop_reason == "refusal":

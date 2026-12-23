@@ -1,24 +1,53 @@
-import { RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { ChevronRight, Minus, Plus, RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Button, ErrorNote, StatusDot } from "../../components/ui";
-import { api, type AIPrep, type BriefItem, type MeetingPrep, type Metrics } from "../../lib/api";
+import AiKeyNote from "../../components/AiKeyNote";
+import Roll from "../../components/Roll";
+import { Bone, Button, ErrorNote, StatusDot } from "../../components/ui";
+import { api, ApiError, isOffline, type AIPrep, type BriefItem, type MeetingPrep, type Metrics } from "../../lib/api";
 import { useApp } from "../../lib/app";
+import { loadInbox, syncInbox, useInbox, warmEmail } from "../../lib/inbox";
+import { CAP_MONTHS, EMPTY_PLAN, forecast, monthKey, monthsText, round1, runwaySource, startingPoint, untilText } from "../../lib/runway";
+import { settingsLink, type SettingsPart } from "../../lib/settings";
 import { useAsync } from "../../lib/useAsync";
-import { cn, modKey, money, openExternal, timeAgo } from "../../lib/utils";
-
+import { clock, cn, modKey, money, openExternal, timeAgo } from "../../lib/utils";
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <div className="flex h-full items-center justify-center px-4 text-center text-sm text-subtle">{children}</div>;
 }
 
+/** Nothing set up yet: what would show here, and the way to it. */
+function SetUp({ to, action, children }: { to: string; action: string; children: React.ReactNode }) {
+  const navigate = useNavigate();
+  return (
+    <div className="flex h-full flex-col items-start gap-3 overflow-y-auto px-5 pb-4 *:shrink-0">
+      <p className="max-w-sm text-[13px] leading-relaxed text-subtle">{children}</p>
+      <Button onClick={() => navigate(to)}>{action}</Button>
+    </div>
+  );
+}
+
 function Loading() {
   return (
-    <div className="space-y-3 px-4 pt-1" aria-busy="true">
-      {[78, 62, 70].map((w, i) => (
-        <div key={i} className="space-y-1.5">
-          <div className="h-3 animate-pulse rounded bg-base-3" style={{ width: `${w}%` }} />
-          <div className="h-2.5 animate-pulse rounded bg-base-3" style={{ width: `${w - 25}%` }} />
+    <div className="appear-late space-y-4 px-5 pt-1" aria-busy="true" aria-label="Loading">
+      {[78, 62, 70].map((w) => (
+        <div key={w} className="space-y-2">
+          <Bone style={{ width: `${w}%` }} />
+          <Bone className="h-2.5" style={{ width: `${w - 25}%` }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LoadingNumbers({ count }: { count: number }) {
+  return (
+    <div className="appear-late flex h-full gap-4 px-5 pt-1" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="flex-1 space-y-2.5">
+          <Bone className="h-2.5 w-16" />
+          <Bone className="h-6 w-24" />
+          <Bone className="h-2.5 w-20" />
         </div>
       ))}
     </div>
@@ -29,15 +58,39 @@ function Loading() {
 
 function briefTarget(item: BriefItem): string | null {
   if (item.kind === "email" && item.ref_id) return `/inbox?id=${encodeURIComponent(item.ref_id)}`;
+  if (item.kind === "connect" && item.ref_id) return settingsLink(item.ref_id as SettingsPart);
+  if (item.kind === "metric" && item.ref_id === "runway") return "/runway";
   if (item.kind === "system") return `/systems${item.ref_id ? `?incident=${item.ref_id}` : ""}`;
   return null;
 }
 
+const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
+
 export function BriefPanel() {
   const navigate = useNavigate();
-  const brief = useAsync(() => api.brief().then((r) => r.brief), []);
+  const brief = useAsync("brief", () => api.brief().then((r) => r.brief));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const today = brief.data && isToday(brief.data.created_at) ? brief.data : null;
+  const offline = isOffline(brief.error);
+
+  // Left open overnight: ask for the new day's brief when the founder is back, once.
+  const asked = useRef(new Date().toDateString());
+  const { reload } = brief;
+  useEffect(() => {
+    const check = () => {
+      const day = new Date().toDateString();
+      if (document.hidden || asked.current === day) return;
+      asked.current = day;
+      void reload();
+    };
+    const timer = window.setInterval(check, 60_000);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, [reload]);
 
   async function refresh() {
     setRefreshing(true);
@@ -54,45 +107,53 @@ export function BriefPanel() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-start justify-between gap-3 px-5 pb-3">
-        <p className="text-[15px] leading-snug tracking-[-0.01em] text-fg">
-          {brief.data ? brief.data.headline : brief.loading ? "Putting your day together…" : "No brief yet today."}
+        <p className="text-[15px] leading-snug tracking-[-0.01em] text-fg text-pretty">
+          {today ? today.headline : brief.loading || refreshing ? "Putting your day together…" : offline ? "Your brief shows up when the server is back." : "No brief yet today."}
+          {today && (
+            <span className="mt-0.5 block text-[11px] tracking-normal text-subtle">
+              Written at {clock(today.created_at)}
+              {today.written_by === "ai_failed" && ". Fixed wording, AI didn't answer"}
+            </span>
+          )}
         </p>
-        <button
-          onClick={refresh}
-          disabled={refreshing}
-          title="Refresh"
-          className="shrink-0 rounded-md p-1 text-subtle hover:bg-base-3 hover:text-fg disabled:opacity-50"
-        >
-          <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
-        </button>
+        {today && (
+          <button
+            onClick={refresh}
+            disabled={refreshing}
+            title="Write it again"
+            aria-label="Write it again"
+            className="shrink-0 rounded-md p-1 text-subtle hover:bg-base-3 hover:text-fg disabled:opacity-50"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+          </button>
+        )}
       </div>
-      <ErrorNote error={error || brief.error} className="mx-4 mb-2" />
+      <ErrorNote error={error || (isOffline(brief.error) ? null : brief.error)} className="mx-4 mb-2" />
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
-        {!brief.data && !brief.loading && (
+        {!today && (brief.loading || refreshing) && <Loading />}
+        {!today && !brief.loading && !refreshing && !offline && (
           <div className="px-2">
-            <Button variant="secondary" onClick={refresh} loading={refreshing} className="w-full">
-              Generate today's brief
+            <p className="mb-4 text-[13px] leading-relaxed text-subtle">It reads your email, revenue, uptime and code, and lists what needs you first.</p>
+            <Button variant="secondary" onClick={refresh}>
+              Write today's brief
             </Button>
           </div>
         )}
-        {brief.data?.items.map((item, i) => {
-                    const target = briefTarget(item);
+        {today?.items.map((item, i) => {
+          const target = briefTarget(item);
+          const Row = target ? "button" : "div";
           return (
-            <button
-              key={`${brief.data!.id}-${i}`}
-              onClick={() => target && navigate(target)}
-              className={cn(
-                "group flex w-full items-start gap-3 rounded-lg px-2 py-2.5 text-left transition-colors duration-150",
-                target ? "hover:bg-base-3" : "cursor-default",
-              )}
+            <Row
+              key={`${today.id}-${i}`}
+              onClick={target ? () => navigate(target) : undefined}
+              className={cn("flex w-full items-start gap-3 rounded-lg px-2 py-2.5 text-left transition-colors duration-150", target && "hover:bg-base-3")}
             >
               <span className={cn("mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full", item.priority === "high" ? "bg-accent" : "bg-transparent")} />
               <div className="min-w-0 flex-1">
                 <div className="text-[13px] font-medium text-fg">{item.title}</div>
-                <div className="mt-0.5 line-clamp-1 text-[12px] text-subtle">{item.detail}</div>
+                <div className="mt-0.5 line-clamp-2 text-[12px] text-subtle" title={item.detail}>{item.detail}</div>
               </div>
-              
-            </button>
+            </Row>
           );
         })}
       </div>
@@ -113,17 +174,18 @@ function Tile({ label, value, sub, tone }: { label: string; value: string; sub?:
 }
 
 function runwayLabel(m: Metrics): string {
-  if (m.runway_months !== null) return `${m.runway_months} mo`;
+  if (m.runway_months !== null) return monthsText(m.runway_months);
+  if ((m.cash_on_hand ?? 0) < 0) return monthsText(0); // overdrawn, as on the runway page
   if (m.net_burn !== undefined && m.net_burn <= 0) return "Profitable";
   return "—";
 }
 
 export function MetricsPanel() {
-  const metrics = useAsync(() => api.metrics(), []);
+  const metrics = useAsync("metrics", () => api.metrics());
   const m = metrics.data;
   if (metrics.error) return <ErrorNote error={metrics.error} className="m-4" />;
-  if (!m) return <Loading />;
-  if (!m.connected) return <Empty>Connect Stripe in Settings to see MRR, new customers and churn.</Empty>;
+  if (!m) return <LoadingNumbers count={4} />;
+  if (!m.connected) return <SetUp to={settingsLink("stripe")} action="Connect Stripe">See MRR, new customers and churn here.</SetUp>;
   const change = m.mrr_change_pct;
   return (
     <div className="flex h-full flex-wrap content-start gap-y-4 overflow-y-auto px-1 pb-4">
@@ -133,7 +195,7 @@ export function MetricsPanel() {
         sub={
           change !== null && change !== undefined ? (
             <span className={cn("inline-flex items-center gap-1", change >= 0 ? "text-subtle" : "text-bad")}>
-                            {change >= 0 ? "+" : ""}
+              {change >= 0 ? "+" : ""}
               {change}% this week
             </span>
           ) : (
@@ -157,64 +219,74 @@ export function MetricsPanel() {
 
 export function RunwayPanel() {
   const navigate = useNavigate();
-  const metrics = useAsync(() => api.metrics(), []);
+  const metrics = useAsync("metrics", () => api.metrics());
   const [hires, setHires] = useState(0);
-  const [cost, setCost] = useState("12000");
+  const [cost, setCost] = useState(12000);
   const m = metrics.data;
   if (metrics.error) return <ErrorNote error={metrics.error} className="m-4" />;
-  if (!m) return <Loading />;
-  if (m.cash_on_hand === null || m.monthly_expenses === null) {
-    return (
-      <Empty>
-        <span>
-          Add your cash and monthly expenses in{" "}
-          <button className="text-fg underline underline-offset-4" onClick={() => navigate("/settings")}>
-            Settings
-          </button>
-          .
-        </span>
-      </Empty>
-    );
-  }
-  // "What if we hire": extra monthly cost on top of today's burn. Never saved.
-  const burn = m.net_burn ?? m.monthly_expenses - (m.mrr ?? 0);
-  const extra = hires * (Number(cost) || 0);
-  const months = extra > 0 ? (burn + extra > 0 ? Math.round((m.cash_on_hand / (burn + extra)) * 10) / 10 : null) : m.runway_months;
+  if (!m) return <LoadingNumbers count={1} />;
+  const now = startingPoint(m);
+  if (!now) return <SetUp to={settingsLink("company")} action="Add cash and expenses">See how long your money lasts.</SetUp>;
+  // "What if we hire", starting today. The runway page keeps a full plan.
+  const { cash, burn } = now;
+  const extra = hires * cost;
+  const today = new Date();
+  const tried = forecast(now, extra > 0 ? { ...EMPTY_PLAN, hires: [{ id: "tried", name: "", start: monthKey(today), monthly: extra }] } : EMPTY_PLAN, today);
+  const shown = { ...m, net_burn: burn + extra, runway_months: extra > 0 ? (burn + extra > 0 ? round1(cash / (burn + extra)) : null) : m.runway_months };
+  const months = shown.runway_months;
   const low = months !== null && months < 9;
-  const pct = months === null ? 100 : Math.min(100, (months / 24) * 100);
+  const share = (n: number | null) => (n === null ? 100 : Math.min(100, (n / 24) * 100));
+  const step = "flex h-7 w-7 items-center justify-center rounded-md bg-base-3 text-fg transition-[background-color,opacity,scale] duration-150 hover:bg-base-4 active:scale-90 disabled:pointer-events-none disabled:opacity-40";
   return (
-    <div className="flex h-full flex-col justify-center px-5 pb-5">
-      <div className={cn("tabular text-[32px] font-medium tracking-[-0.03em] text-fg", low && "text-bad")}>
-        {runwayLabel({ ...m, runway_months: months })}
-        {extra > 0 && <span className="ml-2 text-xs font-normal tracking-normal text-subtle">was {runwayLabel(m)}</span>}
+    <div className="flex h-full flex-col overflow-y-auto overflow-x-hidden px-5 pb-5 *:shrink-0">
+      <div className="flex items-baseline gap-2.5 whitespace-nowrap" aria-live="polite" aria-label={`Runway ${runwayLabel(shown)}`}>
+        <span className={cn("tabular text-[40px] font-medium leading-tight tracking-[-0.035em] text-fg transition-colors duration-300", low && "text-bad")}>
+          {months !== null && months >= 0 && months <= CAP_MONTHS ? <Roll value={months} format={(n) => `${n.toFixed(1)} mo`} /> : runwayLabel(shown)}
+        </span>
+        <span className={cn("text-xs text-subtle transition-opacity duration-200", extra > 0 ? "opacity-100" : "opacity-0")} aria-hidden={extra === 0}>
+          was {runwayLabel(m)}
+        </span>
       </div>
-      <div className="mt-1 text-xs text-muted">
-        {money(m.cash_on_hand)} cash · {burn + extra > 0 ? `${money(burn + extra)} net burn / mo` : "not burning cash"}
+      <div className="tabular mt-1 truncate text-[13px] text-muted">
+        {money(cash)} cash · {burn + extra > 0 ? <><Roll value={burn + extra} format={(n) => money(n)} /> net burn / mo</> : "not burning cash"}
       </div>
-      <div className="mt-0.5 text-[11px] text-subtle">
-        {m.cash_source === "mercury" ? "Live from Mercury, 90-day average burn" : "From the numbers you entered"}
+      <div className="mt-0.5 truncate text-[12px] text-subtle" title={runwaySource(m)}>
+        {runwaySource(m)}
       </div>
-      <div className="mt-4 h-1 overflow-hidden rounded-full bg-base-3">
-        <div className={cn("h-full rounded-full transition-[width] duration-300", low ? "bg-bad" : "bg-fg")} style={{ width: `${pct}%` }} />
+      <button
+        onClick={() => navigate("/runway", { state: { hires, cost } })}
+        title="Open the full runway page"
+        className="-ml-1.5 mt-1 flex w-fit items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[13px] text-muted transition-colors duration-150 hover:bg-base-3 hover:text-fg"
+      >
+        {untilText(tried, today)}
+        <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+      </button>
+      {/* The lighter part is what the planned hires cost. A full bar is two years. */}
+      <div className="relative mt-5 h-1.5 overflow-hidden rounded-full bg-base-3" title="A full bar is 24 months">
+        <div className="absolute inset-y-0 left-0 rounded-full bg-subtle opacity-40" style={{ width: `${share(m.runway_months)}%` }} />
+        <div
+          className={cn("absolute inset-y-0 left-0 rounded-full transition-[width,background-color] duration-[450ms] ease-[cubic-bezier(0.16,1,0.3,1)]", low ? "bg-bad" : "bg-fg")}
+          style={{ width: `${share(months)}%` }}
+        />
       </div>
-      <div className="mt-3 flex items-center gap-2 text-xs text-muted">
-        <button onClick={() => setHires(Math.max(0, hires - 1))} disabled={!hires} aria-label="Remove a planned hire" className="h-6 w-6 rounded-md bg-base-3 text-fg disabled:opacity-40">
-          −
+      <div className="mt-auto flex flex-wrap items-center gap-2 pt-4 text-[13px] text-muted">
+        <button onClick={() => setHires(Math.max(0, hires - 1))} disabled={!hires} aria-label="Remove a planned hire" className={step}>
+          <Minus className="h-3.5 w-3.5" />
         </button>
-        <span className="tabular whitespace-nowrap">
+        <span className="tabular min-w-14 whitespace-nowrap text-center">
           {hires} {hires === 1 ? "hire" : "hires"}
         </span>
-        <button onClick={() => setHires(hires + 1)} aria-label="Add a planned hire" className="h-6 w-6 rounded-md bg-base-3 text-fg">
-          +
+        <button onClick={() => setHires(hires + 1)} aria-label="Add a planned hire" className={step}>
+          <Plus className="h-3.5 w-3.5" />
         </button>
-        <label className="ml-auto flex items-center gap-1 whitespace-nowrap">
-          at $
+        <label className="ml-auto flex items-center gap-1.5 whitespace-nowrap">
+          at
           <input
-            value={cost}
-            onChange={(e) => setCost(e.target.value.replace(/\D/g, ""))}
+            value={`$${cost.toLocaleString("en-US")}`}
+            onChange={(e) => setCost(Number(e.target.value.replace(/\D/g, "").slice(0, 7)))}
             inputMode="numeric"
             aria-label="Monthly cost per hire"
-            className="tabular w-14 rounded-md bg-base-3 px-1.5 py-0.5 text-right text-fg outline-none focus:ring-1 focus:ring-[rgb(var(--ring))]"
+            className="tabular h-7 w-[72px] rounded-md bg-base-3 px-2 text-right text-fg outline-none focus:ring-1 focus:ring-[rgb(var(--ring))]"
           />
           / mo
         </label>
@@ -227,20 +299,33 @@ export function RunwayPanel() {
 
 export function InboxPanel() {
   const navigate = useNavigate();
-  const inbox = useAsync(async () => {
-    await api.syncInbox().catch(() => undefined);
-    const [urgent, reply] = await Promise.all([api.inbox("urgent"), api.inbox("reply")]);
-    return [...urgent.emails, ...reply.emails];
+  const all = useInbox();
+  const [error, setError] = useState<Error | null>(null);
+  const [problem, setProblem] = useState<Error | null>(null);
+  const [synced, setSynced] = useState(false);
+  useEffect(() => {
+    // The stored list shows first. Fetching new mail can take a few seconds.
+    void loadInbox().catch((e) => setError(e as Error));
+    void syncInbox()
+      .catch((e: Error) => setProblem(e))
+      .finally(() => setSynced(true));
   }, []);
-  if (inbox.error) return <ErrorNote error={inbox.error} className="m-4" />;
-  if (!inbox.data) return <Loading />;
-  if (inbox.data.length === 0) return <Empty>Inbox zero. Nothing needs a reply.</Empty>;
+  if (error && !all) return <ErrorNote error={error} className="m-4" />;
+  if (!all) return <Loading />;
+  const emails = [...all.filter((e) => e.lane === "urgent"), ...all.filter((e) => e.lane === "reply")];
+  // An empty list only means inbox zero when the mail could be fetched.
+  if (emails.length === 0) {
+    if (!synced) return <Loading />;
+    if (problem instanceof ApiError && problem.code === "not_connected") return <SetUp to={settingsLink("gmail")} action="Connect Gmail">See who needs a reply here.</SetUp>;
+    return <Empty>{problem?.message ?? "Inbox zero. Nothing needs a reply."}</Empty>;
+  }
   return (
     <div className="h-full overflow-y-auto px-3 pb-4">
-      {inbox.data.map((e) => (
+      {emails.map((e) => (
         <button
           key={e.id}
           onClick={() => navigate(`/inbox?id=${encodeURIComponent(e.id)}`)}
+          onMouseEnter={() => warmEmail(e.id)}
           className="flex w-full items-start gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-base-3"
         >
           <span className={cn("mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full", e.lane === "urgent" ? "bg-accent" : "bg-transparent")} />
@@ -266,10 +351,6 @@ const KIND_LABEL: Record<MeetingPrep["kind"], string> = {
   internal: "Internal",
 };
 
-function clock(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
 function Meeting({ m, aiOn, past }: { m: MeetingPrep; aiOn: boolean; past: boolean }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -291,7 +372,7 @@ function Meeting({ m, aiOn, past }: { m: MeetingPrep; aiOn: boolean; past: boole
   }
 
   return (
-    <div className={cn("rounded-lg px-2 py-2", open && "bg-base-3", past && !open && "opacity-50")}>
+    <div className={cn("rounded-lg px-2 py-2 transition-colors duration-150", open ? "bg-base-3" : "hover:bg-base-3", past && !open && "opacity-50")}>
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-start gap-3 text-left">
         <span className="tabular w-[60px] shrink-0 whitespace-nowrap pt-px text-[12px] text-subtle">{clock(m.start)}</span>
         <div className="min-w-0 flex-1">
@@ -349,10 +430,10 @@ function Meeting({ m, aiOn, past }: { m: MeetingPrep; aiOn: boolean; past: boole
 
 export function MeetingsPanel() {
   const { me } = useApp();
-  const data = useAsync(() => api.meetingsToday(), []);
+  const data = useAsync("meetings", () => api.meetingsToday());
   if (data.error) return <ErrorNote error={data.error} className="m-4" />;
   if (!data.data) return <Loading />;
-  if (!data.data.connected) return <Empty>Connect Google Calendar in Settings to prep for meetings.</Empty>;
+  if (!data.data.connected) return <SetUp to={settingsLink("calendar")} action="Connect Google Calendar">See today's meetings here, with who you're meeting and what to know.</SetUp>;
   const events = data.data.events;
   if (events.length === 0) return <Empty>No meetings today.</Empty>;
   const now = Date.now();
@@ -369,44 +450,35 @@ export function MeetingsPanel() {
 
 export function SystemsPanel() {
   const navigate = useNavigate();
-  const systems = useAsync(() => api.systems(), []);
+  const systems = useAsync("systems", () => api.systems());
   const d = systems.data;
   if (systems.error) return <ErrorNote error={systems.error} className="m-4" />;
   if (!d) return <Loading />;
   if (d.monitors.length === 0)
-    return (
-      <Empty>
-        <button className="text-fg underline underline-offset-4" onClick={() => navigate("/systems")}>
-          Add a website to watch
-        </button>
-      </Empty>
-    );
+    return <SetUp to="/systems" action="Add a website to watch">Hear about it when your site goes down.</SetUp>;
   const open = d.incidents.filter((i) => !i.resolved_at);
-  const recent: typeof open = [];
   return (
     <div className="h-full overflow-y-auto px-5 pb-5">
-      <div className="space-y-2.5">
+      <div className="-mx-2">
         {d.monitors.map((m) => (
-          <button key={m.id} onClick={() => navigate("/systems")} className="flex w-full items-center gap-2.5 text-left">
+          <button key={m.id} onClick={() => navigate("/systems")} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-base-3">
             <StatusDot status={m.status} />
             <span className="flex-1 truncate text-[13px] text-fg">{m.name}</span>
             <span className="tabular text-[12px] text-subtle">
-              {m.uptime_24h !== null ? `${m.uptime_24h}%` : ""} {m.latency_ms !== null ? `· ${m.latency_ms}ms` : ""}
+              {[m.uptime_24h !== null && `${m.uptime_24h}%`, m.latency_ms !== null && `${m.latency_ms}ms`].filter(Boolean).join(" · ")}
             </span>
           </button>
         ))}
       </div>
-      {(open.length > 0 || recent.length > 0) && (
+      {open.length > 0 && (
         <div className="mt-3 space-y-1.5 border-t border-base pt-3">
-          {(open.length > 0 ? open : recent).map((i) => (
+          {open.map((i) => (
             <button
               key={i.id}
               onClick={() => navigate(`/systems?incident=${i.id}`)}
               className="-mx-2 block w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left text-[12px] text-muted transition-colors duration-150 hover:bg-base-3 hover:text-fg"
             >
-              <span className={cn("font-medium", i.resolved_at ? "text-fg" : "text-bad")}>
-                {i.monitor} {i.resolved_at ? "was down" : "is down"}
-              </span>{" "}
+              <span className="font-medium text-bad">{i.monitor} is down</span>{" "}
               · {timeAgo(i.started_at)}
               {i.summary && <div className="mt-0.5 line-clamp-2">{i.summary}</div>}
             </button>
@@ -420,13 +492,15 @@ export function SystemsPanel() {
 // ---- Shipping (GitHub) ----
 
 export function GithubPanel() {
-  const activity = useAsync(() => api.githubActivity(7), []);
+  const activity = useAsync("github", () => api.githubActivity(7));
   if (activity.error) {
-    if ((activity.error as { status?: number }).status === 409) return <Empty>Connect GitHub in Settings to see what shipped.</Empty>;
+    if ((activity.error as { status?: number }).status === 409) return <SetUp to={settingsLink("github")} action="Connect GitHub">See what shipped this week here.</SetUp>;
     return <ErrorNote error={activity.error} className="m-4" />;
   }
   if (!activity.data) return <Loading />;
-  const prs = activity.data.repos.flatMap((r) => r.merged_pull_requests.map((p) => ({ ...p, repo: r.repo })));
+  const prs = activity.data.repos
+    .flatMap((r) => r.merged_pull_requests.map((p) => ({ ...p, repo: r.repo })))
+    .sort((a, b) => Date.parse(b.merged_at) - Date.parse(a.merged_at));
   const commits = activity.data.repos.flatMap((r) => r.commits.map((c) => ({ ...c, repo: r.repo })));
   if (prs.length === 0 && commits.length === 0) return <Empty>Nothing shipped in the last 7 days.</Empty>;
   return (
@@ -454,7 +528,7 @@ export function GithubPanel() {
 
 export function InvestorsPanel() {
   const navigate = useNavigate();
-  const updates = useAsync(() => api.updates(), []);
+  const updates = useAsync("updates", () => api.updates());
   if (updates.error) return <ErrorNote error={updates.error} className="m-4" />;
   if (!updates.data) return <Loading />;
   const latest = updates.data.updates[0];
@@ -473,7 +547,7 @@ export function InvestorsPanel() {
             {lastSent.recipients.length === 1 ? "" : "s"}.
           </>
         ) : (
-          "No update sent yet. FundaOS drafts it from your real numbers."
+          <span className="text-[13px]">Not sent yet. It's written from your real numbers.</span>
         )}
       </div>
       <Button
@@ -520,7 +594,7 @@ export function AskPanel() {
           </button>
         ))}
       </div>
-      {aiOff && <div className="mt-auto pt-2 text-[11px] text-subtle">Answers need an AI key on the server.</div>}
+      {aiOff && <div className="mt-auto pt-2 text-[11px] text-subtle"><AiKeyNote what="Answers" /></div>}
     </div>
   );
 }

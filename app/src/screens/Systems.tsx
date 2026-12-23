@@ -1,7 +1,7 @@
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Button, Card, Chip, ErrorNote, PageHeader, Spinner, StatusDot } from "../components/ui";
+import { Bone, Button, Card, Chip, ErrorNote, PageHeader, StatusDot } from "../components/ui";
 import { api, type Incident } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { clock, cn, timeAgo } from "../lib/utils";
@@ -14,12 +14,13 @@ function duration(i: Incident): string {
 
 export default function Systems() {
   const [params, setParams] = useSearchParams();
-  const { data, error, loading, reload } = useAsync(() => api.systems(), []);
+  const { data, error, loading, reload } = useAsync("systems", () => api.systems());
   const [checking, setChecking] = useState(false);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [addError, setAddError] = useState<Error | null>(null);
+  const none = data?.monitors.length === 0;
   const incidentId = params.get("incident");
 
   async function checkNow() {
@@ -53,46 +54,58 @@ export default function Systems() {
       <PageHeader
         title="Systems"
         actions={
-          <>
-            <Button onClick={() => setAdding((v) => !v)}>
-              <Plus className="h-4 w-4" /> Add website
-            </Button>
-            <Button onClick={checkNow} disabled={checking}>
-              <RefreshCw className={cn("h-4 w-4", checking && "animate-spin")} /> Check now
-            </Button>
-          </>
+          !none && (
+            <>
+              <Button onClick={() => setAdding((v) => !v)}>
+                <Plus className="h-4 w-4" /> Add website
+              </Button>
+              <Button onClick={checkNow} disabled={checking}>
+                <RefreshCw className={cn("h-4 w-4", checking && "animate-spin")} /> Check now
+              </Button>
+            </>
+          )
         }
       />
       <div className="mx-8 space-y-6">
-        {adding && (
+        {(adding || none) && (
           <Card className="p-4">
             <form onSubmit={add} className="flex flex-wrap items-center gap-2">
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Name (e.g. Website)"
-                className="w-48 rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:outline-none"
+                aria-label="Name"
+                className="w-48 rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
               />
               <input
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
+                autoFocus
                 placeholder="https://yourstartup.com"
+                aria-label="Website or API address"
                 required
-                className="min-w-64 flex-1 rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:outline-none"
+                className="min-w-64 flex-1 rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
               />
               <Button variant="primary" type="submit">
                 Start monitoring
               </Button>
             </form>
             <ErrorNote error={addError} className="mt-3" />
+            {none && <p className="mt-3 text-[12px] text-subtle">FundaOS opens it every minute, and tells you here and in your brief when it's down.</p>}
           </Card>
         )}
 
         <ErrorNote error={error} />
-        {loading && !data && <Spinner />}
-
-        {data && data.monitors.length === 0 && (
-          <Card className="px-5 py-6 text-sm text-muted">Add your website or API address and FundaOS will check it every minute.</Card>
+        {loading && !data && (
+          <div className="appear-late grid gap-3 md:grid-cols-2" aria-busy="true" aria-label="Loading">
+            {[0, 1].map((i) => (
+              <Card key={i} className="space-y-3 px-5 py-5">
+                <Bone className="w-24" />
+                <Bone className="w-48" />
+                <Bone className="mt-6 w-64" />
+              </Card>
+            ))}
+          </div>
         )}
 
         <div className="grid gap-3 md:grid-cols-2">
@@ -174,7 +187,7 @@ export default function Systems() {
 }
 
 function IncidentDetail({ id, onClose }: { id: number; onClose: () => void }) {
-  const { data, setData, error } = useAsync(() => api.incident(id), [id]);
+  const { data, setData, error } = useAsync(`incident:${id}`, () => api.incident(id));
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState<Error | null>(null);
 
@@ -211,7 +224,7 @@ function IncidentDetail({ id, onClose }: { id: number; onClose: () => void }) {
             {data.resolved_at ? <Chip tone="good">Recovered</Chip> : <Chip tone="bad">Ongoing</Chip>}
           </div>
           <div className="mt-3 flex items-start gap-3">
-                        <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1">
               <div className="text-[13px] font-semibold text-fg">What happened</div>
               <p className="selectable mt-1 max-w-[70ch] text-[13px] leading-relaxed text-muted">{data.summary || "No explanation yet."}</p>
               <ErrorNote error={explainError} className="mt-2" />

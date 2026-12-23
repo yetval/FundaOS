@@ -1,10 +1,12 @@
 import {
   Activity,
   CalendarDays,
+  ChartSpline,
   Gauge,
   GitPullRequest,
   Inbox,
   Link2,
+  ListTodo,
   type LucideIcon,
   MessageSquare,
   NotebookPen,
@@ -14,6 +16,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import type { BusinessType, Workspace, WorkspaceLayoutItem, WorkspacePanel } from "../lib/api";
+import type { OwnNumber } from "./numbers";
 
 export const GRID_COLS = 12;
 
@@ -42,6 +45,8 @@ export const PANELS: PanelDef[] = [
   { type: "investors", name: "Investor update", description: "This month's update, drafted from real numbers.", icon: Send, w: 4, h: 4, minW: 3, minH: 3 },
   { type: "terminal", name: "Terminal", description: "A real terminal. Launch Claude Code, Codex or any CLI in one click.", icon: SquareTerminal, w: 7, h: 10, minW: 4, minH: 5, multiple: true, desktopOnly: true },
   { type: "ask", name: "Ask", description: "Ask anything about the business, answered with sources.", icon: MessageSquare, w: 5, h: 4, minW: 3, minH: 3 },
+  { type: "todo", name: "To-do", description: "What you want done, in your order. Check it off as you go.", icon: ListTodo, w: 4, h: 6, minW: 3, minH: 4, multiple: true },
+  { type: "numbers", name: "Your numbers", description: "Orders, signups, open quotes: type a value each week and see the trend.", icon: ChartSpline, w: 8, h: 5, minW: 3, minH: 4, multiple: true },
   { type: "notes", name: "Notes", description: "A scratchpad that saves as you type.", icon: NotebookPen, w: 4, h: 6, minW: 2, minH: 3, multiple: true },
   { type: "links", name: "Quick links", description: "One-click shortcuts to the tools you live in.", icon: Link2, w: 4, h: 5, minW: 2, minH: 3, multiple: true },
 ];
@@ -59,6 +64,10 @@ export interface BusinessDef {
 
 const LINKS = (links: [string, string][]) => ({ links: links.map(([label, url]) => ({ label, url })) });
 
+const NUMBERS = (names: [name: string, unit?: OwnNumber["unit"]][]) => ({
+  numbers: names.map(([name, unit = ""], i): OwnNumber => ({ id: `n${i + 1}`, name, unit, goal: null, points: [] })),
+});
+
 export const BUSINESS_TYPES: BusinessDef[] = [
   {
     id: "saas",
@@ -66,13 +75,13 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     blurb: "Subscriptions, customers who email you, an app that has to stay up.",
     panels: [
       { type: "metrics" },
-      { type: "brief", w: 4 },
-      { type: "meetings", w: 4 },
-      { type: "inbox", w: 4 },
-      { type: "runway", w: 4, h: 5 },
-      { type: "systems", w: 4, h: 5 },
-      { type: "investors", w: 4, h: 5 },
-      { type: "github", w: 4, h: 7 },
+      { type: "runway", w: 4, h: 6 },
+      { type: "inbox", w: 4, h: 6 },
+      { type: "brief", w: 4, h: 6 },
+      { type: "meetings", w: 4, h: 6 },
+      { type: "github", w: 4, h: 6 },
+      { type: "systems", w: 4, h: 3 },
+      { type: "investors", w: 4, h: 3 },
     ],
   },
   {
@@ -107,6 +116,7 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     blurb: "Two sides to keep happy. Inbox and revenue first.",
     panels: [
       { type: "metrics" },
+      { type: "numbers", w: 12, h: 5, config: NUMBERS([["New buyers"], ["New sellers"], ["Orders"]]) },
       { type: "inbox", w: 4, h: 8 },
       { type: "brief", w: 4, h: 8 },
       { type: "meetings", w: 4, h: 8 },
@@ -120,7 +130,7 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     name: "E-commerce / DTC",
     blurb: "Orders, customers and cash. Runway matters, so does the storefront.",
     panels: [
-      { type: "metrics" },
+      { type: "numbers", w: 12, h: 5, config: NUMBERS([["Orders"], ["Sales", "$"], ["Returns"], ["Average order", "$"]]) },
       { type: "inbox", w: 6, h: 8 },
       { type: "brief", w: 6, h: 8 },
       { type: "systems", w: 4, h: 5, title: "Storefront" },
@@ -136,6 +146,8 @@ export const BUSINESS_TYPES: BusinessDef[] = [
       { type: "runway", w: 4, h: 5 },
       { type: "investors", w: 4, h: 5 },
       { type: "meetings", w: 4, h: 5 },
+      { type: "numbers", w: 8, h: 5, config: NUMBERS([["Units built"], ["Preorders"], ["Cost per unit", "$"]]) },
+      { type: "todo", w: 4, h: 5 },
       { type: "brief", w: 7, h: 8 },
       { type: "inbox", w: 5, h: 8 },
       { type: "notes", w: 6, h: 6, title: "Build log" },
@@ -147,19 +159,21 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     name: "Agency / services",
     blurb: "Clients live in your inbox. Cash flow over MRR.",
     panels: [
-      { type: "inbox", w: 7, h: 9 },
-      { type: "meetings", w: 5, h: 9 },
-      { type: "brief", w: 4, h: 5 },
-      { type: "runway", w: 4, h: 5 },
-      { type: "notes", w: 4, h: 5, title: "Client notes" },
-      { type: "links", w: 4, h: 5 },
+      { type: "numbers", w: 8, h: 5, config: NUMBERS([["Open quotes"], ["Unpaid invoices", "$"], ["Billable hours"]]) },
+      { type: "todo", w: 4, h: 5 },
+      { type: "inbox", w: 7, h: 7 },
+      { type: "meetings", w: 5, h: 7 },
+      { type: "brief", w: 4, h: 7 },
+      { type: "runway", w: 4, h: 7 },
+      { type: "notes", w: 4, h: 4, title: "Client notes" },
+      { type: "links", w: 4, h: 3 },
     ],
   },
   {
     id: "other",
     name: "Something else",
     blurb: "A clean starting point. Add whatever you need.",
-    panels: [{ type: "brief", w: 7, h: 8 }, { type: "inbox", w: 5, h: 8 }, { type: "meetings", w: 6, h: 6 }, { type: "notes", w: 6, h: 6 }],
+    panels: [{ type: "brief", w: 7, h: 8 }, { type: "inbox", w: 5, h: 8 }, { type: "numbers", w: 4, h: 6 }, { type: "todo", w: 4, h: 6 }, { type: "meetings", w: 4, h: 6 }],
   },
 ];
 
@@ -196,7 +210,7 @@ export function buildWorkspace(business: BusinessType | null | undefined): Works
     const panelDef = PANEL_BY_TYPE[seed.type];
     if (!panelDef) continue;
     const id = newPanelId(seed.type);
-    panels.push({ id, type: seed.type, title: seed.title ?? null, config: seed.config ?? {} });
+    panels.push({ id, type: seed.type, title: seed.title ?? null, config: structuredClone(seed.config ?? {}) });
     sizes.push({ i: id, w: seed.w ?? panelDef.w, h: seed.h ?? panelDef.h });
   }
   return { version: 1, panels, layout: pack(sizes) };

@@ -85,6 +85,15 @@ async def metrics(user_id: str) -> dict[str, Any]:
     return compute_metrics(active, canceled, len(customers), now)
 
 
+async def new_customers_since(user_id: str, since: datetime) -> int:
+    if get_settings().demo_mode:
+        from .demo import demo_new_customers
+
+        return demo_new_customers(since)
+    client = await get_client(user_id, "stripe")
+    return len(await _list(client, "/v1/customers", {"created[gte]": int(since.timestamp())}))
+
+
 async def customer_by_email(user_id: str, email: str) -> dict[str, Any] | None:
     if get_settings().demo_mode:
         from .demo import demo_customer

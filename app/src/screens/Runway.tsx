@@ -1,0 +1,368 @@
+import { Plus, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import CashChart, { CashTable } from "../components/CashChart";
+import { Bone, Button, Card, ErrorNote, PageHeader } from "../components/ui";
+import UndoToast from "../components/UndoToast";
+import { api, isOffline } from "../lib/api";
+import { useApp } from "../lib/app";
+import * as cache from "../lib/cache";
+import { useKeys } from "../lib/keys";
+import { useReconnect } from "../lib/online";
+import {
+  EMPTY_PLAN,
+  effectText,
+  forecast,
+  forecastText,
+  monthKey,
+  monthsAhead,
+  monthsText,
+  runwaySource,
+  startingPoint,
+  untilText,
+  type Forecast,
+  type Plan,
+  type PlanItem,
+} from "../lib/runway";
+import { keepPlan, loadPlan, savePlan } from "../lib/runwayPlan";
+import { settingsLink } from "../lib/settings";
+import { useAsync } from "../lib/useAsync";
+import { cn, money } from "../lib/utils";
+import { UNDO_MS } from "../workspace/undo";
+
+const field = "h-8 rounded-md bg-base-3 px-2 text-[13px] text-fg outline-none placeholder:text-subtle focus:ring-1 focus:ring-[rgb(var(--ring))] disabled:opacity-50";
+
+/** The saved plan. Edits show at once and save themselves. */
+function usePlan() {
+  const stored = useAsync("runway-plan", loadPlan);
+  const [edited, setEdited] = useState<Plan | null>(null);
+  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  const [error, setError] = useState<Error | null>(null);
+  const timer = useRef(0);
+
+  const save = useCallback(() => {
+    window.clearTimeout(timer.current);
+    savePlan().then(
+      (saved) => {
+        if (!saved) return;
+        setError(null);
+        setState("saved");
+      },
+      (e: Error) => {
+        setError(e);
+        setState("idle");
+      },
+    );
+  }, []);
+
+  const change = useCallback(
+    (plan: Plan) => {
+      setEdited(plan);
+      cache.put("runway-plan", plan);
+      keepPlan(plan);
+      setState("saving");
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(save, 500);
+    },
+    [save],
+  );
+
+  useReconnect(save);
+  // Tries again what an earlier visit couldn't save. Leaving the page saves what's left.
+  useEffect(() => {
+    save();
+    return save;
+  }, [save]);
+
+  return { plan: edited ?? stored.data, loaded: stored.data !== null, loadError: stored.error, reload: stored.reload, change, state, error };
+}
+
+function Amount({ value, onChange, label, className }: { value: number; onChange: (n: number) => void; label: string; className?: string }) {
+  return (
+    <input
+      value={value ? `$${value.toLocaleString("en-US")}` : ""}
+      onChange={(e) => onChange(Number(e.target.value.replace(/\D/g, "").slice(0, 10)))}
+      inputMode="numeric"
+      placeholder="$0"
+      aria-label={label}
+      className={cn(field, "tabular min-w-0 text-right", className)}
+    />
+  );
+}
+
+function Percent({ value, onChange, disabled }: { value: number | null; onChange: (n: number | null) => void; disabled: boolean }) {
+  const [text, setText] = useState(value === null ? "" : String(value));
+  return (
+    <input
+      value={text}
+      disabled={disabled}
+      onChange={(e) => {
+        const next = e.target.value.replace(",", ".");
+        if (!/^-?\d{0,3}(\.\d{0,2})?$/.test(next)) return;
+        const n = next === "" ? null : Number(next);
+        if (n !== null && Math.abs(n) > 100) return;
+        setText(next);
+        onChange(Number.isNaN(n) ? null : n);
+      }}
+      inputMode="decimal"
+      placeholder="0"
+      aria-label="Monthly revenue growth in percent"
+      className={cn(field, "tabular w-16 text-right")}
+    />
+  );
+}
+
+function Month({ value, onChange, label, today }: { value: string; onChange: (month: string) => void; label: string; today: Date }) {
+  const months = Array.from({ length: 36 }, (_, i) => monthKey(today, i));
+  if (!months.includes(value)) months.push(value);
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} className={cn(field, "min-w-0 flex-1")}>
+      {months.sort().map((key) => {
+        const [year, month] = key.split("-").map(Number);
+        const name = new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "short", year: "numeric" });
+        return (
+          <option key={key} value={key}>
+            {monthsAhead(key, today) === 0 ? "Now" : name}
+          </option>
+        );
+      })}
+    </select>
+  );
+}
+
+function Effect({ text }: { text: string | null }) {
+  return text ? <p className="tabular mt-1.5 text-[12px] text-subtle">{text}</p> : null;
+}
+
+function Figure({ label, forecast: f, months, today, mark }: { label: string; forecast: Forecast; months: string; today: Date; mark: string }) {
+  const low = f.months !== null && f.months < 9;
+  return (
+    <div className="min-w-0">
+      <div className="flex items-center gap-2 text-[12px] text-subtle">
+        <span className={cn("h-0.5 w-4 rounded-full", mark)} />
+        {label}
+      </div>
+      <div className={cn("tabular mt-1 text-[32px] font-medium leading-tight tracking-[-0.03em]", low ? "text-bad" : "text-fg")}>{months}</div>
+      <div className="mt-0.5 text-[13px] text-muted">{untilText(f, today)}</div>
+    </div>
+  );
+}
+
+export default function Runway() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const metrics = useAsync("metrics", () => api.metrics());
+  const { plan, loaded, loadError, reload, change, state, error: saveError } = usePlan();
+  const today = useMemo(() => new Date(), []);
+
+  // Hires tried out on Home come along, unless a plan is already saved.
+  const tried = location.state as { hires?: number; cost?: number } | null;
+  useEffect(() => {
+    if (!loaded || !plan || !tried?.hires) return;
+    navigate(location.pathname, { replace: true, state: null });
+    if (hasItems(plan)) return;
+    change({
+      ...plan,
+      hires: Array.from({ length: Math.min(tried.hires, 50) }, () => ({ id: crypto.randomUUID(), name: "", start: monthKey(today), monthly: tried.cost ?? 0 })),
+    });
+  }, [loaded, plan, tried, change, navigate, location.pathname, today]);
+
+  const { chatOpen, commandOpen } = useApp();
+  const [added, setAdded] = useState<string | null>(null);
+  const [removed, setRemoved] = useState<{ hire: Plan["hires"][number]; at: number } | null>(null);
+  const hiresRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!removed) return;
+    const t = window.setTimeout(() => setRemoved(null), UNDO_MS);
+    return () => window.clearTimeout(t);
+  }, [removed]);
+  function putBack() {
+    if (!removed || !plan) return;
+    change({ ...plan, hires: [...plan.hires.slice(0, removed.at), removed.hire, ...plan.hires.slice(removed.at)] });
+    setRemoved(null);
+  }
+  useKeys({ z: putBack }, !chatOpen && !commandOpen);
+
+  const m = metrics.data;
+  const now = m && startingPoint(m);
+
+  if (!m || !plan) {
+    const error = metrics.error ?? loadError;
+    return (
+      <div>
+        <PageHeader title="Runway" />
+        {error ? (
+          <div className="mx-8 max-w-xl">
+            <ErrorNote error={isOffline(error) ? "Your runway shows up here when the server is back." : error} />
+            <Button className="mt-3" onClick={() => void Promise.all([metrics.reload(), reload()])}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <div className="appear-late mx-8 space-y-4" aria-busy="true" aria-label="Loading">
+            <Bone className="h-8 w-40" />
+            <Bone className="h-64 w-full rounded-xl" />
+          </div>
+        )}
+      </div>
+    );
+  }
+  if (!now) {
+    return (
+      <div>
+        <PageHeader title="Runway" />
+        <div className="mx-8 max-w-md">
+          <p className="mb-4 text-[13px] leading-relaxed text-muted">Runway needs two numbers: cash in the bank and what you spend in a month. Connect Mercury to have both filled in and kept current.</p>
+          <div className="flex gap-2">
+            <Button variant="primary" onClick={() => navigate(settingsLink("company"))}>
+              Add cash and expenses
+            </Button>
+            <Button onClick={() => navigate(settingsLink("mercury"))}>Connect Mercury</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const planned = hasItems(plan);
+  const base = forecast(now, EMPTY_PLAN, today);
+  const next = planned ? forecast(now, plan, today) : null;
+  // The server's own figure, the same one Home shows.
+  const baseMonths = m.runway_months !== null ? monthsText(m.runway_months) : forecastText(base);
+  const effect = (item: PlanItem) => effectText(now, plan, item, today);
+  const summary = `Cash over time. Today's path: ${untilText(base, today)}.${next ? ` With your plan: ${untilText(next, today)}.` : ""}`;
+  const oneOff = plan.one_off ?? { amount: 0, month: monthKey(today, 1) };
+  const raise = plan.raise ?? { amount: 0, month: monthKey(today, 6) };
+
+  return (
+    <div className="pb-10">
+      <PageHeader
+        title="Runway"
+        subtitle={runwaySource(m)}
+        actions={
+          <span role="status" className="text-[12px] text-subtle">
+            {saveError ? "" : state === "saving" ? "Saving…" : state === "saved" ? "Saved" : ""}
+          </span>
+        }
+      />
+      <div className="mx-8 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <Card className="min-w-0 p-5">
+          <div className="mb-5 flex flex-wrap gap-x-12 gap-y-4">
+            <Figure label="Today's path" forecast={base} months={baseMonths} today={today} mark={next ? "bg-subtle" : "bg-fg"} />
+            {next && <Figure label="With your plan" forecast={next} months={forecastText(next)} today={today} mark="bg-fg" />}
+          </div>
+          {base.months === 0 && (!next || next.months === 0) ? (
+            <p className="text-[13px] text-muted">Nothing to draw without cash. Add a raise to see how long it would last.</p>
+          ) : (
+            <>
+              <CashChart base={base} plan={next} today={today} summary={summary} />
+              <CashTable base={base} plan={next} today={today} />
+            </>
+          )}
+          <p className="mt-3 text-[12px] leading-relaxed text-subtle">
+            Starts from {money(now.cash)} and {now.burn > 0 ? `${money(now.burn)} net burn a month` : "money in that covers money out"}. Everything else stays as it is today, and changes start on the 1st of their month.
+          </p>
+        </Card>
+
+        <Card className="p-5">
+          <h2 className="text-[14px] font-medium text-fg">Your plan</h2>
+          {!planned && <p className="mt-1 text-[12px] leading-relaxed text-subtle">Add what you're thinking about. It saves by itself.</p>}
+          {saveError && (
+            <ErrorNote error={isOffline(saveError) ? "Not saved yet. It saves when the server is back." : `Not saved. ${saveError.message}`} className="mt-3" />
+          )}
+
+          <section ref={hiresRef} className="mt-4" aria-label="Hires">
+            <h3 className="text-[12px] text-subtle">Hires</h3>
+            {plan.hires.map((h, i) => {
+              const set = (patch: Partial<typeof h>) => change({ ...plan, hires: plan.hires.map((o) => (o.id === h.id ? { ...o, ...patch } : o)) });
+              const who = h.name || `hire ${i + 1}`;
+              return (
+                <div key={h.id} className="mt-2 border-b border-base pb-3">
+                  <div className="flex gap-2">
+                    <input
+                      autoFocus={h.id === added}
+                      value={h.name}
+                      maxLength={80}
+                      onChange={(e) => set({ name: e.target.value })}
+                      placeholder={`Hire ${i + 1}`}
+                      aria-label={`Name or role of hire ${i + 1}`}
+                      className={cn(field, "min-w-0 flex-1")}
+                    />
+                    <button
+                      onClick={() => {
+                        change({ ...plan, hires: plan.hires.filter((o) => o.id !== h.id) });
+                        setRemoved({ hire: h, at: i });
+                        hiresRef.current?.querySelector<HTMLElement>("[data-add]")?.focus();
+                      }}
+                      aria-label={`Remove ${who}`}
+                      title="Remove"
+                      className="rounded-md px-1.5 text-subtle hover:bg-base-3 hover:text-fg"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-2 text-[13px] text-muted">
+                    <Month value={h.start} onChange={(start) => set({ start })} label={`Start month for ${who}`} today={today} />
+                    <Amount value={h.monthly} onChange={(monthly) => set({ monthly })} label={`Monthly cost of ${who}`} className="w-24" />
+                    / mo
+                  </div>
+                  <Effect text={effect({ hire: h.id })} />
+                </div>
+              );
+            })}
+            <Button
+              variant="ghost"
+              className="-ml-2 mt-1.5 px-2"
+              data-add
+              disabled={plan.hires.length >= 50}
+              onClick={() => {
+                const id = crypto.randomUUID();
+                setAdded(id);
+                change({ ...plan, hires: [...plan.hires, { id, name: "", start: monthKey(today, 1), monthly: 12000 }] });
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" /> Add a hire
+            </Button>
+          </section>
+
+          <section className="mt-4">
+            <h3 className="text-[12px] text-subtle">Revenue growth</h3>
+            <div className="mt-1.5 flex items-center gap-2 text-[13px] text-muted">
+              <Percent value={plan.growth_pct} onChange={(growth_pct) => change({ ...plan, growth_pct })} disabled={!now.mrr} />% a month
+            </div>
+            {now.mrr ? (
+              <Effect text={effect("growth_pct") ?? `On top of ${money(now.mrr, m.currency)} MRR.`} />
+            ) : m.connected ? (
+              <Effect text="There is no revenue to grow yet." />
+            ) : (
+              <button onClick={() => navigate(settingsLink("stripe"))} className="mt-1.5 text-[12px] text-muted underline underline-offset-4 hover:text-fg">
+                Connect Stripe to plan growth
+              </button>
+            )}
+          </section>
+
+          <section className="mt-4">
+            <h3 className="text-[12px] text-subtle">One-off cost</h3>
+            <div className="mt-1.5 flex items-center gap-2">
+              <Month value={oneOff.month} onChange={(month) => change({ ...plan, one_off: { ...oneOff, month } })} label="Month of the one-off cost" today={today} />
+              <Amount value={oneOff.amount} onChange={(amount) => change({ ...plan, one_off: { ...oneOff, amount } })} label="One-off cost" className="w-32" />
+            </div>
+            <Effect text={effect("one_off")} />
+          </section>
+
+          <section className="mt-4">
+            <h3 className="text-[12px] text-subtle">Raise</h3>
+            <div className="mt-1.5 flex items-center gap-2">
+              <Month value={raise.month} onChange={(month) => change({ ...plan, raise: { ...raise, month } })} label="Month the raise arrives" today={today} />
+              <Amount value={raise.amount} onChange={(amount) => change({ ...plan, raise: { ...raise, amount } })} label="Amount raised" className="w-32" />
+            </div>
+            <Effect text={effect("raise")} />
+          </section>
+        </Card>
+      </div>
+      <UndoToast label={removed && `${removed.hire.name || "Hire"} removed`} onUndo={putBack} />
+    </div>
+  );
+}
+
+const hasItems = (p: Plan) => p.hires.some((h) => h.monthly > 0) || Boolean(p.growth_pct || p.one_off?.amount || p.raise?.amount);

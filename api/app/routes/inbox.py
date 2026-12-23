@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..agent import llm
 from ..auth import current_user
 from ..db import get_db
 from ..models import Email, User
@@ -29,9 +31,13 @@ def email_out(e: Email, full: bool = False) -> dict:
         "summary": e.summary,
         "status": e.status,
         "has_draft": bool(e.draft),
+        "snoozed_until": e.snoozed_until.isoformat() if e.snoozed_until else None,
+        "snoozed": inbox.is_snoozed(e),
+        "sent_at": e.sent_at.isoformat() if e.sent_at else None,
+        "sent_preview": " ".join((e.draft or "").split())[:140] if e.status == "sent" else None,
     }
     if full:
-        out.update({"body": e.body, "to": e.to, "draft": e.draft, "draft_sources": e.draft_sources or []})
+        out.update({"body": e.body, "to": e.to, "reply_to": e.reply_to, "draft": e.draft, "draft_sources": e.draft_sources or []})
     return out
 
 
@@ -46,6 +52,7 @@ async def _get(db: AsyncSession, user: User, email_id: str) -> Email:
 async def list_inbox(
     lane: Literal["urgent", "reply", "fyi"] | None = None,
     include_done: bool = False,
+    view: inbox.View = "open",
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -53,9 +60,15 @@ async def list_inbox(
     if lane:
         q = q.where(Email.lane == lane)
     if not include_done:
-        q = q.where(Email.status.in_(["new", "drafted"]))
-    rows = (await db.execute(q.order_by(Email.received_at.desc()).limit(200))).scalars().all()
+        q = q.where(inbox.in_view(view))
+    rows = (await db.execute(q.order_by(inbox.view_order(view)).limit(200))).scalars().all()
     return {"emails": [email_out(e) for e in rows]}
+
+
+@router.get("/search")
+async def search(q: str = Query("", max_length=200), user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    rows, more = await inbox.search(db, user, q)
+    return {"emails": [email_out(e) for e in rows], "more": more}
 
 
 @router.post("/sync")
@@ -76,8 +89,37 @@ class DraftRequest(BaseModel):
 @router.post("/{email_id}/draft")
 async def draft(email_id: str, req: DraftRequest | None = None, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """Draft a reply, optionally from a fix the founder just made in their repo."""
-    e = await inbox.draft(db, user, await _get(db, user, email_id), req.fix if req else None)
+    e = await _get(db, user, email_id)
+    if e.status == "sent":
+        raise HTTPException(status_code=409, detail="Already sent")
+    e = await inbox.draft(db, user, e, req.fix if req else None)
     return email_out(e, full=True)
+
+
+class RewriteRequest(BaseModel):
+    text: str = Field(max_length=20000, pattern=r"\S")
+    how: Literal["shorter", "warmer", "custom"]
+    instruction: str = Field("", max_length=300)
+
+    @model_validator(mode="after")
+    def _needs_instruction(self):
+        if self.how == "custom" and not self.instruction.strip():
+            raise ValueError("Say what to change")
+        return self
+
+
+@router.post("/{email_id}/rewrite")
+async def rewrite(email_id: str, req: RewriteRequest, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Reword the reply in the box. It only returns the new text: the app decides whether it still fits."""
+    e = await _get(db, user, email_id)
+    if not llm.available():
+        raise HTTPException(status_code=503, detail="Rewrites need an AI key")
+    try:
+        return {"text": await inbox.rewrite(user, e, req.text, req.how, req.instruction)}
+    except TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="The AI took too long, so your text was kept. Try again.") from exc
+    except inbox.AddedFacts as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/{email_id}/fix-prompt")
@@ -90,29 +132,39 @@ class EmailPatch(BaseModel):
     draft: str | None = Field(None, max_length=20000)
     status: Literal["new", "drafted", "archived"] | None = None
     lane: Literal["urgent", "reply", "fyi"] | None = None
+    snoozed_until: AwareDatetime | None = None
 
 
 @router.patch("/{email_id}")
 async def patch_email(email_id: str, patch: EmailPatch, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     e = await _get(db, user, email_id)
-    for key, value in patch.model_dump(exclude_unset=True).items():
+    changes = patch.model_dump(exclude_unset=True)
+    if e.status == "sent":  # a late Done, Undo or autosave must not reopen it or change what was sent
+        for key in ("status", "draft", "snoozed_until"):
+            changes.pop(key, None)
+    for key, value in changes.items():
         setattr(e, key, value)
+    if "status" in changes:
+        done = e.status == "archived"
+        e.done_at = datetime.now(timezone.utc) if done else None
+        if done:
+            e.snoozed_until = None
     await db.commit()
     return email_out(e, full=True)
 
 
 class SendRequest(BaseModel):
-    body: str = Field(min_length=1, max_length=20000)
+    body: str = Field(max_length=20000, pattern=r"\S")
 
 
 @router.post("/{email_id}/send")
 async def send(email_id: str, req: SendRequest, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """Send a reply. Only ever called from an explicit click in the app."""
     e = await _get(db, user, email_id)
-    if e.status == "sent":
-        raise HTTPException(status_code=409, detail="Already sent")
     try:
         e = await inbox.send(db, user, e, req.body)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except inbox.AlreadySent as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return email_out(e, full=True)

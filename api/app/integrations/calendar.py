@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ..config import get_settings
-from .client import get_client
+from .client import client_or_pasted
 
 
 def parse_event(ev: dict[str, Any]) -> dict[str, Any] | None:
@@ -36,7 +37,13 @@ async def events_between(user_id: str, start: datetime, end: datetime) -> list[d
         from .demo import demo_calendar_today
 
         return sorted(demo_calendar_today(start), key=lambda e: e["start"])
-    client = await get_client(user_id, "calendar")
+    client = await client_or_pasted(user_id, "calendar")
+    if client is None:
+        from . import calendar_ics
+
+        calendar = await calendar_ics.load(get_settings().calendar_ics_url or "")
+        found = await asyncio.to_thread(calendar_ics.between, calendar, start, end)
+        return [e for e in map(parse_event, found) if e]
     page = await client.get(
         "/calendar/v3/calendars/primary/events",
         params={

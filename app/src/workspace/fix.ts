@@ -1,5 +1,7 @@
 import type { FixChanges, Me, Workspace } from "../lib/api";
+import { activeBoard, addOnTop, changeBoard, isFull, toBoards, toWorkspace } from "./boards";
 import { buildWorkspace, newPanelId, PANEL_BY_TYPE } from "./catalog";
+import { saver } from "./saver";
 
 const REPO_KEY = "fundaos.repoPath";
 
@@ -70,19 +72,17 @@ export async function fixChanges({ cwd, base }: FixStart): Promise<FixChanges> {
   }
 }
 
-/** Puts a terminal running the fix at the top of Home and returns the new workspace. */
+/** Puts a terminal running the fix at the top of the open board and returns the new workspace. */
 export function withFixTerminal(me: Me, prompt: string, cwd: string, subject: string | null): Workspace {
-  const current = me.workspace ?? buildWorkspace(me.business_type);
-  const def = PANEL_BY_TYPE.terminal;
-  const id = newPanelId("terminal");
-  const h = def.h;
+  const doc = toBoards(saver.current(me) ?? buildWorkspace(me.business_type));
+  const board = activeBoard(doc);
+  if (isFull(board)) throw new Error(`The board "${board.name}" is full. Remove a panel from it, then try again.`);
   const title = `Fix: ${flatten(subject || "customer bug")}`.slice(0, 80);
-  return {
-    ...current,
-    panels: [
-      { id, type: "terminal", title, config: { preset: "claude", command: fixCommand(prompt), cwd, autostart: true, once: true } },
-      ...current.panels,
-    ],
-    layout: [{ i: id, x: 0, y: 0, w: 12, h }, ...current.layout.map((l) => ({ ...l, y: l.y + h }))],
+  const panel = {
+    id: newPanelId("terminal"),
+    type: "terminal",
+    title,
+    config: { preset: "claude", command: fixCommand(prompt), cwd, autostart: true, once: true },
   };
+  return toWorkspace(changeBoard(doc, board.id, (b) => addOnTop(b, panel, PANEL_BY_TYPE.terminal.h)));
 }

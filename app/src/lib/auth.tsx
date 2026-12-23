@@ -9,6 +9,8 @@ import {
   type User as FbUser,
 } from "@firebase/auth";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import * as cache from "./cache";
+import { localServer, usingLocal } from "./server";
 
 const DEV_TOKEN_KEY = "fundaos.devToken";
 
@@ -37,11 +39,15 @@ export function setDevToken(token: string) {
 }
 
 export async function getToken(): Promise<string | null> {
+  if (usingLocal()) return localServer().token;
   if (auth) {
     return auth.currentUser ? auth.currentUser.getIdToken() : null;
   }
   return devToken();
 }
+
+/** The account requests are made for. Empty with an access token, which has only one. */
+export const signedInAs = () => auth?.currentUser?.uid ?? "";
 
 interface AuthState {
   ready: boolean;
@@ -60,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!auth) return;
     return onAuthStateChanged(auth, (u) => {
+      cache.clear(); // nothing from one account may show in another
       setUser(u);
       setReady(true);
     });

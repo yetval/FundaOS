@@ -7,12 +7,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import worker
+from .agent import llm
 from .agent.llm import LLMUnavailable, Refused
 from .config import get_settings
 from .db import init_db
 from .firebase import init_firebase
 from .integrations.client import NotConnected, ProviderError
-from .routes import assistant, core, inbox, systems
+from .routes import assistant, core, inbox, runway, systems
 
 
 @asynccontextmanager
@@ -43,6 +44,13 @@ async def _not_connected(_: Request, exc: NotConnected):
     return JSONResponse(status_code=409, content={"detail": str(exc), "provider": exc.provider, "code": "not_connected"})
 
 
+@app.exception_handler(llm.APIError)
+@app.exception_handler(llm.NoAnswer)
+async def _ai_error(_: Request, exc: Exception):
+    print(f"[ai] {exc.__class__.__name__}")
+    return JSONResponse(status_code=502, content={"detail": llm.explain(exc), "code": "ai_error"})
+
+
 @app.exception_handler(ProviderError)
 async def _provider_error(_: Request, exc: ProviderError):
     return JSONResponse(status_code=502, content={"detail": str(exc)[:500], "code": "provider_error"})
@@ -67,3 +75,4 @@ app.include_router(core.router)
 app.include_router(inbox.router)
 app.include_router(systems.router)
 app.include_router(assistant.router)
+app.include_router(runway.router)

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
 
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -14,6 +15,7 @@ from ..agent.agent import system_prompt
 from ..integrations import github, gmail
 from ..integrations.client import NotConnected, ProviderError
 from ..models import Email, InvestorUpdate, User
+from .inbox import AlreadySent
 from .metrics import business_metrics
 
 
@@ -23,7 +25,7 @@ class UpdateDraft(BaseModel):
 
 
 UPDATE_RULES = """Write the founder's monthly investor update email.
-Structure the body as plain text with these short sections: a two-sentence TL;DR, Metrics (MRR and growth, new customers, churn, runway),
+Structure the body as plain text with these short sections: a two-sentence TL;DR, Metrics (MRR and growth, new customers, churn, runway, and own_numbers, which the founder tracks by hand),
 Wins (shipped work and notable customer moments), Lowlights (honest, one or two lines), Asks (one to three specific asks investors can help with).
 Use only the numbers and facts given. Where a number is missing, leave that line out rather than guessing.
 Keep it under 300 words, confident and plain. Sign with the founder's first name.
@@ -32,6 +34,30 @@ subject: "<Company> update: <Month Year>"."""
 
 def period_label(now: datetime | None = None) -> str:
     return (now or datetime.now(timezone.utc)).strftime("%B %Y")
+
+
+OWN_NUMBER_DAYS = 45
+
+
+def own_numbers(workspace: dict[str, Any] | None, today: date) -> list[dict[str, Any]]:
+    """The latest value of each number the founder keeps on their boards, unless it's old."""
+    out: dict[str, dict[str, Any]] = {}
+    for board in [workspace or {}, *((workspace or {}).get("boards") or [])]:
+        for panel in board.get("panels") or []:
+            if panel.get("type") != "numbers":
+                continue
+            for n in (panel.get("config") or {}).get("numbers") or []:
+                try:  # panels hold whatever the app saved, so nothing about the shape is certain
+                    day, value = n["points"][-1]
+                    name, unit = str(n["name"]).strip(), n.get("unit") or ""
+                    if not name or (today - date.fromisoformat(day)).days > OWN_NUMBER_DAYS:
+                        continue
+                    text = f"{abs(value):,.2f}".rstrip("0").rstrip(".")
+                except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+                    continue
+                shown = f"{'-' if value < 0 else ''}{text}%" if unit == "%" else f"{'-' if value < 0 else ''}{unit}{text}"
+                out[name.lower()] = {"name": name, "value": shown, "on": day}
+    return list(out.values())
 
 
 async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
@@ -50,6 +76,7 @@ async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
         "company": user.company_name,
         "period": period_label(),
         "metrics": metrics,
+        "own_numbers": own_numbers(user.workspace, datetime.now(timezone.utc).date()),
         "shipped": code,
         "notable_emails": [{"from": e.from_name or e.from_email, "subject": e.subject, "summary": e.summary} for e in notable],
     }
@@ -62,14 +89,23 @@ async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
         )
     else:
         mrr = metrics.get("mrr")
-        lines = [f"Hi all,\n\nHere's our update for {data['period']}.\n", "Metrics"]
+        lines = [f"Hi all,\n\nHere's our update for {data['period']}."]
+        numbers = []
         if mrr is not None:
-            lines.append(f"- MRR: ${mrr:,.0f}")
+            numbers.append(f"- MRR: ${mrr:,.0f}")
         if metrics.get("new_customers_30d") is not None:
-            lines.append(f"- New customers (30d): {metrics['new_customers_30d']}")
+            numbers.append(f"- New customers (30d): {metrics['new_customers_30d']}")
         if metrics.get("runway_months") is not None:
-            lines.append(f"- Runway: {metrics['runway_months']} months")
-        lines += ["\nWins\n- ", "\nAsks\n- ", f"\nThanks,\n{(user.name or '').split(' ')[0]}"]
+            numbers.append(f"- Runway: {metrics['runway_months']} months")
+        numbers += [f"- {n['name']}: {n['value']}" for n in data["own_numbers"]]
+        if numbers:
+            lines += ["\nMetrics", *numbers]
+        shipped = [p["title"] for r in (code or {}).get("repos", []) for p in r["merged_pull_requests"]]
+        if shipped:
+            lines += ["\nShipped", *(f"- {title}" for title in shipped[:5])]
+        if not numbers and not shipped:
+            lines += ["\nWhat went well\n[Two or three wins]", "\nWhat was hard\n[One or two honest lines]", "\nWhere you can help\n[One specific ask]"]
+        lines.append(f"\nThanks,\n{(user.name or '').split(' ')[0]}")
         draft = UpdateDraft(subject=f"{user.company_name or 'Company'} update: {data['period']}", body="\n".join(lines))
     update = InvestorUpdate(
         user_id=user.id,
@@ -85,7 +121,23 @@ async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
     return update
 
 
+_sending: set[int] = set()
+
+
 async def send(db: AsyncSession, user: User, update: InvestorUpdate) -> InvestorUpdate:
+    if update.id in _sending:
+        raise AlreadySent("This update is already being sent")
+    _sending.add(update.id)
+    try:
+        await db.refresh(update)
+        if update.status == "sent":
+            raise AlreadySent("Already sent")
+        return await _send(db, user, update)
+    finally:
+        _sending.discard(update.id)
+
+
+async def _send(db: AsyncSession, user: User, update: InvestorUpdate) -> InvestorUpdate:
     recipients = gmail.valid_addresses(update.recipients or [])
     if not recipients:
         raise ValueError("Add at least one investor email address")

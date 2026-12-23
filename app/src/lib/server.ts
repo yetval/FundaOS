@@ -1,0 +1,104 @@
+/*
+ * Which FundaOS server the app talks to: the one that comes with the app and runs on this computer,
+ * or one at an address the founder typed in (or that was built in).
+ */
+
+const API_URL_KEY = "fundaos.apiUrl";
+
+export type LocalMode = "demo" | "company";
+export type ServerKey =
+  | "ANTHROPIC_API_KEY"
+  | "STRIPE_API_KEY"
+  | "MERCURY_API_TOKEN"
+  | "GITHUB_TOKEN"
+  | "GMAIL_ADDRESS"
+  | "GMAIL_APP_PASSWORD"
+  | "CALENDAR_ICS_URL";
+
+export interface LocalServer {
+  /** False in a browser, and in a build that doesn't include the server. */
+  available: boolean;
+  mode: LocalMode | null;
+  url: string | null;
+  token: string | null;
+  keys: ServerKey[];
+}
+
+let local: LocalServer = { available: false, mode: null, url: null, token: null, keys: [] };
+
+const builtIn = () => import.meta.env?.VITE_API_URL || "";
+const saved = () => localStorage.getItem(API_URL_KEY) || "";
+
+async function call(command: string, args: Record<string, unknown>): Promise<LocalServer> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  try {
+    local = await invoke<LocalServer>(command, args);
+  } catch (e) {
+    throw e instanceof Error ? e : new Error(String(e));
+  }
+  return local;
+}
+
+export const localServer = () => local;
+
+/** True when requests go to the server on this computer. */
+export const usingLocal = () => Boolean(local.url) && !saved();
+
+export function apiUrl(): string {
+  return (saved() || local.url || builtIn() || "http://localhost:8000").replace(/\/$/, "");
+}
+
+/** Stays the same between starts. The address of the server on this computer doesn't. */
+export const serverName = () => (usingLocal() ? `local-${local.mode}` : apiUrl());
+
+export function setApiUrl(url: string) {
+  localStorage.setItem(API_URL_KEY, url.trim());
+}
+
+/**
+ * Finds the server when the app opens. False means the founder hasn't chosen one yet.
+ * An address that was saved or built in always wins.
+ */
+export async function findServer(): Promise<boolean> {
+  if (!("__TAURI_INTERNALS__" in window) || builtIn()) return true;
+  if (saved()) {
+    await call("local_server", { start: false }).catch(() => undefined);
+    return true;
+  }
+  const { available, mode } = await call("local_server", { start: true });
+  return !available || Boolean(mode);
+}
+
+/** Uses the server on this computer. `fresh` starts the sample company over. */
+export async function openLocal(mode: LocalMode, fresh = false) {
+  await call("local_server_choose", { mode, fresh });
+  localStorage.removeItem(API_URL_KEY);
+}
+
+/** Uses the server at `url`, and stops the one on this computer. */
+export async function openRemote(url: string) {
+  setApiUrl(url);
+  if (local.url) await call("local_server_choose", { mode: null, fresh: false });
+}
+
+/** Goes back to the first choice, after a server at another address didn't work out. */
+export function forgetServer() {
+  localStorage.removeItem(API_URL_KEY);
+}
+
+export async function saveKeys(values: Partial<Record<ServerKey, string>>) {
+  await call("local_server_keys", { values });
+}
+
+let reviving = false;
+
+/** Starts the server on this computer again if it stopped. The app keeps asking, and carries on when it answers. */
+export function revive() {
+  if (!usingLocal() || reviving) return;
+  reviving = true;
+  void call("local_server", { start: true })
+    .catch(() => undefined)
+    .finally(() => {
+      reviving = false;
+    });
+}

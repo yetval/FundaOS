@@ -1,0 +1,38 @@
+import { useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
+import type { Provider } from "./api";
+
+/** The parts of Settings another screen can open directly. "company" holds cash and monthly expenses. */
+export type SettingsPart = Provider | "company" | "ai";
+
+export const settingsLink = (part: SettingsPart) => `/settings?open=${part}`;
+
+// On the founder's own computer the key's field is the place to be. Elsewhere it's the account's row.
+const KEY_FIELD: Partial<Record<SettingsPart, string>> = {
+  gmail: "GMAIL_ADDRESS",
+  calendar: "CALENDAR_ICS_URL",
+  stripe: "STRIPE_API_KEY",
+  mercury: "MERCURY_API_TOKEN",
+  github: "GITHUB_TOKEN",
+  company: "cash_on_hand",
+  ai: "ANTHROPIC_API_KEY",
+};
+
+/** Scrolls Settings to the part named in the address, and puts the focus there. */
+export function useOpenSettingsPart() {
+  const [params] = useSearchParams();
+  const part = params.get("open") as SettingsPart | null;
+  useEffect(() => {
+    if (!part) return;
+    // The accounts show up a moment after the page does.
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      const el = document.getElementById(KEY_FIELD[part] ?? "") ?? document.getElementById(`settings-${part}`);
+      if (el || ++tries > 50) window.clearInterval(timer);
+      if (!el) return;
+      el.scrollIntoView({ block: "center" });
+      el.focus({ preventScroll: true });
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [part]);
+}

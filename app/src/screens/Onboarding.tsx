@@ -1,11 +1,12 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import Connections from "../components/Connections";
 import { Button, ErrorNote } from "../components/ui";
+import { usingLocal } from "../lib/server";
 import { api, type BusinessType } from "../lib/api";
 import { useApp } from "../lib/app";
-import { cn } from "../lib/utils";
+import { cn, parseAmount, parseEmails } from "../lib/utils";
 import { BUSINESS_TYPES } from "../workspace/catalog";
 
 const STEPS = ["You", "Business", "Accounts", "Website", "Money", "Investors"];
@@ -22,8 +23,11 @@ function Field({ label, children, hint }: { label: string; children: React.React
 
 const input = "w-full rounded-xl border border-base bg-base px-4 py-2.5 text-sm text-fg focus:border-accent focus:outline-none";
 
+/** For a step without a field of its own to start in. Kept outside, so it only runs when the step opens. */
+const startHere = (el: HTMLElement | null) => el?.focus();
+
 export default function Onboarding() {
-  const { me, setMe } = useApp();
+  const { me, setMe, refreshMe } = useApp();
   const [step, setStep] = useState(0);
   const [name, setName] = useState(me?.name || "");
   const [company, setCompany] = useState(me?.company_name || "");
@@ -32,8 +36,14 @@ export default function Onboarding() {
   const [cash, setCash] = useState(me?.cash_on_hand?.toString() || "");
   const [expenses, setExpenses] = useState(me?.monthly_expenses?.toString() || "");
   const [investors, setInvestors] = useState((me?.investor_emails || []).join(", "));
+  const [unsavedKeys, setUnsavedKeys] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+
+  const onTyped = useCallback((typed: boolean) => {
+    setUnsavedKeys(typed);
+    setError(null);
+  }, []);
 
   async function next() {
     setBusy(true);
@@ -44,17 +54,20 @@ export default function Onboarding() {
         if (!business) throw new Error("Pick the closest match. You can change it any time.");
         setMe({ ...(await api.updateMe({ business_type: business })), server: me?.server });
       }
+      if (step === 2 && unsavedKeys) throw new Error("Save your keys first, or clear the fields to skip them.");
       if (step === 3 && siteUrl.trim()) await api.addMonitor("Website", siteUrl.trim());
       if (step === 4)
         setMe({
           ...(await api.updateMe({
-            cash_on_hand: cash ? Number(cash.replace(/[^0-9.]/g, "")) : null,
-            monthly_expenses: expenses ? Number(expenses.replace(/[^0-9.]/g, "")) : null,
+            cash_on_hand: parseAmount(cash, "Cash in the bank"),
+            monthly_expenses: parseAmount(expenses, "Monthly expenses"),
           })),
           server: me?.server,
         });
       if (step === 5) {
-        const updated = await api.updateMe({ investor_emails: investors.split(/[,\s]+/).filter(Boolean), onboarded: true });
+        const { valid, invalid } = parseEmails(investors);
+        if (invalid.length) throw new Error(`Check this email: ${invalid.join(", ")}`);
+        const updated = await api.updateMe({ investor_emails: valid, onboarded: true });
         setMe({ ...updated, server: me?.server });
         return;
       }
@@ -67,8 +80,8 @@ export default function Onboarding() {
   }
 
   return (
-    <div className="flex h-full items-center justify-center bg-base px-6">
-      <div className="w-full max-w-lg">
+    <div className="flex h-full overflow-y-auto bg-base px-6">
+      <div className="m-auto w-full max-w-lg py-8">
         <div className="mb-8 flex items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-md bg-fg text-xs font-black text-bg">F</div>
           <span className="font-bold text-fg">FundaOS</span>
@@ -86,6 +99,12 @@ export default function Onboarding() {
             exit={{ opacity: 0, x: -12 }}
             transition={{ duration: 0.2 }}
             className="space-y-5"
+            onKeyDown={(e) => {
+              // The key fields have their own form, where Enter saves.
+              if (e.key !== "Enter" || step === 2 || busy || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement)) return;
+              e.preventDefault();
+              void next();
+            }}
           >
             {step === 0 && (
               <>
@@ -100,13 +119,14 @@ export default function Onboarding() {
             )}
             {step === 1 && (
               <>
-                <h1 className="text-2xl font-semibold text-fg">What kind of company is it?</h1>
+                <h1 ref={startHere} tabIndex={-1} className="text-2xl font-semibold text-fg outline-none">What kind of company is it?</h1>
                 <p className="text-sm text-muted">We'll set up your home board with the panels that fit. You can add, move and remove any of them later.</p>
                 <div className="grid grid-cols-2 gap-2">
                   {BUSINESS_TYPES.map((b) => (
                     <button
                       key={b.id}
                       onClick={() => setBusiness(b.id)}
+                      aria-pressed={business === b.id}
                       className={cn(
                         "rounded-xl border px-3 py-2.5 text-left transition-colors",
                         business === b.id ? "border-[rgb(var(--fg-3))] bg-base-3" : "border-transparent bg-base-2 hover:bg-base-3",
@@ -121,27 +141,31 @@ export default function Onboarding() {
             )}
             {step === 2 && (
               <>
-                <h1 className="text-2xl font-semibold text-fg">Connect your accounts.</h1>
-                <p className="text-sm text-muted">Gmail and Stripe are enough to start. GitHub is optional. You can do this later in Settings.</p>
-                <Connections />
+                <h1 ref={startHere} tabIndex={-1} className="text-2xl font-semibold text-fg outline-none">Connect your accounts.</h1>
+                <p className="text-sm text-muted">
+                  {usingLocal()
+                    ? "Paste what you have. Gmail and Calendar fill most of your home board. All of it is optional, and you can do this later in Settings."
+                    : "Gmail and Stripe are enough to start. GitHub is optional. You can do this later in Settings."}
+                </p>
+                <Connections onKeys={refreshMe} onTyped={onTyped} />
               </>
             )}
             {step === 3 && (
               <>
                 <h1 className="text-2xl font-semibold text-fg">Which website should we watch?</h1>
-                <Field label="Website or API address" hint="Checked every minute. You'll hear about outages in your brief.">
-                  <input className={input} value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://yourstartup.com" />
+                <Field label="Website or API address" hint="Checked every minute. You'll hear about outages in your brief. Leave it empty to skip.">
+                  <input className={input} value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://yourstartup.com" autoFocus />
                 </Field>
               </>
             )}
             {step === 4 && (
               <>
-                <h1 className="text-2xl font-semibold text-fg">Runway math.</h1>
-                <p className="text-sm text-muted">Stays on your server. Runway = cash ÷ (monthly expenses − MRR).</p>
+                <h1 className="text-2xl font-semibold text-fg">How long will your cash last?</h1>
+                <p className="text-sm text-muted">{usingLocal() ? "Stays on this computer." : "Stays on your server."} Leave both empty to skip.</p>
                 <Field label="Cash in the bank (USD)">
-                  <input className={input} value={cash} onChange={(e) => setCash(e.target.value)} placeholder="1,200,000" inputMode="decimal" />
+                  <input className={input} value={cash} onChange={(e) => setCash(e.target.value)} placeholder="1,200,000" inputMode="decimal" autoFocus />
                 </Field>
-                <Field label="Monthly expenses (USD)">
+                <Field label="Monthly expenses (USD)" hint="If your sales don't go through Stripe, take what you earn in a month off this.">
                   <input className={input} value={expenses} onChange={(e) => setExpenses(e.target.value)} placeholder="85,000" inputMode="decimal" />
                 </Field>
               </>
@@ -149,8 +173,8 @@ export default function Onboarding() {
             {step === 5 && (
               <>
                 <h1 className="text-2xl font-semibold text-fg">Who gets your investor update?</h1>
-                <Field label="Investor emails" hint="Separate with commas. You'll review every update before it sends.">
-                  <textarea className={input} rows={3} value={investors} onChange={(e) => setInvestors(e.target.value)} />
+                <Field label="Investor emails" hint="Separate with commas. You'll review every update before it sends. No investors? Leave it empty.">
+                  <textarea className={input} rows={3} value={investors} onChange={(e) => setInvestors(e.target.value)} autoFocus />
                 </Field>
               </>
             )}

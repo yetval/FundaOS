@@ -13,6 +13,7 @@ from ..agent import llm
 from ..integrations import calendar, github, stripe
 from ..integrations.client import NotConnected, ProviderError
 from ..models import Email, User
+from . import inbox
 from .metrics import business_metrics
 
 STOPWORDS = {"the", "a", "an", "to", "for", "and", "of", "on", "in", "is", "still", "again", "re", "fwd", "quick", "with", "our"}
@@ -70,7 +71,7 @@ async def prep_event(db: AsyncSession, user: User, event: dict[str, Any], metric
 
     emails = await _emails_from(db, user, addresses)
     customers = [c for c in [await _customer(user, a) for a in addresses] if c]
-    open_threads = [e for e in emails if e.status in ("new", "drafted")]
+    open_threads = [e for e in emails if e.status in inbox.OPEN and not inbox.is_snoozed(e)]
     prs = await _related_prs(user, emails[0].subject) if customers and emails else []
 
     if not external:

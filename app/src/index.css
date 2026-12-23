@@ -8,6 +8,7 @@
     --bg: 246 245 241;
     --bg-2: 255 255 253;
     --bg-3: 238 236 230;
+    --bg-4: 228 225 217;
     --shell: 240 238 232;
     --fg: 24 23 20;
     --fg-2: 70 67 61;
@@ -26,6 +27,7 @@
     --bg: 16 16 14;
     --bg-2: 23 23 21;
     --bg-3: 35 34 31;
+    --bg-4: 48 47 43;
     --shell: 12 12 11;
     --fg: 242 240 235;
     --fg-2: 202 198 190;
@@ -93,26 +95,39 @@
   }
 }
 
-@layer utilities {
-  .bg-base { background: rgb(var(--bg)); }
-  .bg-base-2 { background: rgb(var(--bg-2)); }
-  .bg-base-3 { background: rgb(var(--bg-3)); }
-  .bg-shell { background: rgb(var(--shell)); }
-  .text-fg { color: rgb(var(--fg)); }
-  .bg-fg { background: rgb(var(--fg)); }
-  .text-bg { color: rgb(var(--bg)); }
-  .text-muted { color: rgb(var(--fg-2)); }
-  .text-subtle { color: rgb(var(--fg-3)); }
-  .border-base { border-color: rgb(var(--border)); }
-  .bg-accent { background: rgb(var(--accent)); }
-  .bg-accent-soft { background: rgb(var(--accent) / 0.12); }
-  .text-accent { color: rgb(var(--accent)); }
-  .text-on-accent { color: rgb(var(--accent-fg)); }
-  .border-accent { border-color: rgb(var(--accent)); }
-  .text-good { color: rgb(var(--good)); }
-  .text-bad { color: rgb(var(--bad)); }
-  .bg-good { background: rgb(var(--good)); }
-  .bg-bad { background: rgb(var(--bad)); }
+/*
+ * The palette as Tailwind colors and utilities, so variants like hover: and focus: work on them.
+ * Classes written in a plain @layer block would silently ignore every variant.
+ */
+@theme inline {
+  --color-fg: rgb(var(--fg));
+  --color-bg: rgb(var(--bg));
+  --color-muted: rgb(var(--fg-2));
+  --color-subtle: rgb(var(--fg-3));
+  --color-accent: rgb(var(--accent));
+  --color-on-accent: rgb(var(--accent-fg));
+  --color-good: rgb(var(--good));
+  --color-bad: rgb(var(--bad));
+}
+
+@utility bg-base { background-color: rgb(var(--bg)); }
+@utility bg-base-2 { background-color: rgb(var(--bg-2)); }
+@utility bg-base-3 { background-color: rgb(var(--bg-3)); }
+@utility bg-base-4 { background-color: rgb(var(--bg-4)); }
+@utility border-base { border-color: rgb(var(--border)); }
+
+/* Placeholders wait a moment, so a quick load never flashes one. */
+.appear-late { animation: appear 160ms ease-out 140ms both; }
+.appear { animation: appear 220ms ease-out both; }
+@keyframes appear { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -120,7 +135,12 @@
 ::-webkit-scrollbar-thumb { background: rgb(var(--border)); border-radius: 4px; border: 2px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background: rgb(var(--fg-3)); }
 
-/* Panel grid: quiet resize corner that matches the palette. */
+/* Panel grid: quiet resize corner that matches the palette, shown only when it's useful. */
+.react-grid-item > .react-resizable-handle { opacity: 0; transition: opacity 150ms; }
+.react-grid-item:hover > .react-resizable-handle { opacity: 0.6; }
+.react-grid-item.react-draggable-dragging > *:first-child {
+  box-shadow: 0 24px 48px -16px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(var(--border));
+}
 .react-grid-item > .react-resizable-handle::after {
   border-color: rgb(var(--fg-3)) !important;
 }

@@ -1,3 +1,14 @@
+import asyncio
+
+import anthropic
+import httpx
+import pytest
+
+from app.agent import llm
+from app.config import get_settings
+from app.db import SessionLocal
+from app.models import Email
+from app.services import inbox as inbox_service
 from tests.conftest import AUTH
 
 
@@ -15,6 +26,18 @@ def test_me_seeds_demo_founder(client):
     assert me["company_name"] == "Lumen Labs"
     assert me["server"]["demo_mode"] is True
     assert me["server"]["ai_enabled"] is False
+
+
+async def test_first_requests_at_once_all_see_the_demo_account(client, monkeypatch):
+    from app.auth import current_user
+
+    monkeypatch.setattr(get_settings(), "dev_user_id", "first-open")
+
+    async def first():
+        async with SessionLocal() as db:
+            return (await current_user(AUTH["Authorization"], db)).onboarded
+
+    assert await asyncio.gather(*(first() for _ in range(5))) == [True] * 5
 
 
 def test_profile_update_validates(client):
@@ -125,6 +148,38 @@ def test_workspace_roundtrip(client):
     assert client.patch("/me", json={"business_type": "crypto-casino"}, headers=AUTH).status_code == 422
 
 
+def test_workspace_with_several_boards(client):
+    def board(id, *panels):
+        return {
+            "id": id,
+            "name": id.title(),
+            "panels": [{"id": p, "type": "notes", "config": {}} for p in panels],
+            "layout": [{"i": p, "x": 0, "y": 0, "w": 4, "h": 4} for p in (*panels, "gone")],
+        }
+
+    def save(**change):
+        return client.put("/me/workspace", headers=AUTH, json={**board("home", "a"), "rev": "r1", "active": "build", "boards": [board("build", "b")], **change})
+
+    assert save().status_code == 200
+    ws = client.get("/me", headers=AUTH).json()["workspace"]
+    assert [p["id"] for p in ws["panels"]] == ["a"]  # an older app only looks here
+    assert (ws["active"], ws["rev"], ws["boards"][0]["name"]) == ("build", "r1", "Build")
+    assert [item["i"] for item in ws["boards"][0]["layout"]] == ["b"]
+
+    assert save(boards=[board("build", "a")]).status_code == 422  # the same panel on two boards
+    assert save(boards=[board("home", "b")]).status_code == 422
+    assert save(boards=[board(f"b{i}") for i in range(12)]).status_code == 422
+    assert save(boards=[board(f"b{i}") for i in range(11)]).status_code == 200
+
+    def note(id, text):
+        return {"id": id, "type": "notes", "config": {"text": text}}
+
+    assert save(panels=[note("a", "\u05d0" * 15000)]).status_code == 200  # as long in Hebrew as in English
+    full = [{**board(f"b{i}"), "panels": [note(f"p{i}-{j}", "x" * 19000) for j in range(40)]} for i in range(4)]
+    assert save(boards=full).status_code == 422
+
+
+
 def test_github_activity(client):
     r = client.get("/github/activity", headers=AUTH)
     assert r.status_code == 200
@@ -171,7 +226,7 @@ def test_fix_prompt(client):
 def test_reply_uses_the_fix(client, monkeypatch):
     client.post("/inbox/sync", headers=AUTH)
     fix = {"commits": ["Fetch owners once per page"], "files": ["src/export.js"], "diff": "+usersByIds"}
-    out = client.post("/inbox/demo-1/draft", headers=AUTH, json={"fix": fix}).json()
+    out = client.post("/inbox/demo-2/draft", headers=AUTH, json={"fix": fix}).json()
     assert "fix ready" in out["draft"] and out["draft_sources"] == ["Your fix"]
 
     from app.agent.agent import AgentResult
@@ -185,10 +240,10 @@ def test_reply_uses_the_fix(client, monkeypatch):
 
     monkeypatch.setattr(inbox.llm, "available", lambda: True)
     monkeypatch.setattr(inbox, "run_agent", fake_agent)
-    out = client.post("/inbox/demo-1/draft", headers=AUTH, json={"fix": fix}).json()
+    out = client.post("/inbox/demo-2/draft", headers=AUTH, json={"fix": fix}).json()
     assert out["draft_sources"] == ["Your fix", "Stripe"]
     assert "Fetch owners once per page" in seen["prompt"] and "+usersByIds" in seen["prompt"]
-    client.post("/inbox/demo-1/draft", headers=AUTH)
+    client.post("/inbox/demo-2/draft", headers=AUTH)
     assert "CHANGE" not in seen["prompt"]
 
 
@@ -197,3 +252,106 @@ def test_investor_draft_has_real_numbers_without_ai(client):
     out = client.post("/inbox/demo-2/draft", headers=AUTH).json()
     assert "$18,420" in out["draft"] and "15.5 months" in out["draft"]
     assert out["draft_sources"] == ["Stripe", "Mercury"]
+
+
+# ---- rough handling: bad input, and an AI that fails
+
+
+@pytest.mark.parametrize("url", ["http://[bad", "https://exa mple.com", "http://localhost:99999", "https://a..b", "http://", "not a site", "javascript:alert(1)", ""])
+def test_bad_site_address_is_refused_and_not_saved(client, url):
+    before = len(client.get("/systems", headers=AUTH).json()["monitors"])
+    r = client.post("/systems/monitors", headers=AUTH, json={"name": "x", "url": url})
+    assert r.status_code == 400 and "website address" in r.json()["detail"]
+    assert len(client.get("/systems", headers=AUTH).json()["monitors"]) == before
+
+
+def test_removing_a_site_removes_its_outages(client):
+    m = client.post("/systems/monitors", headers=AUTH, json={"name": "  ", "url": "http://127.0.0.1:9"}).json()
+    assert m["name"] == "Website" and m["status"] == "down"
+    count = lambda: len(client.get("/systems", headers=AUTH).json()["incidents"])  # noqa: E731
+    before = count()
+    client.delete(f"/systems/monitors/{m['id']}", headers=AUTH)
+    assert count() == before - 1
+
+
+def test_blank_reply_is_refused(client):
+    assert client.post("/inbox/demo-3/send", headers=AUTH, json={"body": " \n "}).status_code == 422
+
+
+def _ai_error(kind):
+    request = httpx.Request("POST", "https://ai.invalid")
+    if kind == "timeout":
+        return anthropic.APITimeoutError(request)
+    if kind == "offline":
+        return anthropic.APIConnectionError(request=request)
+    status, cls = {"key": (401, anthropic.AuthenticationError), "limit": (429, anthropic.RateLimitError)}[kind]
+    return cls("secret provider text", response=httpx.Response(status, request=request), body=None)
+
+
+@pytest.fixture
+def broken_ai(monkeypatch):
+    def use(kind):
+        async def fail(*_, **__):
+            raise _ai_error(kind)
+
+        monkeypatch.setattr(llm, "available", lambda: True)
+        monkeypatch.setattr(llm, "parse", fail)
+        monkeypatch.setattr(inbox_service, "run_agent", fail)
+
+    return use
+
+
+@pytest.mark.parametrize("kind,words", [("key", "ANTHROPIC_API_KEY"), ("limit", "usage limit"), ("timeout", "too long"), ("offline", "didn't answer")])
+def test_ai_failure_is_explained(client, broken_ai, monkeypatch, kind, words):
+    broken_ai(kind)
+    monkeypatch.setattr(get_settings(), "demo_mode", False)
+    r = client.post("/inbox/demo-2/draft", headers={**AUTH, "Origin": "http://localhost:1420"})
+    assert r.status_code == 502 and words in r.json()["detail"] and "secret" not in r.text
+    # Without this header the app can't read the error and says the server is unreachable.
+    assert r.headers["access-control-allow-origin"]
+
+
+@pytest.mark.parametrize("kind", ["key", "offline", "slow"])
+def test_demo_draft_never_waits_on_the_ai(client, broken_ai, monkeypatch, kind):
+    client.post("/inbox/sync", headers=AUTH)
+    broken_ai(kind if kind != "slow" else "offline")
+    if kind == "slow":
+        monkeypatch.setattr(llm, "DEMO_TIMEOUT_SECONDS", 0.05)
+
+        async def hang(*_, **__):
+            await asyncio.sleep(30)
+
+        monkeypatch.setattr(inbox_service, "run_agent", hang)
+    out = client.post("/inbox/demo-2/draft", headers=AUTH).json()
+    assert "$18,420" in out["draft"] and out["draft_sources"] == ["Stripe", "Mercury", inbox_service.NO_AI_SOURCE]
+
+
+def test_sent_mail_cannot_come_back(client):
+    client.post("/inbox/sync", headers=AUTH)
+    client.post("/inbox/demo-4/send", headers=AUTH, json={"body": "Hi"})
+    for status in ("archived", "new"):
+        assert client.patch("/inbox/demo-4", headers=AUTH, json={"status": status}).json()["status"] == "sent"
+    assert client.post("/inbox/demo-4/send", headers=AUTH, json={"body": "Hi"}).status_code == 409
+
+
+def test_brief_falls_back_when_ai_fails(client, broken_ai):
+    broken_ai("offline")
+    r = client.post("/brief/refresh", headers=AUTH)
+    assert r.status_code == 200 and r.json()["brief"]["items"]
+
+
+async def test_triage_falls_back_and_picks_up_unsorted_mail(client, broken_ai):
+    broken_ai("offline")
+    async with SessionLocal() as db:
+        email = await db.get(Email, "demo-5")
+        email.lane = None
+        await db.commit()
+    assert client.post("/inbox/sync", headers=AUTH).status_code == 200
+    lanes = {e["id"]: e["lane"] for e in client.get("/inbox", headers=AUTH).json()["emails"]}
+    assert lanes["demo-5"] in {"urgent", "reply", "fyi"}
+
+
+def test_plain_investor_update_has_no_empty_bullets(client):
+    body = client.post("/updates/generate", headers=AUTH).json()["body"]
+    assert "Raise CSV export timeout" in body
+    assert not [line for line in body.splitlines() if line.strip() == "-"]

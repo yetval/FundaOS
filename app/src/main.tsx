@@ -1,19 +1,23 @@
+import { MotionConfig } from "framer-motion";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ServerCrash } from "lucide-react";
 import Shell from "./components/Shell";
 import StatusPanel from "./components/StatusPanel";
-import { api, apiUrl, setApiUrl, type Me } from "./lib/api";
+import { api, ApiError, isOffline, type Me } from "./lib/api";
 import { AppProvider, useApp } from "./lib/app";
-import { AuthProvider, useAuth } from "./lib/auth";
+import { AuthProvider, devToken, firebaseEnabled, setDevToken, signedInAs, useAuth } from "./lib/auth";
+import { apiUrl, findServer, forgetServer, localServer, openRemote, usingLocal } from "./lib/server";
 import Inbox from "./screens/Inbox";
 import Onboarding from "./screens/Onboarding";
+import Runway from "./screens/Runway";
 import Settings from "./screens/Settings";
 import SignIn from "./screens/SignIn";
 import Systems from "./screens/Systems";
 import Home from "./screens/Home";
 import Updates from "./screens/Updates";
+import Welcome from "./screens/Welcome";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./index.css";
@@ -40,6 +44,7 @@ function Workspace() {
         <Route path="/inbox" element={<Inbox />} />
         <Route path="/systems" element={<Systems />} />
         <Route path="/updates" element={<Updates />} />
+        <Route path="/runway" element={<Runway />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
@@ -52,13 +57,41 @@ function Boot() {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [chosen, setChosen] = useState<boolean | null>(null); // null while finding the server
   const [server, setServer] = useState(apiUrl());
+  const [token, setToken] = useState(devToken());
 
+  const account = signedInAs();
   useEffect(() => {
+    setMe(null); // or the next account would open with this one's boards, and save them as its own
     if (!auth.ready || !auth.signedIn) return;
+    let current = true;
     setError(null);
-    api.me().then(setMe).catch(setError);
-  }, [auth.ready, auth.signedIn, attempt]);
+    findServer()
+      .then(async (found) => {
+        if (!current) return;
+        setChosen(found);
+        setServer(apiUrl());
+        const mine = found ? await api.me() : null;
+        if (current) setMe(mine);
+      })
+      .catch((e) => current && setError(e));
+    return () => {
+      current = false;
+    };
+  }, [auth.ready, auth.signedIn, account, attempt]);
+
+  // Opened before the server was ready: carry on as soon as it is.
+  useEffect(() => {
+    if (!isOffline(error)) return;
+    const t = window.setInterval(() => {
+      api.me().then((m) => {
+        setMe(m);
+        setError(null);
+      }).catch(() => undefined);
+    }, 3000);
+    return () => window.clearInterval(t);
+  }, [error]);
 
   if (!auth.ready) {
     return (
@@ -68,29 +101,79 @@ function Boot() {
     );
   }
   if (!auth.signedIn) return <SignIn />;
-  if (error) {
+  if (chosen === false) return <Welcome onReady={() => setAttempt((a) => a + 1)} />;
+  // The server that comes with the app didn't start. The message says why.
+  if (error && !(error instanceof ApiError)) {
     return (
       <Center>
         <StatusPanel
           icon={<ServerCrash className="h-7 w-7" />}
-          title="Can't reach your FundaOS server"
-          description={error.message}
-          detail={`API address: ${apiUrl()}. Start the backend (docker compose up) or change the address in Settings.`}
+          title="FundaOS couldn't start"
+          description="Your data is still on this computer."
+          detail={error.message}
           primaryAction={{ label: "Try again", onClick: () => setAttempt((a) => a + 1) }}
         />
+      </Center>
+    );
+  }
+  if (error && isOffline(error) && usingLocal()) {
+    return (
+      <Center>
+        <StatusPanel loading title="Starting FundaOS" description="Your server on this computer stopped. Starting it again." />
+      </Center>
+    );
+  }
+  if (error) {
+    const refused = error instanceof ApiError && error.status === 401;
+    const offline = error instanceof ApiError && error.status === 0;
+    return (
+      <Center>
+        <StatusPanel
+          icon={<ServerCrash className="h-7 w-7" />}
+          title={refused ? "Your FundaOS server didn't accept the access token" : offline ? "Can't reach your FundaOS server" : "Your FundaOS server had a problem"}
+          description={error.message}
+          detail={
+            refused
+              ? "Use the same value as DEV_TOKEN on the server."
+              : `API address: ${apiUrl()}. ${offline ? "Start the backend, or enter another address below." : "Check the server's log."}`
+          }
+          primaryAction={{ label: "Try again", onClick: () => setAttempt((a) => a + 1) }}
+          secondaryAction={
+            localServer().available && !usingLocal()
+              ? {
+                  label: "Use this computer instead",
+                  onClick: () => {
+                    forgetServer();
+                    setAttempt((a) => a + 1);
+                  },
+                }
+              : undefined
+          }
+        />
         <form
-          className="mt-4 flex gap-2"
+          className="mt-4 flex flex-wrap gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            setApiUrl(server);
-            setAttempt((a) => a + 1);
+            if (!firebaseEnabled) setDevToken(token);
+            void openRemote(server).then(() => setAttempt((a) => a + 1), setError);
           }}
         >
           <input
             value={server}
             onChange={(e) => setServer(e.target.value)}
+            aria-label="API address"
             className="flex-1 rounded-xl border border-base bg-base-2 px-4 py-2.5 text-sm text-fg focus:outline-none"
           />
+          {refused && !firebaseEnabled && (
+            <input
+              type="password"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              aria-label="Access token"
+              placeholder="Access token"
+              className="flex-1 rounded-xl border border-base bg-base-2 px-4 py-2.5 text-sm text-fg focus:outline-none"
+            />
+          )}
           <button type="submit" className="rounded-xl border border-base bg-base-2 px-4 text-sm text-muted hover:text-fg">
             Use this server
           </button>
@@ -101,7 +184,7 @@ function Boot() {
   if (!me) {
     return (
       <Center>
-        <StatusPanel loading title="Loading your workspace" description="Connecting to your FundaOS server." />
+        <StatusPanel loading title="Loading your workspace" description={chosen ? "Connecting to your FundaOS server." : "One moment."} />
       </Center>
     );
   }
@@ -114,10 +197,12 @@ function Boot() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <AuthProvider>
-      <HashRouter>
-        <Boot />
-      </HashRouter>
-    </AuthProvider>
+    <MotionConfig reducedMotion="user">
+      <AuthProvider>
+        <HashRouter>
+          <Boot />
+        </HashRouter>
+      </AuthProvider>
+    </MotionConfig>
   </StrictMode>,
 );
