@@ -53,6 +53,7 @@ class User(Base):
     selected_apps: Mapped[list[str] | None] = mapped_column(JSON)
     ai_models: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # {"orchestrator": {"provider": ..., "model": ...}, ...}
     ai_monthly_budget: Mapped[int | None] = mapped_column(Integer)  # tokens
+    stack: Mapped[list[str] | None] = mapped_column(JSON)  # agents and skills from the marketplace, by id
     fundraise: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 

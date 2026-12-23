@@ -1,11 +1,16 @@
 import { FolderOpen, Play, RotateCcw, Square, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useNavigate } from "react-router-dom";
+import { api } from "../../lib/api";
+import { useAsync } from "../../lib/useAsync";
 import { cn } from "../../lib/utils";
+import { AGENTS } from "../agents";
 import { isDesktop } from "../catalog";
 import * as terminals from "../terminals";
 import type { PanelProps } from "./types";
 
 export function TerminalPanel({ panel, setConfig }: PanelProps) {
+  const navigate = useNavigate();
   const host = useRef<HTMLDivElement>(null);
   const cfg = panel.config as { preset?: string; command?: string; cwd?: string; autostart?: boolean; once?: boolean };
   const state = useSyncExternalStore(
@@ -19,7 +24,10 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
   const [custom, setCustom] = useState(cfg.preset === "custom" ? cfg.command ?? "" : "");
   const [cwd, setCwd] = useState(cfg.cwd ?? "");
   const desktop = isDesktop();
-  const preset = terminals.PRESETS.find((p) => p.id === cfg.preset);
+  // Until the stack is known, or when the server is away, the usual ones are enough.
+  const market = useAsync("market", () => api.market());
+  const presets = terminals.presets(market.data?.stack ?? []);
+  const label = cfg.preset && cfg.preset !== "custom" ? AGENTS.find((a) => a.id === cfg.preset)?.name ?? "Shell" : null;
 
   useEffect(() => {
     if (!host.current) return;
@@ -46,7 +54,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
       <div className="flex items-center gap-2 px-3 pb-1.5 text-xs text-subtle">
         <span className={cn("h-1.5 w-1.5 rounded-full", running ? "bg-good" : "bg-base-3")} />
         <span className="flex-1 truncate">
-          {running ? (preset && preset.id !== "custom" ? preset.label : cfg.command || "Shell") : status === "exited" ? "Stopped" : "Not running"}
+          {running ? (label ?? (cfg.command || "Shell")) : status === "exited" ? "Stopped" : "Not running"}
           {cfg.cwd ? ` · ${cfg.cwd}` : ""}
         </span>
         {running && (
@@ -86,7 +94,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
             ) : (
               <>
                 <div className="flex flex-wrap justify-center gap-2">
-                  {terminals.PRESETS.map((p) => (
+                  {presets.map((p) => (
                     <button
                       key={p.id}
                       onClick={() => launch(p.id, p.command)}
@@ -126,8 +134,11 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                   />
                 </label>
                 <p className="max-w-sm text-center text-2xs text-subtle">
-                  Runs on this computer with your own sign-ins. If a tool isn't found, install it first, for example{" "}
-                  <code className="selectable font-mono">{terminals.PRESETS[0].hint}</code>
+                  Runs on this computer with your own sign-ins. If a tool isn't found, install it from the{" "}
+                  <button type="button" onClick={() => navigate("/market?show=agents")} className="text-muted underline underline-offset-2 hover:text-fg">
+                    Marketplace
+                  </button>
+                  .
                 </p>
               </>
             )}

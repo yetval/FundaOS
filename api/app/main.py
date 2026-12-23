@@ -13,7 +13,7 @@ from .config import get_settings
 from .db import init_db
 from .firebase import init_firebase
 from .integrations.client import NotConnected, ProviderError
-from .routes import ai, apps, assistant, core, inbox, raising, runway, systems, work
+from .routes import ai, apps, assistant, core, inbox, market, raising, runway, systems, work
 from .services.secrets import CannotStore
 
 
@@ -87,3 +87,4 @@ app.include_router(apps.router)
 app.include_router(ai.router)
 app.include_router(raising.router)
 app.include_router(work.router)
+app.include_router(market.router)

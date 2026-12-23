@@ -1,6 +1,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { AGENTS } from "./agents";
 import { isDesktop } from "./catalog";
 
 /*
@@ -14,14 +15,15 @@ export interface TerminalPreset {
   id: string;
   label: string;
   command: string;
-  hint: string;
 }
 
-export const PRESETS: TerminalPreset[] = [
-  { id: "claude", label: "Claude Code", command: "claude", hint: "npm install -g @anthropic-ai/claude-code" },
-  { id: "codex", label: "Codex", command: "codex", hint: "npm install -g @openai/codex" },
-  { id: "gemini", label: "Gemini CLI", command: "gemini", hint: "npm install -g @google/gemini-cli" },
-  { id: "shell", label: "Shell", command: "", hint: "" },
+const SHELL: TerminalPreset = { id: "shell", label: "Shell", command: "" };
+const ALWAYS = ["claude", "codex", "gemini"];
+
+/** What a terminal can start: the three best-known agents, the ones in the founder's stack, and a plain shell. */
+export const presets = (stack: string[]): TerminalPreset[] => [
+  ...AGENTS.filter((a) => ALWAYS.includes(a.id) || stack.includes(a.id)).map((a) => ({ id: a.id, label: a.name, command: a.program })),
+  SHELL,
 ];
 
 type PtyEvent = { event: "output"; data: string } | { event: "exit"; data: number | null };

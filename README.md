@@ -17,6 +17,7 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | Raise | Which round you're on, its target, who is likely to invest and where each conversation stands, read from your email. Correct anything, and it stays corrected | Gmail |
 | Issues, leads and AI tokens | Sites that are down, bugs customers reported and open GitHub issues for the engineer. People asking about price or a demo for go-to-market. Tokens left of a monthly budget | Gmail, GitHub, Stripe |
 | AI from several companies | Pick a model for the orchestrator, the agents and the subagents, from Anthropic, OpenAI, Google, xAI or OpenRouter, in any mix | Your AI keys |
+| Marketplace | AI agents for your terminal and over 300 Claude skills, with the ones that fit your role and your linked apps first. Adding one installs it, in a terminal you can see | Your computer |
 | 20 apps to link | Pick them as tiles in setup or Settings, then sign in or paste a key. Agents read from them to answer questions | See below |
 | Meeting prep | Today's meetings, each with who they are (investor, customer), their open emails, their Stripe plan and related PRs. One click for an AI briefing | Google Calendar, Gmail, Stripe, GitHub |
 | Email to fix | On a bug report, "Fix with AI" opens Claude Code in your repo with the report, the customer and related PRs as context. Claude Code starts in the mode that asks you before it edits a file or runs a command that could change something. When the fix is done, "Reply with the fix" drafts the answer to the customer from what changed | Gmail, Stripe, GitHub, your computer |
@@ -44,6 +45,13 @@ The first group runs MCP servers where an app can register itself, so FundaOS si
 - **Subagents**: sort mail, reword drafts, read investor mail, and look things up for agents.
 
 Each answer says which models worked on it. Without a choice, everything uses `ANTHROPIC_MODEL`, or a default from the first company with a key. The token count is what FundaOS used: AI companies don't tell an app what is left of a plan.
+
+### The marketplace
+
+- **Agents** (Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, OpenCode, Amp, Qwen Code, Cline) are installed with npm, and then show up in every Terminal card.
+- **Skills** are Claude Code plugins, from the two catalogs Anthropic publishes on GitHub: [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) and [skills](https://github.com/anthropics/skills). Claude Code uses them in your terminals and in Fix with AI. FundaOS's own agents don't.
+- The catalogs are fetched at most twice a day. A copy comes with the app for when that fails; `cd api && python -m app.market` updates it.
+- Most skills are written by other companies, and a skill can have Claude Code run commands. FundaOS shows the command before anything runs, and only builds it from names it has checked.
 
 ### How runway is worked out
 

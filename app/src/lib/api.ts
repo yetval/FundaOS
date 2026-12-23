@@ -232,6 +232,27 @@ export interface TeamMember {
   model: string;
 }
 
+// ---- Marketplace ----
+
+export interface MarketItem {
+  /** An agent's own id ("codex"), or a skill's ("stripe@claude-plugins-official"). */
+  id: string;
+  name: string;
+  maker: string;
+  about: string;
+  logo: string;
+  url: string;
+}
+
+export interface Market {
+  agents: MarketItem[];
+  skills: (MarketItem & { topic: string })[];
+  for_you: { id: string; why: string }[];
+  stack: string[];
+  /** False when the list is the one that came with the app. */
+  live: boolean;
+}
+
 // ---- Raising, issues and leads ----
 
 export type Stage = "contacted" | "meeting" | "diligence" | "term_sheet" | "committed" | "passed";
@@ -456,6 +477,9 @@ export const api = {
   removeAiKey: (provider: AiProvider) => request<AiState>("DELETE", `/ai/keys/${provider}`),
   changeAi: (patch: Partial<Record<Tier, { provider: AiProvider; model: string } | null>> & { monthly_budget?: number | null }) =>
     request<AiState>("PATCH", "/ai", patch),
+
+  market: () => request<Market>("GET", "/market"),
+  changeStack: (id: string, on: boolean) => request<{ stack: string[] }>("PUT", "/market/stack", { id, on }),
 
   raise: () => request<Raise>("GET", "/raise"),
   scanRaise: () => request<Raise>("POST", "/raise/scan"),

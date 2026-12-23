@@ -13,6 +13,7 @@ import { apiUrl, findServer, forgetServer, localServer, openRemote, usingLocal }
 import { cn } from "./lib/utils";
 import Inbox from "./screens/Inbox";
 import Onboarding from "./screens/Onboarding";
+import Market from "./screens/Market";
 import Models from "./screens/Models";
 import Raise from "./screens/Raise";
 import Runway from "./screens/Runway";
@@ -52,6 +53,7 @@ function Workspace() {
         <Route path="/updates" element={<Updates />} />
         <Route path="/runway" element={<Runway />} />
         <Route path="/raise" element={<Raise />} />
+        <Route path="/market" element={<Market />} />
         <Route path="/models" element={<Models />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />

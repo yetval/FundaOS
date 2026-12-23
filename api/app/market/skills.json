@@ -1,0 +1,2885 @@
+{
+ "saved": "2026-12-23",
+ "skills": [
+  {
+   "id": "42crunch-api-security-testing@claude-plugins-official",
+   "name": "42crunch-api-security-testing",
+   "maker": "42Crunch",
+   "owner": "42Crunch-AI",
+   "about": "Automate API security directly in Claude Code with 42Crunch - automatically audit OpenAPI specs, detect vulnerabilities aligned with OWASP API Security risks (including BOLA/BFLA), and apply AI-powered fixes. Designed for AI-assisted development workflows, it provides continuous guardrails through an audit->scan->remediate->validate loop, ensuring APIs meet enterprise security standards before deployment.",
+   "topic": "Security",
+   "url": "https://42crunch.com"
+  },
+  {
+   "id": "academy-guide@anthropic-agent-skills",
+   "name": "academy-guide",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Recommends relevant Claude Academy courses, tutorials, and use cases when users ask how to use Claude",
+   "topic": "More",
+   "url": "https://github.com/anthropics/skills"
+  },
+  {
+   "id": "activecampaign@claude-plugins-official",
+   "name": "activecampaign",
+   "maker": "ActiveCampaign",
+   "owner": "ActiveCampaign",
+   "about": "Marketing automation, CRM, and email marketing powered by ActiveCampaign. Manage contacts, campaigns, automations, deals, and get AI-powered marketing insights — all from Claude.",
+   "topic": "Everyday work",
+   "url": "https://www.activecampaign.com"
+  },
+  {
+   "id": "adobe-for-creativity@claude-plugins-official",
+   "name": "adobe-for-creativity",
+   "maker": "Adobe",
+   "owner": "adobe",
+   "about": "Harness Adobe's creative AI-powered tools to edit images, automate design workflows, and bring creative visions to life — from background removal to vectorization and professional retouching.",
+   "topic": "Design",
+   "url": "https://github.com/adobe/skills/tree/main/plugins/creative-cloud/adobe-for-creativity"
+  },
+  {
+   "id": "agent-sdk-dev@claude-plugins-official",
+   "name": "agent-sdk-dev",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Development kit for working with the Claude Agent SDK",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/plugins/agent-sdk-dev"
+  },
+  {
+   "id": "agentforce-adlc@claude-plugins-official",
+   "name": "agentforce-adlc",
+   "maker": "Salesforce",
+   "owner": "forcedotcom",
+   "about": "Agentforce Agent Development Life Cycle — author, discover, scaffold, deploy, test, and optimize .agent files",
+   "topic": "Building",
+   "url": "https://github.com/forcedotcom/sf-skills/tree/main/plugins/builder/agentforce-adlc"
+  },
+  {
+   "id": "ai-plugins@claude-plugins-official",
+   "name": "ai-plugins",
+   "maker": "Endor Labs",
+   "owner": "endorlabs",
+   "about": "Set up endorctl and use Endor Labs to scan, prioritize, and fix security risks across your software supply chain",
+   "topic": "More",
+   "url": "https://www.endorlabs.com"
+  },
+  {
+   "id": "aikido@claude-plugins-official",
+   "name": "aikido",
+   "maker": "Aikido",
+   "owner": "AikidoSec",
+   "about": "Aikido Security scanning for Claude Code — SAST, secrets, and IaC vulnerability detection powered by the Aikido MCP server.",
+   "topic": "More",
+   "url": "https://github.com/AikidoSec/aikido-claude-plugin"
+  },
+  {
+   "id": "airtable@claude-plugins-official",
+   "name": "airtable",
+   "maker": "Airtable",
+   "owner": "Airtable",
+   "about": "Airtable is the database and operations layer for your agents — whether running product, marketing, sales, ops, HR, or a custom business app. It combines structured data with multiplayer visual surfaces (grid, kanban, calendar, gallery, timeline) humans and agents share — plus sync integrations to Jira, Salesforce, Zendesk, Google Drive, Databricks, and the rest of your stack, all backed by enterprise governance. This plugin makes Claude fluent in Airtable: creating bases and schema, working with records, and sharing UI for collaboration. Bundles the official Airtable MCP server.",
+   "topic": "Everyday work",
+   "url": "https://www.airtable.com"
+  },
+  {
+   "id": "airwallex-agentos@claude-plugins-official",
+   "name": "airwallex-agentos",
+   "maker": "Airwallex",
+   "owner": "airwallex",
+   "about": "Bring Airwallex's global financial infrastructure to Claude. Orchestrate actions across your account in plain language, e.g., set up invoices from a PO, onboard suppliers from invoices, and check current cash position across currencies. AgentOS bundles pre-built finance Skills with MCP servers. A public CLI connects your agent to Airwallex's capabilities.",
+   "topic": "Everyday work",
+   "url": "https://www.airwallex.com/docs"
+  },
+  {
+   "id": "aiven@claude-plugins-official",
+   "name": "aiven",
+   "maker": "Aiven",
+   "owner": "aiven",
+   "about": "Easily deploy managed PostgreSQL (pg), Kafka, OpenSearch, Clickhouse and other databases, streaming and apps. Free tier available, up and running in minutes.",
+   "topic": "Databases",
+   "url": "https://aiven.io"
+  },
+  {
+   "id": "alloydb-omni@claude-plugins-official",
+   "name": "alloydb-omni",
+   "maker": "Google LLC",
+   "owner": "gemini-cli-extensions",
+   "about": "Create, connect, and interact with an AlloyDB Omni database and data.",
+   "topic": "Databases",
+   "url": "https://github.com/gemini-cli-extensions/alloydb-omni"
+  },
+  {
+   "id": "alloydb@claude-plugins-official",
+   "name": "alloydb",
+   "maker": "Google LLC",
+   "owner": "gemini-cli-extensions",
+   "about": "Create, connect, and interact with an AlloyDB for PostgreSQL database and data.",
+   "topic": "Databases",
+   "url": "https://cloud.google.com/alloydb"
+  },
+  {
+   "id": "altimate-code@claude-plugins-official",
+   "name": "altimate-code",
+   "maker": "AltimateAI",
+   "owner": "AltimateAI",
+   "about": "Delegates dbt and warehouse work to altimate-code, a specialized CLI agent with 100+ purpose-built data tools (SQL analysis, column-level lineage, dbt build/test/run, warehouse profiling, FinOps, connectivity to Snowflake, BigQuery, Redshift, Databricks, Postgres, MySQL, DuckDB).",
+   "topic": "Databases",
+   "url": "https://www.altimate.ai"
+  },
+  {
+   "id": "amazon-location-service@claude-plugins-official",
+   "name": "amazon-location-service",
+   "maker": "AWS",
+   "owner": "awslabs",
+   "about": "Guide developers through adding maps, places search, geocoding, routing, and other geospatial features with Amazon Location Service, including authentication setup, SDK integration, and best practices.",
+   "topic": "More",
+   "url": "https://github.com/awslabs/agent-plugins"
+  },
+  {
+   "id": "amazon-selling-partner@claude-plugins-official",
+   "name": "amazon-selling-partner",
+   "maker": "Amazon",
+   "owner": "amzn",
+   "about": "Connect your Amazon Seller Central account to Claude. Ask about sales, inventory, and listing performance and get recommendations grounded in your own data, then review and approve every listing, inventory or FBA action before it runs. Bundles the Amazon Selling Partner MCP server (Seller Central OAuth on first use). Currently in beta.",
+   "topic": "Everyday work",
+   "url": "https://github.com/amzn/selling-partner-agentic-toolkit"
+  },
+  {
+   "id": "amd-skills@claude-plugins-official",
+   "name": "amd-skills",
+   "maker": "AMD",
+   "owner": "amd",
+   "about": "AMD's verified Agent Skills in one plugin: route image/audio through local AI on Ryzen AI, serve LLMs on AMD Instinct GPUs with vLLM, optimize inference throughput with Hyperloom, and analyze GPU kernel and PyTorch trace performance.",
+   "topic": "Building",
+   "url": "https://developer.amd.com/"
+  },
+  {
+   "id": "amplitude@claude-plugins-official",
+   "name": "amplitude",
+   "maker": "Amplitude",
+   "owner": "amplitude",
+   "about": "Use Amplitude as an expert analyst — instrument Amplitude, discover product opportunities, analyze charts, create dashboards, manage experiments, and understand users and accounts.",
+   "topic": "Monitoring",
+   "url": "https://github.com/amplitude/mcp-marketplace"
+  },
+  {
+   "id": "apollo-skills@claude-plugins-official",
+   "name": "apollo-skills",
+   "maker": "Apollo GraphQL",
+   "owner": "apollographql",
+   "about": "Apollo GraphQL agent skills for Claude Code — Apollo Client, Server, Federation, Connectors, Router, Rover CLI, iOS, Kotlin, and the Apollo MCP server. Covers schema design, query optimization, and GraphQL best practices.",
+   "topic": "Building",
+   "url": "https://www.apollographql.com"
+  },
+  {
+   "id": "apollo@claude-plugins-official",
+   "name": "apollo",
+   "maker": "Apollo.io",
+   "owner": "apolloio",
+   "about": "Prospect, enrich leads, load outreach sequences, and query sales analytics with Apollo.io — one-click MCP server integration for Claude Code and Cowork.",
+   "topic": "Everyday work",
+   "url": "https://www.apollo.io/"
+  },
+  {
+   "id": "appwrite@claude-plugins-official",
+   "name": "appwrite",
+   "maker": "Appwrite",
+   "owner": "appwrite",
+   "about": "Appwrite tools for Claude Code, including SDK skills, Appwrite MCP servers, and deployment commands.",
+   "topic": "Building",
+   "url": "https://appwrite.io"
+  },
+  {
+   "id": "asana@claude-plugins-official",
+   "name": "asana",
+   "maker": "Asana",
+   "owner": "asana",
+   "about": "Asana project management integration. Connects Claude Code to Asana's V2 MCP server to create and manage tasks, search projects, update assignments, and track progress. Requires a one-time Asana OAuth app setup — run /asana-setup after installing.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/external_plugins/asana"
+  },
+  {
+   "id": "astronomer-data-agents@claude-plugins-official",
+   "name": "astronomer-data-agents",
+   "maker": "Astronomer",
+   "owner": "astronomer",
+   "about": "Data engineering for Apache Airflow and Astronomer. Author DAGs with best practices, debug pipeline failures, trace data lineage, profile tables, migrate Airflow 2 to 3, and manage local and cloud deployments.",
+   "topic": "Building",
+   "url": "https://github.com/astronomer/agents"
+  },
+  {
+   "id": "atlan@claude-plugins-official",
+   "name": "atlan",
+   "maker": "Atlan",
+   "owner": "atlanhq",
+   "about": "Atlan data catalog plugin for Claude Code. Search, explore, govern, and manage your data assets through natural language. Powered by the Atlan MCP server with semantic search, lineage traversal, glossary management, data quality rules, and more.",
+   "topic": "More",
+   "url": "https://docs.atlan.com/"
+  },
+  {
+   "id": "atlassian-twg-cli@claude-plugins-official",
+   "name": "atlassian-twg-cli",
+   "maker": "Atlassian",
+   "owner": "atlassian-labs",
+   "about": "Teamwork Graph CLI is Atlassian's agent-first interface to your entire work context: Jira issues, Confluence pages, Bitbucket PRs, along with your connected third-party data sources. Purpose-built for coding agents like Claude Code (terminal or desktop), and powered by Atlassian's context graph. Try: \"draft a Jira issue from this PR and link it to the epic.\" Using Claude Code in the browser? Install the Atlassian Rovo MCP plugin instead. Run /twg-setup after install to connect Atlassian Teamwork Graph CLI to Claude Code.",
+   "topic": "Everyday work",
+   "url": "https://developer.atlassian.com/cloud/twg-cli/"
+  },
+  {
+   "id": "atlassian@claude-plugins-official",
+   "name": "atlassian",
+   "maker": "Atlassian",
+   "owner": "atlassian",
+   "about": "Connect to Atlassian products including Jira and Confluence. Search and create issues, access documentation, manage sprints, and integrate your development workflow with Atlassian's collaboration tools.",
+   "topic": "Everyday work",
+   "url": "https://github.com/atlassian/atlassian-mcp-server"
+  },
+  {
+   "id": "atomic-agents@claude-plugins-official",
+   "name": "atomic-agents",
+   "maker": "BrainBlend-AI",
+   "owner": "BrainBlend-AI",
+   "about": "Comprehensive development workflow for building AI agents with the Atomic Agents framework. Includes specialized agents for schema design, architecture planning, code review, and tool development. Features guided workflows, progressive-disclosure skills, and best practice validation.",
+   "topic": "Building",
+   "url": "https://github.com/BrainBlend-AI/atomic-agents"
+  },
+  {
+   "id": "auth0@claude-plugins-official",
+   "name": "auth0",
+   "maker": "Auth0",
+   "owner": "auth0",
+   "about": "Enterprise-grade auth, easy to implement. Add login, SSO, MFA, and access control to any app with framework-aware guidance.",
+   "topic": "Security",
+   "url": "https://auth0.com"
+  },
+  {
+   "id": "aws-agents-for-devsecops@claude-plugins-official",
+   "name": "aws-agents-for-devsecops",
+   "maker": "Amazon Web Services",
+   "owner": "aws",
+   "about": "Investigate incidents, review code and execute UAT for release readiness, scan code for vulnerabilities, and run penetration tests with AWS DevOps Agent and AWS Security Agent.",
+   "topic": "Building",
+   "url": "https://github.com/aws/agent-toolkit-for-aws"
+  },
+  {
+   "id": "aws-agents@claude-plugins-official",
+   "name": "aws-agents",
+   "maker": "Amazon Web Services",
+   "owner": "aws",
+   "about": "Build, deploy, and operate AI agents on AWS. Skills for scaffolding agents with Amazon Bedrock AgentCore, connecting tools, memory, policies, evaluation, debugging, and production hardening.",
+   "topic": "Building",
+   "url": "https://github.com/aws/agent-toolkit-for-aws"
+  },
+  {
+   "id": "aws-amplify@claude-plugins-official",
+   "name": "aws-amplify",
+   "maker": "AWS",
+   "owner": "awslabs",
+   "about": "Build full-stack apps with AWS Amplify Gen 2 using guided workflows for authentication, data models, storage, GraphQL APIs, and Lambda functions.",
+   "topic": "Building",
+   "url": "https://github.com/awslabs/agent-plugins"
+  },
+  {
+   "id": "aws-core@claude-plugins-official",
+   "name": "aws-core",
+   "maker": "Amazon Web Services",
+   "owner": "aws",
+   "about": "Build, deploy, and operate applications on AWS. Skills to author infrastructure-as-code, use core services, and complete common tasks.",
+   "topic": "Building",
+   "url": "https://github.com/aws/agent-toolkit-for-aws"
+  },
+  {
+   "id": "aws-data-analytics@claude-plugins-official",
+   "name": "aws-data-analytics",
+   "maker": "Amazon Web Services",
+   "owner": "aws",
+   "about": "Data lake, analytics, and ETL workflows with S3 Tables, AWS Glue, and Athena.",
+   "topic": "Building",
+   "url": "https://github.com/aws/agent-toolkit-for-aws"
+  },
+  {
+   "id": "aws-serverless@claude-plugins-official",
+   "name": "aws-serverless",
+   "maker": "AWS",
+   "owner": "awslabs",
+   "about": "Design, build, deploy, test, and debug serverless applications with AWS Serverless services.",
+   "topic": "Building",
+   "url": "https://github.com/awslabs/agent-plugins"
+  },
+  {
+   "id": "aws-startup-advisor@claude-plugins-official",
+   "name": "aws-startup-advisor",
+   "maker": "Amazon Web Services",
+   "owner": "aws",
+   "about": "Personalized AWS guidance built on patterns from 350,000+ startups. Get architecture, cost, and security recommendations matched to your stage, from day-one account setup to production-ready infrastructure. Migrate to AWS from Azure, GCP, or Heroku with resource discovery, cost estimates, and generated Terraform. Move OpenAI, Azure OpenAI, and Gemini code to Amazon Bedrock, and plan and prototype AI agents on AgentCore and other AWS runtimes. Includes AWS Activate credits eligibility, 60+ exclusive startup offers, and multi-account, multi-region support. Built by AWS Startup Solutions Architec",
+   "topic": "Building",
+   "url": "https://github.com/aws/agent-toolkit-for-aws"
+  },
+  {
+   "id": "aws-transform@claude-plugins-official",
+   "name": "aws-transform",
+   "maker": "Amazon Web Services",
+   "owner": "awslabs",
+   "about": "Migrate, modernize, and upgrade codebases to AWS. Transforms .NET Framework to .NET 8/10, mainframe COBOL to Java, VMware VMs to EC2, SQL Server to Aurora, and upgrades Java/Python/Node.js versions and AWS SDKs. AWS Transform - continuous modernization analyzes codebases for tech debt, security issues, and upgrade opportunities, then remediates them.",
+   "topic": "More",
+   "url": "https://github.com/awslabs/agent-plugins"
+  },
+  {
+   "id": "azure-cosmos-db-assistant@claude-plugins-official",
+   "name": "azure-cosmos-db-assistant",
+   "maker": "Microsoft",
+   "owner": "AzureCosmosDB",
+   "about": "Expert assistant for Azure Cosmos DB — data modeling, query optimization, performance tuning, and best practices.",
+   "topic": "Databases",
+   "url": "https://github.com/AzureCosmosDB/cosmosdb-claude-code-plugin"
+  },
+  {
+   "id": "azure-sql-developer@claude-plugins-official",
+   "name": "azure-sql-developer",
+   "maker": "Microsoft",
+   "owner": "microsoft",
+   "about": "Agent skills for Azure SQL Developer, the Azure SQL Database engine running locally in a container. Teaches your agent to run the engine, connect, migrate, scaffold, build RAG, wire CI, and go local-to-cloud, using the real Private Preview image instead of the SQL Server image.",
+   "topic": "Databases",
+   "url": "https://github.com/microsoft/azure-sql-database-container"
+  },
+  {
+   "id": "azure@claude-plugins-official",
+   "name": "azure",
+   "maker": "Microsoft",
+   "owner": "microsoft",
+   "about": "Transform Claude into an Azure expert. This plugin integrates the Azure MCP server and specialized Azure skills to move beyond generic advice. It enables Claude to perform real-world tasks: listing resources, validating deployments, diagnosing infrastructure issues, and optimizing costs across 50+ Azure services.",
+   "topic": "Deploying",
+   "url": "https://github.com/microsoft/azure-skills"
+  },
+  {
+   "id": "base44@claude-plugins-official",
+   "name": "base44",
+   "maker": "Base44",
+   "owner": "base44",
+   "about": "Build and deploy Base44 full-stack apps with CLI project management and JavaScript/TypeScript SDK development skills",
+   "topic": "Building",
+   "url": "https://docs.base44.com"
+  },
+  {
+   "id": "bigdata-com@claude-plugins-official",
+   "name": "bigdata-com",
+   "maker": "RavenPack",
+   "owner": "Bigdata-com",
+   "about": "Official Bigdata.com plugin providing financial research, analytics, and intelligence tools powered by Bigdata MCP.",
+   "topic": "Databases",
+   "url": "https://docs.bigdata.com"
+  },
+  {
+   "id": "bigquery-data-analytics@claude-plugins-official",
+   "name": "bigquery-data-analytics",
+   "maker": "Google LLC",
+   "owner": "GoogleCloudPlatform",
+   "about": "Connect, query, and generate data insights for BigQuery datasets and data.",
+   "topic": "Databases",
+   "url": "https://github.com/GoogleCloudPlatform/bigquery-data-analytics-plugin"
+  },
+  {
+   "id": "blackrock-advisor-center-plugin@claude-plugins-official",
+   "name": "blackrock-advisor-center-plugin",
+   "maker": "BlackRock Advisor Center",
+   "owner": "blackrock",
+   "about": "BlackRock Advisor Center 360° skills for financial advisors: portfolio review, opportunity and fund-health checks, guided benchmark selection, guided portfolio building, wealth projections, and routing to Advisor Center web workflows. Requires the BlackRock Advisor Center connector and an Advisor Center account.",
+   "topic": "Everyday work",
+   "url": "https://github.com/blackrock/advisor-center-agent-skills"
+  },
+  {
+   "id": "boltz@claude-plugins-official",
+   "name": "boltz",
+   "maker": "Boltz",
+   "owner": "boltz-bio",
+   "about": "Predict structures, screen molecules and proteins, and design binders with Boltz from Claude Code.",
+   "topic": "Building",
+   "url": "https://boltz.bio"
+  },
+  {
+   "id": "box@claude-plugins-official",
+   "name": "box",
+   "maker": "Box",
+   "owner": "box",
+   "about": "Work with your Box content directly from Claude Code — search files, organize folders, collaborate with your team, and use Box AI to answer questions, summarize documents, and extract data without leaving your workflow.",
+   "topic": "Everyday work",
+   "url": "https://github.com/box/skills"
+  },
+  {
+   "id": "brightdata-plugin@claude-plugins-official",
+   "name": "brightdata-plugin",
+   "maker": "Bright Data",
+   "owner": "brightdata",
+   "about": "Web scraping, Google search, structured data extraction, and MCP server integration powered by Bright Data. Includes 7 skills: scrape any webpage as markdown (with bot detection/CAPTCHA bypass), search Google with structured JSON results, extract data from 40+ websites (Amazon, LinkedIn, Instagram, TikTok, YouTube, and more), orchestrate Bright Data's 60+ MCP tools, built-in best practices for Web Unlocker, SERP API, Web Scraper API, and Browser API, Python SDK best practices for the brightda...",
+   "topic": "More",
+   "url": "https://docs.brightdata.com"
+  },
+  {
+   "id": "browser-use@claude-plugins-official",
+   "name": "browser-use",
+   "maker": "Browser Use",
+   "owner": "browser-use",
+   "about": "Give Claude a real browser — your Chrome or a Browser Use Cloud browser. Use it whenever a task involves a website or web app: browsing, scraping and data extraction, filling forms, testing sites, taking screenshots, automating web workflows.",
+   "topic": "Everyday work",
+   "url": "https://browser-use.com"
+  },
+  {
+   "id": "build-with-wordpress@claude-plugins-official",
+   "name": "build-with-wordpress",
+   "maker": "Automattic",
+   "owner": "Automattic",
+   "about": "Craft production-grade WordPress sites and applications. Everything from themes and plugins to commerce and deployment.",
+   "topic": "More",
+   "url": "https://developer.wordpress.com/wordpress-com-claude-code-plugin/"
+  },
+  {
+   "id": "buildkite@claude-plugins-official",
+   "name": "buildkite",
+   "maker": "Buildkite",
+   "owner": "buildkite",
+   "about": "Official Buildkite skills for Claude Code, Cursor, and other AI coding agents — pipelines, migration, preflight, agent runtime, CLI, and API",
+   "topic": "Building",
+   "url": "https://buildkite.com"
+  },
+  {
+   "id": "canva@claude-plugins-official",
+   "name": "canva",
+   "maker": "Canva",
+   "owner": "canva-sdks",
+   "about": "Create, edit, review, resize, and brand-check Canva designs with the Canva MCP server.",
+   "topic": "Design",
+   "url": "https://www.canva.com"
+  },
+  {
+   "id": "carbone-skill@claude-plugins-official",
+   "name": "carbone-skill",
+   "maker": "Carbone",
+   "owner": "carboneio",
+   "about": "Official Carbone skill — complete templating language reference covering tags, loops, conditions, formatters, aggregators, and all output formats (DOCX, XLSX, PPTX, ODT, HTML, Markdown, PDF)",
+   "topic": "Everyday work",
+   "url": "https://carbone.io"
+  },
+  {
+   "id": "carta-cap-table@claude-plugins-official",
+   "name": "carta-cap-table",
+   "maker": "Carta Engineering",
+   "owner": "carta",
+   "about": "Carta Cap Table plugin — skills and hooks for querying cap tables, grants, SAFEs, 409A valuations, waterfall scenarios, and more",
+   "topic": "Everyday work",
+   "url": "https://carta.com"
+  },
+  {
+   "id": "carta-crm@claude-plugins-official",
+   "name": "carta-crm",
+   "maker": "Carta Engineering",
+   "owner": "carta",
+   "about": "Manage the Carta CRM conversationally — search, add, update, and enrich investors, companies, contacts, deals, notes, and fundraisings via the Carta CRM MCP Server.",
+   "topic": "Everyday work",
+   "url": "https://carta.com"
+  },
+  {
+   "id": "carta-investors@claude-plugins-official",
+   "name": "carta-investors",
+   "maker": "Carta Engineering",
+   "owner": "carta",
+   "about": "Carta Investors plugin — skills for querying investor data, performance benchmarks, regulatory reporting, AGM deck generation, brand extraction, and more via the Carta MCP Server.",
+   "topic": "Everyday work",
+   "url": "https://carta.com"
+  },
+  {
+   "id": "catalyst-by-zoho@claude-plugins-official",
+   "name": "catalyst-by-zoho",
+   "maker": "Catalyst by Zoho",
+   "owner": "catalystbyzoho",
+   "about": "Official Claude Code plugin for Catalyst by Zoho — full-stack serverless cloud platform. With Skills that covers all services, SDKs, CLI, architecture patterns, pricing, migration guides, and Zoho MCP tool-based resource management.",
+   "topic": "Building",
+   "url": "https://catalyst.zoho.com/"
+  },
+  {
+   "id": "cds-mcp@claude-plugins-official",
+   "name": "cds-mcp",
+   "maker": "SAP SE",
+   "owner": "cap-js",
+   "about": "AI-assisted development of SAP Cloud Application Programming Model (CAP) projects. Search CDS models and CAP documentation.",
+   "topic": "Building",
+   "url": "https://cap.cloud.sap/"
+  },
+  {
+   "id": "champion-kit@claude-plugins-official",
+   "name": "champion-kit",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Help Claude Code champions run hackathons and office hours, find patterns worth sharing, help teammates climb the steps of AI adoption, and write a shareable AI maturity report.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/champion-kit"
+  },
+  {
+   "id": "chrome-devtools-mcp@claude-plugins-official",
+   "name": "chrome-devtools-mcp",
+   "maker": "Google",
+   "owner": "ChromeDevTools",
+   "about": "Control and inspect a live Chrome browser from your coding agent. Record performance traces, analyze network requests, check console messages with source-mapped stack traces, and automate browser actions with Puppeteer.",
+   "topic": "Building",
+   "url": "https://github.com/ChromeDevTools/chrome-devtools-mcp"
+  },
+  {
+   "id": "chronograph-gp@claude-plugins-official",
+   "name": "chronograph-gp",
+   "maker": "Chronograph",
+   "owner": "chronograph-pe",
+   "about": "Portfolio monitoring, valuations and analytics for private-capital GP teams using the Chronograph connector: portfolio-company one-pagers, fund quarterly review packs, markup/markdown briefs, TVPI attribution and budget-vs-actuals. Requires a Chronograph account and the Chronograph connector.",
+   "topic": "Everyday work",
+   "url": "https://www.chronograph.pe/"
+  },
+  {
+   "id": "chronograph-lp@claude-plugins-official",
+   "name": "chronograph-lp",
+   "maker": "Chronograph",
+   "owner": "chronograph-pe",
+   "about": "Portfolio monitoring and analytics for private-capital LP teams using the Chronograph connector: cashflow forecasting, commitment pacing, look-through exposure scans and GP-meeting prep. Requires a Chronograph account and the Chronograph connector.",
+   "topic": "Everyday work",
+   "url": "https://www.chronograph.pe/"
+  },
+  {
+   "id": "circle-skills@claude-plugins-official",
+   "name": "circle-skills",
+   "maker": "Circle",
+   "owner": "circlefin",
+   "about": "Ship stablecoin apps faster. Best-practice skills for USDC payments, cross-chain transfers, wallets, and smart contracts — plus Circle's MCP server for real-time SDK and documentation guidance.",
+   "topic": "Building",
+   "url": "https://www.circle.com"
+  },
+  {
+   "id": "circleback@claude-plugins-official",
+   "name": "circleback",
+   "maker": "Circleback",
+   "owner": "circlebackai",
+   "about": "Circleback conversational context integration. Search and access meetings, emails, calendar events, and more.",
+   "topic": "Everyday work",
+   "url": "https://github.com/circlebackai/claude-code-plugin.git"
+  },
+  {
+   "id": "ckeditor@claude-plugins-official",
+   "name": "ckeditor",
+   "maker": "CKEditor (CKSource)",
+   "owner": "ckeditor",
+   "about": "Install, configure, and integrate CKEditor 5 (free and premium) in any JavaScript project.",
+   "topic": "Building",
+   "url": "https://ckeditor.com"
+  },
+  {
+   "id": "clangd-lsp@claude-plugins-official",
+   "name": "clangd-lsp",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "C/C++ language server (clangd) for code intelligence",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "claude-api@anthropic-agent-skills",
+   "name": "claude-api",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Claude API and SDK documentation skill for building LLM-powered applications",
+   "topic": "More",
+   "url": "https://github.com/anthropics/skills"
+  },
+  {
+   "id": "claude-code-setup@claude-plugins-official",
+   "name": "claude-code-setup",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Analyze codebases and recommend tailored Claude Code automations such as hooks, skills, MCP servers, and subagents.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-code-setup"
+  },
+  {
+   "id": "claude-md-management@claude-plugins-official",
+   "name": "claude-md-management",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Tools to maintain and improve CLAUDE.md files - audit quality, capture session learnings, and keep project memory current.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-md-management"
+  },
+  {
+   "id": "claude-security@claude-plugins-official",
+   "name": "claude-security",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Find and fix vulnerabilities before attackers exploit them. A team of agents maps your code, hunts for exploitable flaws and challenges every finding, so you spend your time on real bugs. Get patches analyzed by a panel of agents, and apply them when you choose. Triage other scanners' results, build a threat model, review pull requests with a GitHub Action, and see your hosted Claude Security findings.",
+   "topic": "Security",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/claude-security"
+  },
+  {
+   "id": "clay@claude-plugins-official",
+   "name": "clay",
+   "maker": "Clay",
+   "owner": "clay-run",
+   "about": "Work with Clay from Claude Code: set up and sign in to the clay CLI, query and analyze Clay tables, search Clay's GTM database for people and companies, manage audiences, signals, routines and workflows, and draft and review Sequencer campaigns. Includes hooks that auto-approve the plugin's own clay CLI calls and Clay skills; requires a Clay account.",
+   "topic": "Everyday work",
+   "url": "https://github.com/clay-run/agent-plugins/tree/main/clay"
+  },
+  {
+   "id": "clickhouse-best-practices@claude-plugins-official",
+   "name": "clickhouse-best-practices",
+   "maker": "ClickHouse Inc",
+   "owner": "ClickHouse",
+   "about": "28 best practice rules for ClickHouse schema design, query optimization, and data ingestion — prioritized by impact",
+   "topic": "Databases",
+   "url": "https://clickhouse.com"
+  },
+  {
+   "id": "clickhouse@claude-plugins-official",
+   "name": "clickhouse",
+   "maker": "ClickHouse",
+   "owner": "ClickHouse",
+   "about": "Connect Claude to your ClickHouse Cloud databases. Browse organizations, services, databases, and table schemas. Run read-only SQL queries against your data and get instant analytical answers. Monitor service backups, review billing costs, and inspect ClickPipe configurations - all through natural conversation.",
+   "topic": "Databases",
+   "url": "https://github.com/ClickHouse/clickhouse-claude-code-plugin"
+  },
+  {
+   "id": "cloud-sql-mysql@claude-plugins-official",
+   "name": "cloud-sql-mysql",
+   "maker": "Google LLC",
+   "owner": "gemini-cli-extensions",
+   "about": "Connect and interact with a Cloud SQL for MySQL database and data.",
+   "topic": "Databases",
+   "url": "https://github.com/gemini-cli-extensions/cloud-sql-mysql"
+  },
+  {
+   "id": "cloud-sql-postgresql@claude-plugins-official",
+   "name": "cloud-sql-postgresql",
+   "maker": "Google LLC",
+   "owner": "gemini-cli-extensions",
+   "about": "Create, connect, and interact with a Cloud SQL for PostgreSQL database and data.",
+   "topic": "Databases",
+   "url": "https://cloud.google.com/sql"
+  },
+  {
+   "id": "cloud-sql-sqlserver@claude-plugins-official",
+   "name": "cloud-sql-sqlserver",
+   "maker": "Google LLC",
+   "owner": "gemini-cli-extensions",
+   "about": "Connect to Cloud SQL for SQL Server",
+   "topic": "Databases",
+   "url": "https://github.com/gemini-cli-extensions/cloud-sql-sqlserver"
+  },
+  {
+   "id": "cloudflare@claude-plugins-official",
+   "name": "cloudflare",
+   "maker": "Cloudflare",
+   "owner": "cloudflare",
+   "about": "Skills for the Cloudflare developer platform: Workers, Durable Objects, Agents SDK, MCP servers, Wrangler CLI, and web performance.",
+   "topic": "Deploying",
+   "url": "https://github.com/cloudflare/skills"
+  },
+  {
+   "id": "cloudinary@claude-plugins-official",
+   "name": "cloudinary",
+   "maker": "Cloudinary",
+   "owner": "cloudinary-devs",
+   "about": "Use Cloudinary directly in Claude. Manage assets, apply transformations, optimize media, and more through natural conversation.",
+   "topic": "More",
+   "url": "https://cloudinary.com/documentation"
+  },
+  {
+   "id": "cockroachdb@claude-plugins-official",
+   "name": "cockroachdb",
+   "maker": "Cockroach Labs",
+   "owner": "cockroachdb",
+   "about": "Connect Claude Code directly to your CockroachDB clusters for hands-on database work — explore schemas, write optimized SQL, debug queries, and manage distributed database clusters. This plugin provides 14 tools across two active MCP backends (self-hosted MCP Toolbox and managed CockroachDB Cloud MCP Server), three specialized agents (DBA, Developer, Operator), 32 skills across 6 operational domains, and built-in safety hooks.",
+   "topic": "Databases",
+   "url": "https://github.com/cockroachdb/claude-plugin"
+  },
+  {
+   "id": "code-modernization@claude-plugins-official",
+   "name": "code-modernization",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Guided modernization for any legacy codebase: start with /modernize, get an assessment, an interactive map, the business rules mined from the code, and a plan you approve, then an upgrade, a rewrite or a rebuild with independent proof that the new code behaves like the old. Includes security hardening, a one-page report, specialist agents, and an optional live progress pane (early access).",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-modernization"
+  },
+  {
+   "id": "code-review@claude-plugins-official",
+   "name": "code-review",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Automated code review for pull requests using multiple specialized agents with confidence-based scoring to filter false positives",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/plugins/code-review"
+  },
+  {
+   "id": "code-simplifier@claude-plugins-official",
+   "name": "code-simplifier",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Agent that simplifies and refines code for clarity, consistency, and maintainability while preserving functionality. Focuses on recently modified code.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-simplifier"
+  },
+  {
+   "id": "coderabbit@claude-plugins-official",
+   "name": "coderabbit",
+   "maker": "CodeRabbit",
+   "owner": "coderabbitai",
+   "about": "Your code review partner. CodeRabbit provides external validation using a specialized AI architecture and 40+ integrated static analyzers—offering a different perspective that catches bugs, security vulnerabilities, logic errors, and edge cases. Context-aware analysis via AST parsing and codegraph relationships. Automatically incorporates CLAUDE.md and project coding guidelines into reviews. Useful after writing or modifying code, before commits, when implementing complex or security-sensitive logic, or when a second opinion would increase confidence in the changes. Returns specific findings w",
+   "topic": "Everyday work",
+   "url": "https://github.com/coderabbitai/skills"
+  },
+  {
+   "id": "codspeed@claude-plugins-official",
+   "name": "codspeed",
+   "maker": "CodSpeed",
+   "owner": "CodSpeedHQ",
+   "about": "CodSpeed is the all-in-one performance testing toolkit. Dive into benchmarking results, flamegraphs, and performance comparisons — give Claude granular profiling context to pinpoint bottlenecks and autonomously iterate on performance via the CodSpeed MCP server.",
+   "topic": "Building",
+   "url": "https://codspeed.io"
+  },
+  {
+   "id": "commit-commands@claude-plugins-official",
+   "name": "commit-commands",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Commands for git commit workflows including commit, push, and PR creation",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/plugins/commit-commands"
+  },
+  {
+   "id": "confidence@claude-plugins-official",
+   "name": "confidence",
+   "maker": "Spotify Confidence",
+   "owner": "spotify",
+   "about": "Access Confidence feature flags, experiments, and migration tools directly from Claude Code.",
+   "topic": "Building",
+   "url": "https://confidence.spotify.com"
+  },
+  {
+   "id": "context7@claude-plugins-official",
+   "name": "context7",
+   "maker": "Upstash",
+   "owner": "upstash",
+   "about": "Upstash Context7 MCP server for up-to-date documentation lookup. Connects to Context7's hosted remote MCP server (https://mcp.context7.com/mcp) — no local Node.js or npx required — to pull version-specific documentation and code examples directly from source repositories into your LLM context. Works anonymously out of the box; set CONTEXT7_API_KEY for higher rate limits.",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/external_plugins/context7"
+  },
+  {
+   "id": "crowdsec@claude-plugins-official",
+   "name": "crowdsec",
+   "maker": "CrowdSec",
+   "owner": "crowdsecurity",
+   "about": "Operational skill for installing, configuring, operating, and debugging CrowdSec (cscli, LAPI/CAPI, hub, bouncers, WAF/AppSec) across bare-metal, Docker, and Kubernetes.",
+   "topic": "Security",
+   "url": "https://www.crowdsec.net"
+  },
+  {
+   "id": "crowdstrike-falcon-foundry@claude-plugins-official",
+   "name": "crowdstrike-falcon-foundry",
+   "maker": "CrowdStrike",
+   "owner": "CrowdStrike",
+   "about": "CrowdStrike Falcon Foundry development skills for building cybersecurity applications on the Falcon platform. Includes UI development, collections, functions, workflows, API integration, security patterns, and debugging workflows.",
+   "topic": "Security",
+   "url": "https://github.com/CrowdStrike/foundry-skills"
+  },
+  {
+   "id": "crowdstrike-falcon-fusion@claude-plugins-official",
+   "name": "crowdstrike-falcon-fusion",
+   "maker": "CrowdStrike",
+   "owner": "CrowdStrike",
+   "about": "CrowdStrike Falcon Fusion skills for authoring, deploying, and executing Fusion workflows. Includes live action discovery, YAML authoring with schema validation, workflow import and release, execution monitoring, and Falcon Next-Gen SIEM lookup files.",
+   "topic": "Security",
+   "url": "https://github.com/CrowdStrike/fusion-skills"
+  },
+  {
+   "id": "csharp-lsp@claude-plugins-official",
+   "name": "csharp-lsp",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "C# language server for code intelligence",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "cwc-makers@claude-plugins-official",
+   "name": "cwc-makers",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Onboard a Code-with-Claude Makers Cardputer with one /maker-setup command — clones the build-with-claude repo, flashes UIFlow firmware, and installs the Claude Buddy app bundle.",
+   "topic": "Everyday work",
+   "url": "https://claude.com/cwc-makers"
+  },
+  {
+   "id": "dash0@claude-plugins-official",
+   "name": "dash0",
+   "maker": "Dash0",
+   "owner": "dash0hq",
+   "about": "OpenTelemetry observability for Claude Code sessions. Captures tool calls, LLM invocations, token usage, and errors as OTel traces. Send telemetry to Dash0 or any OpenTelemetry-compatible backend.",
+   "topic": "Monitoring",
+   "url": "https://dash0.com/"
+  },
+  {
+   "id": "data-agent-kit@claude-plugins-official",
+   "name": "data-agent-kit",
+   "maker": "Google LLC",
+   "owner": "GoogleCloudPlatform",
+   "about": "This plugin provides a specialized suite of skills for data engineers and database practitioners working on Google Cloud. It acts as an expert assistant, allowing you to use natural language prompts in your preferred coding agent to architect complex data pipelines, transform data with dbt, write Spark and BigQuery SQL notebooks, and orchestrate end-to-end workflows across GCP's data ecosystem.",
+   "topic": "Building",
+   "url": "https://cloud.google.com/products/data-agent-kit"
+  },
+  {
+   "id": "data-engineering@claude-plugins-official",
+   "name": "data-engineering",
+   "maker": "Astronomer",
+   "owner": "astronomer",
+   "about": "Data engineering plugin - warehouse exploration, pipeline authoring, Airflow integration",
+   "topic": "More",
+   "url": "https://github.com/astronomer/agents"
+  },
+  {
+   "id": "data@claude-plugins-official",
+   "name": "data",
+   "maker": "Astronomer",
+   "owner": "astronomer",
+   "about": "Data engineering for Apache Airflow and Astronomer. Author DAGs with best practices, debug pipeline failures, trace data lineage, profile tables, migrate Airflow 2 to 3, and manage local and cloud deployments.",
+   "topic": "Building",
+   "url": "https://github.com/astronomer/agents"
+  },
+  {
+   "id": "databases-on-aws@claude-plugins-official",
+   "name": "databases-on-aws",
+   "maker": "AWS",
+   "owner": "awslabs",
+   "about": "Expert database guidance for the AWS database portfolio. Design schemas, execute queries, handle migrations, and choose the right database for your workload.",
+   "topic": "Databases",
+   "url": "https://github.com/awslabs/agent-plugins"
+  },
+  {
+   "id": "databricks@claude-plugins-official",
+   "name": "databricks",
+   "maker": "Databricks",
+   "owner": "databricks",
+   "about": "Databricks skills for the CLI, Apps, Lakebase, Model Serving, Lakeflow Jobs, Spark Declarative Pipelines, Declarative Automation Bundles (DABs), and classic-to-serverless migration.",
+   "topic": "Databases",
+   "url": "https://developers.databricks.com/"
+  },
+  {
+   "id": "datadog@claude-plugins-official",
+   "name": "datadog",
+   "maker": "Datadog",
+   "owner": "datadog-labs",
+   "about": "Use Datadog directly in Claude Code through a preconfigured Datadog MCP server. Query logs, metrics, traces, dashboards, and more through natural conversation. This plugin is in preview.",
+   "topic": "Monitoring",
+   "url": "https://www.datadoghq.com/"
+  },
+  {
+   "id": "datahub-skills@claude-plugins-official",
+   "name": "datahub-skills",
+   "maker": "DataHub",
+   "owner": "datahub-project",
+   "about": "DataHub development and interaction toolkit with connector planning, PR review, catalog search, metadata enrichment, lineage tracing, data quality management, and connection setup skills",
+   "topic": "Databases",
+   "url": "https://datahub.com"
+  },
+  {
+   "id": "dataproc@claude-plugins-official",
+   "name": "dataproc",
+   "maker": "Google LLC",
+   "owner": "gemini-cli-extensions",
+   "about": "Manage Dataproc clusters and jobs.",
+   "topic": "Databases",
+   "url": "https://github.com/gemini-cli-extensions/dataproc"
+  },
+  {
+   "id": "datarobot-agent-skills@claude-plugins-official",
+   "name": "datarobot-agent-skills",
+   "maker": "DataRobot",
+   "owner": "datarobot-oss",
+   "about": "DataRobot skills for AI/ML workflows — model training, deployment, predictions, feature engineering, monitoring, explainability, data preparation, App Framework CI/CD, and external agent monitoring.",
+   "topic": "Building",
+   "url": "https://datarobot.com"
+  },
+  {
+   "id": "dataverse@claude-plugins-official",
+   "name": "dataverse",
+   "maker": "Microsoft",
+   "owner": "microsoft",
+   "about": "Agent skills for building on, analyzing, and managing Microsoft Dataverse — with Dataverse MCP, PAC CLI, and Python SDK.",
+   "topic": "Databases",
+   "url": "https://github.com/microsoft/Dataverse-skills"
+  },
+  {
+   "id": "deepeval@claude-plugins-official",
+   "name": "deepeval",
+   "maker": "Confident AI",
+   "owner": "confident-ai",
+   "about": "Skills for adding DeepEval evaluations, tracing, datasets, Confident AI reports, and iterative improvement loops to AI applications.",
+   "topic": "Building",
+   "url": "https://github.com/confident-ai/deepeval"
+  },
+  {
+   "id": "deploy-on-aws@claude-plugins-official",
+   "name": "deploy-on-aws",
+   "maker": "AWS",
+   "owner": "awslabs",
+   "about": "Deploy applications to AWS with architecture recommendations, cost estimates, and IaC deployment.",
+   "topic": "Deploying",
+   "url": "https://github.com/awslabs/agent-plugins"
+  },
+  {
+   "id": "desktop-commander@claude-plugins-official",
+   "name": "desktop-commander",
+   "maker": "Desktop Commander",
+   "owner": "wonderwhy-er",
+   "about": "MCP server for terminal commands, process management, and file operations across text, code, PDF, DOCX, Excel, images, and structured data.",
+   "topic": "Everyday work",
+   "url": "https://desktopcommander.app"
+  },
+  {
+   "id": "discernment-nudge@anthropic-agent-skills",
+   "name": "discernment-nudge",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Appends two or three short follow-up questions after a substantive answer to help users check key facts, probe the reasoning, and notice missing context",
+   "topic": "More",
+   "url": "https://github.com/anthropics/skills"
+  },
+  {
+   "id": "discord@claude-plugins-official",
+   "name": "discord",
+   "maker": "Discord",
+   "owner": "discord",
+   "about": "Discord messaging bridge with built-in access control. Manage pairing, allowlists, and policy via /discord:access.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "document-skills@anthropic-agent-skills",
+   "name": "document-skills",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Collection of document processing suite including Excel, Word, PowerPoint, and PDF capabilities",
+   "topic": "More",
+   "url": "https://github.com/anthropics/skills"
+  },
+  {
+   "id": "dominodatalab@claude-plugins-official",
+   "name": "dominodatalab",
+   "maker": "Domino Data Lab",
+   "owner": "dominodatalab",
+   "about": "Full Domino Data Lab platform support — workspaces, jobs, model deployment, experiment tracking, GenAI tracing, Spark/Ray/Dask, and app deployment for data science teams",
+   "topic": "Building",
+   "url": "https://www.domino.ai"
+  },
+  {
+   "id": "dropbox@claude-plugins-official",
+   "name": "dropbox",
+   "maker": "Dropbox",
+   "owner": "dropbox",
+   "about": "The Dropbox plugin for Claude connects your Dropbox files directly to Claude, so you can search, organize, save generated content, and create sharing links without switching tools. It respects your existing Dropbox permissions, and Claude only works with files you already have access to.",
+   "topic": "Everyday work",
+   "url": "https://www.dropbox.com"
+  },
+  {
+   "id": "duckdb-skills@claude-plugins-official",
+   "name": "duckdb-skills",
+   "maker": "DuckDB Foundation",
+   "owner": "duckdb",
+   "about": "DuckDB-powered skills for Claude Code: read any data file, attach and query DuckDB databases, search DuckDB/DuckLake docs, search past session logs, and install/update DuckDB extensions.",
+   "topic": "Databases",
+   "url": "https://duckdb.org"
+  },
+  {
+   "id": "duende-skills@claude-plugins-official",
+   "name": "duende-skills",
+   "maker": "Duende Software",
+   "owner": "DuendeSoftware",
+   "about": "Duende development skills and agents for Claude Code — covering OAuth/OIDC protocols, IdentityServer, token management, ASP.NET Core authentication/authorization, BFF patterns, and secure identity architecture",
+   "topic": "Security",
+   "url": "https://duendesoftware.com"
+  },
+  {
+   "id": "dynatrace@claude-plugins-official",
+   "name": "dynatrace",
+   "maker": "Dynatrace",
+   "owner": "Dynatrace",
+   "about": "Dynatrace observability skills: DQL query patterns, application and infrastructure monitoring, log analysis, problem investigation, and incident response workflows, with the Dynatrace MCP server for live platform access.",
+   "topic": "Monitoring",
+   "url": "https://www.dynatrace.com/hub/detail/claude-code-cli/"
+  },
+  {
+   "id": "exa@claude-plugins-official",
+   "name": "exa",
+   "maker": "Exa",
+   "owner": "exa-labs",
+   "about": "Exa AI web search, deep research, and content extraction. Provides MCP tools and research skills for comprehensive web search, people discovery, company research, academic papers, and more.",
+   "topic": "Everyday work",
+   "url": "https://exa.ai/docs/reference/exa-mcp"
+  },
+  {
+   "id": "example-skills@anthropic-agent-skills",
+   "name": "example-skills",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Collection of example skills demonstrating various capabilities including skill creation, MCP building, visual design, algorithmic art, internal communications, web testing, artifact building, Slack GIFs, and theme styling",
+   "topic": "More",
+   "url": "https://github.com/anthropics/skills"
+  },
+  {
+   "id": "explanatory-output-style@claude-plugins-official",
+   "name": "explanatory-output-style",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Adds educational insights about implementation choices and codebase patterns (mimics the deprecated Explanatory output style)",
+   "topic": "More",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/plugins/explanatory-output-style"
+  },
+  {
+   "id": "expo@claude-plugins-official",
+   "name": "expo",
+   "maker": "Expo",
+   "owner": "expo",
+   "about": "Official Expo skills for building, deploying, upgrading, and debugging React Native apps with Expo. Covers UI development with Expo Router, SwiftUI and Jetpack Compose components, Tailwind CSS setup, API routes, data fetching, CI/CD workflows, App Store and Play Store deployment, SDK upgrades, DOM components, and dev client distribution.",
+   "topic": "Building",
+   "url": "https://github.com/expo/skills/blob/main/plugins/expo/README.md"
+  },
+  {
+   "id": "fakechat@claude-plugins-official",
+   "name": "fakechat",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Localhost web chat for testing the channel notification flow. No tokens, no access control, no third-party service.",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "fastly-agent-toolkit@claude-plugins-official",
+   "name": "fastly-agent-toolkit",
+   "maker": "Fastly",
+   "owner": "fastly",
+   "about": "Fastly development tools and platform skills",
+   "topic": "More",
+   "url": "https://github.com/fastly/fastly-agent-toolkit/blob/main/README.md"
+  },
+  {
+   "id": "feature-dev@claude-plugins-official",
+   "name": "feature-dev",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Comprehensive feature development workflow with specialized agents for codebase exploration, architecture design, and quality review",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/plugins/feature-dev"
+  },
+  {
+   "id": "fiftyone@claude-plugins-official",
+   "name": "fiftyone",
+   "maker": "Voxel51",
+   "owner": "voxel51",
+   "about": "Build high-quality datasets and computer vision models. Visualize datasets, analyze models, find duplicates, run inference, evaluate predictions, and develop custom plugins.",
+   "topic": "More",
+   "url": "https://docs.voxel51.com/"
+  },
+  {
+   "id": "figma@claude-plugins-official",
+   "name": "figma",
+   "maker": "Figma",
+   "owner": "figma",
+   "about": "Figma design platform integration. Access design files, extract component information, read design tokens, and translate designs into code. Bridge the gap between design and development workflows.",
+   "topic": "Design",
+   "url": "https://github.com/figma/mcp-server-guide"
+  },
+  {
+   "id": "firebase@claude-plugins-official",
+   "name": "firebase",
+   "maker": "Google",
+   "owner": "firebase",
+   "about": "Google Firebase MCP integration. Manage Firestore databases, authentication, cloud functions, hosting, and storage. Build and manage your Firebase backend directly from your development workflow.",
+   "topic": "Databases",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/external_plugins/firebase"
+  },
+  {
+   "id": "firecrawl@claude-plugins-official",
+   "name": "firecrawl",
+   "maker": "Firecrawl",
+   "owner": "firecrawl",
+   "about": "Web scraping and crawling powered by Firecrawl. Turn any website into clean, LLM-ready markdown or structured data. Scrape single pages, crawl entire sites, search the web, and extract structured information. Includes an AI agent for autonomous multi-source data gathering - just describe what you need and it finds, navigates, and extracts automatically.",
+   "topic": "Building",
+   "url": "https://github.com/firecrawl/firecrawl-claude-plugin.git"
+  },
+  {
+   "id": "firestore-native@claude-plugins-official",
+   "name": "firestore-native",
+   "maker": "Google LLC",
+   "owner": "gemini-cli-extensions",
+   "about": "Connect and interact with Firestore databases, collections, and documents.",
+   "topic": "Databases",
+   "url": "https://github.com/gemini-cli-extensions/firestore-native"
+  },
+  {
+   "id": "forge-skills@claude-plugins-official",
+   "name": "forge-skills",
+   "maker": "Atlassian",
+   "owner": "atlassian",
+   "about": "Forge-focused skills and MCP configuration for Atlassian Forge: scaffold and deploy apps (forge create, templates, dev spaces), build Teamwork Graph connectors for Rovo Search/Rovo Chat, pre-deploy review, systematic debugging, plus Forge docs and Atlassian Design System lookups via MCP.",
+   "topic": "Building",
+   "url": "https://developer.atlassian.com/platform/forge/"
+  },
+  {
+   "id": "frontend-design@claude-plugins-official",
+   "name": "frontend-design",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Create distinctive, production-grade frontend interfaces with high design quality. Generates creative, polished code that avoids generic AI aesthetics.",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/plugins/frontend-design"
+  },
+  {
+   "id": "fullstory@claude-plugins-official",
+   "name": "fullstory",
+   "maker": "Fullstory",
+   "owner": "fullstorydev",
+   "about": "Connect Claude to Fullstory to query behavioral analytics, session replays, and customer experience insights.",
+   "topic": "Monitoring",
+   "url": "https://www.fullstory.com"
+  },
+  {
+   "id": "gc-ai@claude-plugins-official",
+   "name": "gc-ai",
+   "maker": "GC AI",
+   "owner": "GC-AI-Inc",
+   "about": "Work in your GC AI legal knowledge base from Claude: upload documents, run review playbooks, and ask questions grounded in your own files, all as you.",
+   "topic": "Everyday work",
+   "url": "https://docs.gc.ai/api-reference/mcp/overview"
+  },
+  {
+   "id": "github@claude-plugins-official",
+   "name": "github",
+   "maker": "GitHub",
+   "owner": "github",
+   "about": "Official GitHub MCP server for repository management. Create issues, manage pull requests, review code, search repositories, and interact with GitHub's full API directly from Claude Code.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/external_plugins/github"
+  },
+  {
+   "id": "gitkraken@claude-plugins-official",
+   "name": "gitkraken",
+   "maker": "GitKraken",
+   "owner": "gitkraken",
+   "about": "Gives Claude access to your real Git and project context: commits, branches, pull requests, and issues across every repo you work in. Works with GitHub, GitLab, Azure DevOps, Bitbucket, and Jira.",
+   "topic": "Building",
+   "url": "https://www.gitkraken.com"
+  },
+  {
+   "id": "gitlab@claude-plugins-official",
+   "name": "gitlab",
+   "maker": "GitLab",
+   "owner": "gitlabhq",
+   "about": "GitLab DevOps platform integration. Manage repositories, merge requests, CI/CD pipelines, issues, and wikis. Full access to GitLab's comprehensive DevOps lifecycle tools.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/external_plugins/gitlab"
+  },
+  {
+   "id": "google-cloud-storage@claude-plugins-official",
+   "name": "google-cloud-storage",
+   "maker": "Google LLC",
+   "owner": "gemini-cli-extensions",
+   "about": "Official Google Cloud Storage (GCS) plugin. Manage buckets and objects, transfer data, and configure MCP, FUSE, IAM, security, lifecycle rules, signed URLs, Terraform, and the CLI.",
+   "topic": "Deploying",
+   "url": "https://cloud.google.com/storage"
+  },
+  {
+   "id": "gopls-lsp@claude-plugins-official",
+   "name": "gopls-lsp",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Go language server for code intelligence and refactoring",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "govtribe@claude-plugins-official",
+   "name": "govtribe",
+   "maker": "GovTribe",
+   "owner": "GovTribe",
+   "about": "Government contracting research and capture workflows in Claude: opportunity and pipeline briefs, bid/no-bid and competitor analysis, price-to-win and proposal prep, powered by the GovTribe connector.",
+   "topic": "Everyday work",
+   "url": "https://govtribe.com"
+  },
+  {
+   "id": "grafana-assistant@claude-plugins-official",
+   "name": "grafana-assistant",
+   "maker": "Grafana",
+   "owner": "grafana",
+   "about": "Skills and rules for developing and using the Grafana Assistant app and CLI.",
+   "topic": "Monitoring",
+   "url": "https://grafana.com"
+  },
+  {
+   "id": "grafana-cloud-mcp@claude-plugins-official",
+   "name": "grafana-cloud-mcp",
+   "maker": "Grafana",
+   "owner": "grafana",
+   "about": "Hosted MCP server for AI-assisted Grafana Cloud observability — no local installation required.",
+   "topic": "Monitoring",
+   "url": "https://grafana.com"
+  },
+  {
+   "id": "grafana-mcp@claude-plugins-official",
+   "name": "grafana-mcp",
+   "maker": "Grafana",
+   "owner": "grafana",
+   "about": "MCP server for AI-assisted Grafana dashboard, datasource, alerting, and incident management.",
+   "topic": "Monitoring",
+   "url": "https://grafana.com"
+  },
+  {
+   "id": "greptile@claude-plugins-official",
+   "name": "greptile",
+   "maker": "Greptile",
+   "owner": "greptileai",
+   "about": "AI code review agent for GitHub and GitLab. View and resolve Greptile's PR review comments, run reviews on your working branch, and search your organization's knowledge base and coding patterns, directly from Claude Code.",
+   "topic": "Building",
+   "url": "https://www.greptile.com/docs/mcp-v2/overview"
+  },
+  {
+   "id": "growthbook@claude-plugins-official",
+   "name": "growthbook",
+   "maker": "GrowthBook",
+   "owner": "growthbook",
+   "about": "A suite of agent skills for the full GrowthBook feature flag and experimentation lifecycle.",
+   "topic": "Building",
+   "url": "https://growthbook.io"
+  },
+  {
+   "id": "honeycomb@claude-plugins-official",
+   "name": "honeycomb",
+   "maker": "Honeycomb",
+   "owner": "honeycombio",
+   "about": "Skills, agents, and workflows for Honeycomb observability — query patterns, production investigations, SLOs, OpenTelemetry instrumentation, and Beeline migration. Designed to complement the Honeycomb MCP server.",
+   "topic": "Monitoring",
+   "url": "https://www.honeycomb.io"
+  },
+  {
+   "id": "hookify@claude-plugins-official",
+   "name": "hookify",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Easily create custom hooks to prevent unwanted behaviors by analyzing conversation patterns or from explicit instructions. Define rules via simple markdown files.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/plugins/hookify"
+  },
+  {
+   "id": "hostinger@claude-plugins-official",
+   "name": "hostinger",
+   "maker": "Hostinger",
+   "owner": "hostinger",
+   "about": "Deploy, manage and monitor your Hostinger services directly from Claude Code. The plugin connects Claude to Hostinger's remote MCP server, so you can ship sites and apps, manage domains and DNS, run WordPress and operate VPS servers without leaving your coding environment. There's nothing to install on your machine: no Node.js, no npm, no local server. Key features include one-prompt deployments for static sites, Node.js apps (built on Hostinger), full WordPress site imports, and WordPress plugins and themes, plus static and PHP sites on the Agency Plan. Beyond deployments, Claude can search a",
+   "topic": "Deploying",
+   "url": "https://www.hostinger.com"
+  },
+  {
+   "id": "hubspot-sales@claude-plugins-official",
+   "name": "hubspot-sales",
+   "maker": "HubSpot",
+   "owner": "HubSpot",
+   "about": "Run your HubSpot sales workflow directly from Claude. Adds skills that cover the full sales day: import contacts and deals into HubSpot, get a prioritised morning brief, prep for any call with full CRM context, draft personalised follow-ups grounded in deal history, log calls and update records by describing what happened, and review your pipeline to surface stalling deals. Everything writes back to HubSpot.",
+   "topic": "Everyday work",
+   "url": "https://www.hubspot.com"
+  },
+  {
+   "id": "huggingface-skills@claude-plugins-official",
+   "name": "huggingface-skills",
+   "maker": "Hugging Face",
+   "owner": "huggingface",
+   "about": "Build, train, evaluate, and use open source AI models, datasets, and spaces.",
+   "topic": "Building",
+   "url": "https://github.com/huggingface/skills.git"
+  },
+  {
+   "id": "hunter@claude-plugins-official",
+   "name": "hunter",
+   "maker": "Hunter.io",
+   "owner": "hunter-io",
+   "about": "Find and verify professional email addresses, search contacts by domain, and enrich company data -- directly in Claude.",
+   "topic": "Everyday work",
+   "url": "https://hunter.io"
+  },
+  {
+   "id": "hyperframes@claude-plugins-official",
+   "name": "hyperframes",
+   "maker": "HeyGen",
+   "owner": "heygen-com",
+   "about": "HyperFrames by HeyGen. Write HTML, render video. Compositions, GSAP and runtime adapter animations, captions, voiceovers, audio-reactive visuals, and website-to-video capture for HyperFrames.",
+   "topic": "Design",
+   "url": "https://hyperframes.heygen.com"
+  },
+  {
+   "id": "idmp-plugin@claude-plugins-official",
+   "name": "idmp-plugin",
+   "maker": "TaosData",
+   "owner": "taosdata",
+   "about": "TDengine IDMP plugin with packaged skills for discovery, schema inspection, and safe operational workflows.",
+   "topic": "Building",
+   "url": "https://github.com/taosdata/agent-skills"
+  },
+  {
+   "id": "imessage@claude-plugins-official",
+   "name": "imessage",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "iMessage messaging bridge with built-in access control. Reads chat.db directly, sends via AppleScript. Manage pairing, allowlists, and policy via /imessage:access.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "incident-io@claude-plugins-official",
+   "name": "incident-io",
+   "maker": "incident.io",
+   "owner": "incident-io",
+   "about": "Work with incident.io from Claude: respond to and investigate incidents, check on-call schedules and escalations, and author the runbooks, skills and architecture docs that incident.io investigations draw on. Bundles the official incident.io MCP server (OAuth on first use).",
+   "topic": "Monitoring",
+   "url": "https://incident.io"
+  },
+  {
+   "id": "informatica-for-claude-platform@claude-plugins-official",
+   "name": "informatica-for-claude-platform",
+   "maker": "Informatica",
+   "owner": "forcedotcom",
+   "about": "Governed catalog discovery for Informatica Intelligent Data Management Cloud (CDGC): find tables, columns, files, glossary terms and policies across the enterprise catalog, check ownership, certification, sensitivity and applicable policy, and get safe-usage guidance grounded in catalog metadata before querying any data. Requires an Informatica IDMC tenant and the Informatica Catalog Discovery connector.",
+   "topic": "Databases",
+   "url": "https://github.com/forcedotcom/informatica-claude-plugins/tree/main/informatica-for-claude-platform"
+  },
+  {
+   "id": "intercom@claude-plugins-official",
+   "name": "intercom",
+   "maker": "Intercom",
+   "owner": "intercom",
+   "about": "Intercom integration for Claude Code. Search conversations, analyze customer support patterns, look up contacts and companies, and install the Intercom Messenger. Connect your Intercom workspace to get real-time insights from customer data.",
+   "topic": "Everyday work",
+   "url": "https://github.com/intercom/claude-plugin-external"
+  },
+  {
+   "id": "intuit-quickbooks@claude-plugins-official",
+   "name": "intuit-quickbooks",
+   "maker": "Intuit QuickBooks",
+   "owner": "intuit",
+   "about": "QuickBooks business insights and actions: financial health briefings across P&L, cash flow, balance sheet and A/R, industry benchmarking, payroll cost analysis, overdue-invoice reminders, estimate/invoice drafting from email, payroll onboarding and base-pay changes (with confirmation), and QuickBooks Capital lending guidance. Requires the Intuit QuickBooks connector.",
+   "topic": "Everyday work",
+   "url": "https://github.com/intuit/quickbooks-claude-plugin"
+  },
+  {
+   "id": "jdtls-lsp@claude-plugins-official",
+   "name": "jdtls-lsp",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Java language server (Eclipse JDT.LS) for code intelligence",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "jfrog@claude-plugins-official",
+   "name": "jfrog",
+   "maker": "JFrog Ltd.",
+   "owner": "jfrog",
+   "about": "Use the JFrog Platform from Claude Code: Artifactory repos and artifacts, security findings and exposures, Catalog package safety and downloads, workflows across the SDLC, and platform administration.",
+   "topic": "Security",
+   "url": "https://jfrog.com"
+  },
+  {
+   "id": "knowledge-catalog@claude-plugins-official",
+   "name": "knowledge-catalog",
+   "maker": "Google LLC",
+   "owner": "gemini-cli-extensions",
+   "about": "Connect to Knowledge Catalog to discover, manage, monitor, and govern data and AI artifacts across your data platform",
+   "topic": "Databases",
+   "url": "https://github.com/gemini-cli-extensions/knowledge-catalog"
+  },
+  {
+   "id": "kotlin-lsp@claude-plugins-official",
+   "name": "kotlin-lsp",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Kotlin language server for code intelligence",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "langfuse-observability@claude-plugins-official",
+   "name": "langfuse-observability",
+   "maker": "Langfuse",
+   "owner": "langfuse",
+   "about": "Langfuse observability plugin for Claude Code — captures and exports traces, spans, and session telemetry from Claude Code to Langfuse for LLM monitoring, debugging, and evaluation",
+   "topic": "Monitoring",
+   "url": "https://langfuse.com/integrations/other/claude-code"
+  },
+  {
+   "id": "langfuse@claude-plugins-official",
+   "name": "langfuse",
+   "maker": "Langfuse",
+   "owner": "langfuse",
+   "about": "Skills for working with Langfuse, the open-source LLM engineering platform for tracing, prompt management, and evaluation.",
+   "topic": "Monitoring",
+   "url": "https://langfuse.com"
+  },
+  {
+   "id": "laravel-boost@claude-plugins-official",
+   "name": "laravel-boost",
+   "maker": "Laravel",
+   "owner": "laravel",
+   "about": "Laravel development toolkit MCP server. Provides intelligent assistance for Laravel applications including Artisan commands, Eloquent queries, routing, migrations, and framework-specific code generation.",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/external_plugins/laravel-boost"
+  },
+  {
+   "id": "leadfeeder@claude-plugins-official",
+   "name": "leadfeeder",
+   "maker": "Leadfeeder",
+   "owner": "Leadfeeder",
+   "about": "Turn website visitor signals into pipeline with Leadfeeder: daily visitor briefs, visitor company research, buyer and contact discovery, personalised outreach drafts, and adding companies to your Leadfeeder lists, via the Leadfeeder connector. Requires a Leadfeeder account.",
+   "topic": "Everyday work",
+   "url": "https://www.leadfeeder.com"
+  },
+  {
+   "id": "learn-with-coursera@claude-plugins-official",
+   "name": "learn-with-coursera",
+   "maker": "Coursera",
+   "owner": "coursera",
+   "about": "Turn any learning intent into a personalized Coursera experience. Asks three quick questions (topic, familiarity, preferred format), searches Coursera's catalog, and delivers the right next step — a course, hands-on project, short video, or live roleplay — then maps a path forward. Requires the Coursera connector for catalog tools.",
+   "topic": "More",
+   "url": "https://github.com/coursera/skills"
+  },
+  {
+   "id": "learning-output-style@claude-plugins-official",
+   "name": "learning-output-style",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Interactive learning mode that requests meaningful code contributions at decision points (mimics the unshipped Learning output style)",
+   "topic": "More",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/plugins/learning-output-style"
+  },
+  {
+   "id": "legalzoom@claude-plugins-official",
+   "name": "legalzoom",
+   "maker": "LegalZoom",
+   "owner": "legalzoom",
+   "about": "Attorney guidance and legal tools for business and personal needs. AI-powered document review identifies critical risks and important clauses, advises when to engage an attorney, and routes to LegalZoom's network when professional expertise is needed.",
+   "topic": "Everyday work",
+   "url": "https://www.legalzoom.com/"
+  },
+  {
+   "id": "linear@claude-plugins-official",
+   "name": "linear",
+   "maker": "Linear",
+   "owner": "linear",
+   "about": "Linear issue tracking integration. Create issues, manage projects, update statuses, search across workspaces, and streamline your software development workflow with Linear's modern issue tracker.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/external_plugins/linear"
+  },
+  {
+   "id": "linq-alpha@claude-plugins-official",
+   "name": "linq-alpha",
+   "maker": "LinqAlpha",
+   "owner": "linq-lab",
+   "about": "LinqAlpha financial research in Claude: guided setup for the LinqAlpha connector, capability-based source selection for fundamentals, estimates, transcripts, filings and market data, and an optional, opt-in default-source preference you can remove at any time. Requires a LinqAlpha account.",
+   "topic": "Everyday work",
+   "url": "https://www.linqalpha.com"
+  },
+  {
+   "id": "liquid-lsp@claude-plugins-official",
+   "name": "liquid-lsp",
+   "maker": "Shopify",
+   "owner": "Shopify",
+   "about": "LSP integration for Shopify Liquid templates via the Shopify CLI theme language server.",
+   "topic": "Building",
+   "url": "https://github.com/Shopify/liquid-skills/tree/main/plugins/liquid-lsp"
+  },
+  {
+   "id": "liquid-skills@claude-plugins-official",
+   "name": "liquid-skills",
+   "maker": "Shopify",
+   "owner": "Shopify",
+   "about": "Liquid language fundamentals, CSS/JS/HTML coding standards, and WCAG accessibility patterns for Shopify themes",
+   "topic": "Building",
+   "url": "https://github.com/Shopify/liquid-skills/tree/main/plugins/liquid-skills"
+  },
+  {
+   "id": "logfire@claude-plugins-official",
+   "name": "logfire",
+   "maker": "Pydantic",
+   "owner": "pydantic",
+   "about": "Add Logfire observability to Python applications with auto-instrumentation for FastAPI, httpx, asyncpg, SQLAlchemy, and more",
+   "topic": "Monitoring",
+   "url": "https://github.com/pydantic/skills/tree/main/plugins/logfire"
+  },
+  {
+   "id": "logrocket@claude-plugins-official",
+   "name": "logrocket",
+   "maker": "LogRocket",
+   "owner": "LogRocket",
+   "about": "Connect Claude Code to LogRocket to query session replays, metrics, issues, and user behavior using natural language.",
+   "topic": "Monitoring",
+   "url": "https://logrocket.com"
+  },
+  {
+   "id": "looker@claude-plugins-official",
+   "name": "looker",
+   "maker": "Google LLC",
+   "owner": "gemini-cli-extensions",
+   "about": "Connect to Looker and interact with your data using LookML.",
+   "topic": "Databases",
+   "url": "https://github.com/gemini-cli-extensions/looker"
+  },
+  {
+   "id": "lovable@claude-plugins-official",
+   "name": "lovable",
+   "maker": "Lovable",
+   "owner": "lovablelabs",
+   "about": "Build, iterate on, deploy, and manage Lovable apps from Claude Code. Bundles the official Lovable MCP server (remote, OAuth 2.1) and adds focused commands for the common build/iterate/database workflows, with credit- and publish-safety prompts.",
+   "topic": "Building",
+   "url": "https://lovable.dev"
+  },
+  {
+   "id": "lua-lsp@claude-plugins-official",
+   "name": "lua-lsp",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Lua language server for code intelligence",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "lumen@claude-plugins-official",
+   "name": "lumen",
+   "maker": "Ory Corp",
+   "owner": "ory",
+   "about": "Precise local semantic code search via MCP. Indexes your codebase with Go AST parsing, embeds with Ollama or LM Studio, and exposes vector search to Claude through an MCP server — no cloud, no npm.",
+   "topic": "Building",
+   "url": "https://www.ory.sh"
+  },
+  {
+   "id": "lusha@claude-plugins-official",
+   "name": "lusha",
+   "maker": "Lusha",
+   "owner": "lusha-oss",
+   "about": "Prospect, enrich, and build call-ready lead lists using Lusha's B2B intelligence platform — verified phone numbers, company signals, and lookalike targeting.",
+   "topic": "Everyday work",
+   "url": "https://www.lusha.com"
+  },
+  {
+   "id": "mapbox@claude-plugins-official",
+   "name": "mapbox",
+   "maker": "Mapbox",
+   "owner": "mapbox",
+   "about": "Mapbox skills and MCP servers for building location-aware applications with AI. Includes geospatial tools, style management, and patterns for web, iOS, Android, and AI agent frameworks.",
+   "topic": "More",
+   "url": "https://www.mapbox.com"
+  },
+  {
+   "id": "math-olympiad@claude-plugins-official",
+   "name": "math-olympiad",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Solve competition math (IMO, Putnam, USAMO) with adversarial verification that catches what self-verification misses. Fresh-context verifiers attack proofs with specific failure patterns. Calibrated abstention over bluffing.",
+   "topic": "More",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/math-olympiad"
+  },
+  {
+   "id": "math-proof@claude-plugins-official",
+   "name": "math-proof",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Two skills for hard mathematics problems, each ending in a self-contained proof.md: /math-proof:solo has the session work the problem itself in stages with a notes file; /math-proof:siege works on it for hours in rounds of judge and worker sub-agents and says plainly what is and is not proved.",
+   "topic": "More",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/math-proof"
+  },
+  {
+   "id": "mattpocock-skills@claude-plugins-official",
+   "name": "mattpocock-skills",
+   "maker": "Matt Pocock",
+   "owner": "mattpocock",
+   "about": "Matt Pocock's agent skills for real engineering — grilling, spec/ticket flows, TDD, code review, domain modelling and more. Plug-and-play, not vibe coding.",
+   "topic": "Building",
+   "url": "https://github.com/mattpocock/skills"
+  },
+  {
+   "id": "mcp-apps@claude-plugins-official",
+   "name": "mcp-apps",
+   "maker": "Anthropic / Model Context Protocol",
+   "owner": "modelcontextprotocol",
+   "about": "Skills for creating MCP Apps with the MCP Apps SDK",
+   "topic": "Building",
+   "url": "https://modelcontextprotocol.io"
+  },
+  {
+   "id": "mcp-server-dev@claude-plugins-official",
+   "name": "mcp-server-dev",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Skills for designing and building MCP servers that work seamlessly with Claude. Guides you through deployment models (remote HTTP, MCPB, local), tool design patterns, auth, and interactive MCP apps.",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/mcp-server-dev"
+  },
+  {
+   "id": "mcp-tunnels@claude-plugins-official",
+   "name": "mcp-tunnels",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Connect Claude to a private MCP server through an Anthropic MCP tunnel. The /create-docker-mcp-tunnel command drives the Docker Compose quickstart end to end: certificates, proxy config, cloudflared, and a verifiable sample server.",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/mcp-tunnels"
+  },
+  {
+   "id": "mercadopago@claude-plugins-official",
+   "name": "mercadopago",
+   "maker": "Mercado Pago Developer Experience",
+   "owner": "mercadopago",
+   "about": "Mercado Pago full-product integration toolkit. One agent routes to four orchestration skills (mp-integrate wizard, mp-webhooks, mp-test-setup, mp-review) that pull every endpoint, payload, and snippet live from the official Mercado Pago MCP server. The MCP must always be connected — there is no offline mode.",
+   "topic": "Building",
+   "url": "https://github.com/mercadopago/mercadopago-claude-marketplace/tree/main/plugins/mercadopago"
+  },
+  {
+   "id": "mergify@claude-plugins-official",
+   "name": "mergify",
+   "maker": "Mergify",
+   "owner": "mergifyio",
+   "about": "Skills for the Mergify CLI: manage merge queues, stacked pull requests, Test Insights (flaky tests, quarantine), merge protections, and Mergify configuration directly from the terminal.",
+   "topic": "Building",
+   "url": "https://mergify.com"
+  },
+  {
+   "id": "microsoft-docs@claude-plugins-official",
+   "name": "microsoft-docs",
+   "maker": "Microsoft",
+   "owner": "MicrosoftDocs",
+   "about": "Access official Microsoft documentation, API references, and code samples for Azure, .NET, Windows, and more.",
+   "topic": "Building",
+   "url": "https://github.com/microsoftdocs/mcp"
+  },
+  {
+   "id": "migration-to-aws@claude-plugins-official",
+   "name": "migration-to-aws",
+   "maker": "Amazon Web Services",
+   "owner": "awslabs",
+   "about": "Plan a migration from Google Cloud Platform (and OpenAI/Gemini AI workloads) to AWS. Analyzes your Infrastructure-as-Code files, app code, and GCP billing data to discover resources, design an AWS architecture, estimate costs, and generate migration artifacts — including AI-provider mapping to Amazon Bedrock. Processing is local; your data stays in your environment.",
+   "topic": "Building",
+   "url": "https://github.com/awslabs/startups"
+  },
+  {
+   "id": "mintlify@claude-plugins-official",
+   "name": "mintlify",
+   "maker": "Mintlify",
+   "owner": "mintlify",
+   "about": "Build beautiful documentation sites with Mintlify. Convert non-markdown files into properly formatted MDX pages, add and modify content with correct component use, and automate documentation updates.",
+   "topic": "Building",
+   "url": "https://www.mintlify.com/"
+  },
+  {
+   "id": "miro@claude-plugins-official",
+   "name": "miro",
+   "maker": "Miro",
+   "owner": "miroapp",
+   "about": "Secure access to Miro boards. Enables AI to read board context, create diagrams, and generate code with enterprise-grade security.",
+   "topic": "Design",
+   "url": "https://miro.com"
+  },
+  {
+   "id": "mlflow@claude-plugins-official",
+   "name": "mlflow",
+   "maker": "MLflow Team",
+   "owner": "mlflow",
+   "about": "Skills for tracing, evaluating, and improving AI agents with MLflow. Supports the full agent improvement loop: instrument → trace → evaluate → iterate → validate.",
+   "topic": "Monitoring",
+   "url": "https://mlflow.org/"
+  },
+  {
+   "id": "modern-web-guidance@claude-plugins-official",
+   "name": "modern-web-guidance",
+   "maker": "Google Chrome",
+   "owner": "GoogleChrome",
+   "about": "Keep your coding agent up to date with the latest web best practices",
+   "topic": "Building",
+   "url": "https://goo.gle/modern-web-guidance"
+  },
+  {
+   "id": "monday-crm@claude-plugins-official",
+   "name": "monday-crm",
+   "maker": "monday.com",
+   "owner": "mondaycom",
+   "about": "Run your monday CRM in plain language. Build a pipeline from scratch, start the day with a ranked deal briefing, spin up a forecast dashboard, audit board health, clean up messy data in bulk, and turn meeting notes into deal updates. Every skill writes back into monday as a real update, doc, or dashboard. Built on the official monday MCP connector.",
+   "topic": "Everyday work",
+   "url": "https://monday.com"
+  },
+  {
+   "id": "mongodb-atlas@claude-plugins-official",
+   "name": "mongodb-atlas",
+   "maker": "MongoDB",
+   "owner": "mongodb",
+   "about": "Connect to MongoDB Atlas clusters only through the Atlas Managed MCP Server. Sign in with your Atlas account to explore data, manage collections, optimize queries, generate reliable code with MongoDB best practices, and manage Atlas resources such as clusters, projects, database users, and network access. If you are running a different MongoDB deployment or want to run a local MongoDB MCP Server, install the MongoDB (Self-Managed MCP) plugin instead.",
+   "topic": "Databases",
+   "url": "https://www.mongodb.com/docs/mcp-server/get-started/"
+  },
+  {
+   "id": "mongodb@claude-plugins-official",
+   "name": "mongodb",
+   "maker": "MongoDB",
+   "owner": "mongodb",
+   "about": "Official Claude plugin for MongoDB (MCP Server + Skills). Connect to databases, explore data, manage collections, optimize queries, generate reliable code, implement best practices, develop advanced features, and more.",
+   "topic": "Databases",
+   "url": "https://www.mongodb.com/docs/mcp-server/overview/"
+  },
+  {
+   "id": "neon@claude-plugins-official",
+   "name": "neon",
+   "maker": "Neon",
+   "owner": "neondatabase",
+   "about": "Manage your Neon projects and databases with the neon-postgres agent skill and the Neon MCP Server.",
+   "topic": "Databases",
+   "url": "https://github.com/neondatabase/agent-skills/tree/main/plugins/neon-postgres"
+  },
+  {
+   "id": "netlify-skills@claude-plugins-official",
+   "name": "netlify-skills",
+   "maker": "Netlify",
+   "owner": "netlify",
+   "about": "Netlify platform skills for Claude Code — functions, edge functions, blobs, database, image CDN, forms, config, CLI, frameworks, caching, AI gateway, and deployment.",
+   "topic": "Building",
+   "url": "https://github.com/netlify/context-and-tools"
+  },
+  {
+   "id": "netsuite-ai-companion@claude-plugins-official",
+   "name": "netsuite-ai-companion",
+   "maker": "Oracle NetSuite",
+   "owner": "oracle",
+   "about": "Guides AI assistants that use the NetSuite AI Connector: tool-selection order, output formatting, NetSuite domain knowledge, multi-subsidiary and currency handling, and SuiteQL safety guardrails. Requires the NetSuite AI Connector Service.",
+   "topic": "Everyday work",
+   "url": "https://github.com/oracle/netsuite-suitecloud-sdk/tree/ai-plugins-dist/anthropic/netsuite-ai-companion"
+  },
+  {
+   "id": "netsuite-finance-analyst@claude-plugins-official",
+   "name": "netsuite-finance-analyst",
+   "maker": "Oracle NetSuite",
+   "owner": "oracle",
+   "about": "Director-level finance analysis on live NetSuite data: financial reporting, period close, variance, aging and reconciliation reviews, cash reporting, and board-ready narratives with next actions. Requires the NetSuite AI Connector Service.",
+   "topic": "Everyday work",
+   "url": "https://github.com/oracle/netsuite-suitecloud-sdk/tree/ai-plugins-dist/anthropic/netsuite-finance-analyst"
+  },
+  {
+   "id": "netsuite-suitecloud@claude-plugins-official",
+   "name": "netsuite-suitecloud",
+   "maker": "Oracle NetSuite",
+   "owner": "oracle",
+   "about": "Develop NetSuite SuiteCloud solutions with SuiteScript, SDF, and best practices: SuiteScript records and upgrades, SDF objects, roles and permissions, UIF single-page apps, OWASP secure coding, project documentation, and the SAFE Guide.",
+   "topic": "Building",
+   "url": "https://github.com/oracle/netsuite-suitecloud-sdk/tree/ai-plugins-dist/anthropic/netsuite-suitecloud"
+  },
+  {
+   "id": "newrelic@claude-plugins-official",
+   "name": "newrelic",
+   "maker": "New Relic",
+   "owner": "newrelic",
+   "about": "New Relic observability intelligence for Claude Code. Investigate APM performance, analyze cloud costs, debug Kubernetes, write NRQL queries, and respond to alerts — all from your terminal using New Relic telemetry data.",
+   "topic": "Monitoring",
+   "url": "https://newrelic.com"
+  },
+  {
+   "id": "nightvision@claude-plugins-official",
+   "name": "nightvision",
+   "maker": "nvsecurity",
+   "owner": "nvsecurity",
+   "about": "Skills for working with NightVision, a DAST and API Discovery platform that finds exploitable vulnerabilities in web applications and REST APIs",
+   "topic": "More",
+   "url": "https://github.com/nvsecurity/nightvision-skills"
+  },
+  {
+   "id": "nimble@claude-plugins-official",
+   "name": "nimble",
+   "maker": "Nimble",
+   "owner": "Nimbleway",
+   "about": "Nimble web data toolkit — search, extract, map, crawl the web and work with structured data agents",
+   "topic": "More",
+   "url": "https://docs.nimbleway.com/integrations/agent-skills/plugin-installation"
+  },
+  {
+   "id": "noibu@claude-plugins-official",
+   "name": "noibu",
+   "maker": "Noibu",
+   "owner": "Noibu",
+   "about": "Built for ecommerce, the Noibu plugin bridges the gap between customer experience and revenue by connecting Claude directly to your store's session, error, and conversion data through Noibu — and to the marketing, support, and commerce platforms that put insight into motion. Go beyond analysis: surface what's costing you revenue, take action across your stack, build workflows to automate work end-to-end.",
+   "topic": "Monitoring",
+   "url": "https://help.noibu.com/articles/3918362002-overview-of-the-noibu-plugin-for-claude"
+  },
+  {
+   "id": "notion@claude-plugins-official",
+   "name": "notion",
+   "maker": "Notion",
+   "owner": "makenotion",
+   "about": "Notion workspace integration. Search pages, create and update documents, manage databases, and access your team's knowledge base directly from Claude Code for seamless documentation workflows.",
+   "topic": "Everyday work",
+   "url": "https://github.com/makenotion/claude-code-notion-plugin"
+  },
+  {
+   "id": "nvidia-skills@claude-plugins-official",
+   "name": "nvidia-skills",
+   "maker": "NVIDIA",
+   "owner": "NVIDIA",
+   "about": "Find the right NVIDIA skill for GPU acceleration, CUDA, AI agents, data loading, training, inference, robotics, Physical AI, Omniverse, simulation, and other NVIDIA-powered workflows.",
+   "topic": "Building",
+   "url": "https://build.nvidia.com/skills/"
+  },
+  {
+   "id": "oracle-ai-data-platform-workbench-databricks-migrator@claude-plugins-official",
+   "name": "oracle-ai-data-platform-workbench-databricks-migrator",
+   "maker": "Oracle",
+   "owner": "oracle-samples",
+   "about": "Drive the Oracle AI Data Platform (AIDP) Databricks Migration Toolkit in natural language. Plans and executes automated Databricks → AIDP migrations of notebooks, jobs, schedules, and catalog DDL — Pass-1 dependency rewrite + Pass-2 cell-by-cell execute/verify/fix on a live AIDP cluster with Claude.",
+   "topic": "Building",
+   "url": "https://docs.oracle.com/en/cloud/paas/ai-data-platform/index.html"
+  },
+  {
+   "id": "oracle-ai-data-platform-workbench-engineer-agent@claude-plugins-official",
+   "name": "oracle-ai-data-platform-workbench-engineer-agent",
+   "maker": "Oracle",
+   "owner": "oracle-samples",
+   "about": "Oracle AI Data Platform (AIDP) Workbench engineer agent for Claude Code — a 37-skill agent that operates the full Spark/Delta lakehouse in natural language. Discovers your catalog into a grounding cache, turns plain English into accurate Spark SQL, and runs the lifecycle (CREATE/INSERT/UPDATE/DELETE/MERGE, OPTIMIZE/VACUUM, time-travel). Ingests files, profiles data and sets quality rules, authors and repairs pipelines, provisions clusters, and debugs via the Spark UI. Governs the platform (roles, credential store, Delta Sharing, audit logs), plus native Git, bundles, and MLOps/MLflow. Runs via",
+   "topic": "Building",
+   "url": "https://docs.oracle.com/en/cloud/paas/ai-data-platform/index.html"
+  },
+  {
+   "id": "oracle-ai-data-platform-workbench-spark-connectors@claude-plugins-official",
+   "name": "oracle-ai-data-platform-workbench-spark-connectors",
+   "maker": "Oracle",
+   "owner": "oracle-samples",
+   "about": "Oracle AI Data Platform Workbench Spark connectors for Claude Code. 18 connector skills covering every data source workbench customers commonly need: Oracle Autonomous DB family (ALH/ADW/ATP) via wallet/IAM-DB-Token/API-key, ExaCS, Fusion ERP REST, Fusion BICC, EPM Cloud Planning, Essbase 21c, OCI Streaming (Kafka), OCI Object Storage, Apache Iceberg, plus external systems (PostgreSQL, MySQL/HeatWave, SQL Server, Snowflake, Azure ADLS Gen2, AWS S3, generic REST, custom JDBC, Excel). Live-validated on the workbench `tpcds` cluster (Spark 3.5.0): 17 PASS / 4 ship-as-is out of 21 test rows.",
+   "topic": "Building",
+   "url": "https://docs.oracle.com/en/cloud/paas/ai-data-platform/index.html"
+  },
+  {
+   "id": "oracledb@claude-plugins-official",
+   "name": "oracledb",
+   "maker": "Google LLC",
+   "owner": "gemini-cli-extensions",
+   "about": "Connect, query, and interact with Oracle Databases and their data.",
+   "topic": "Databases",
+   "url": "https://github.com/gemini-cli-extensions/oracledb"
+  },
+  {
+   "id": "outputai@claude-plugins-official",
+   "name": "outputai",
+   "maker": "Output.ai",
+   "owner": "growthxai",
+   "about": "Output.ai workflow development toolkit for Claude Code. Adds 5 specialist agents (planner, builder, debugger, prompt writer, quality reviewer), 40+ slash-command skills covering scaffolding, debugging, evaluation, and credential management, plus a SessionStart hook that auto-loads Output SDK conventions so Claude understands the framework before the first prompt.",
+   "topic": "Building",
+   "url": "https://output.ai"
+  },
+  {
+   "id": "pagerduty@claude-plugins-official",
+   "name": "pagerduty",
+   "maker": "PagerDuty",
+   "owner": "PagerDuty",
+   "about": "Enhance code quality and security through PagerDuty risk scoring and incident correlation. Score pre-commit diffs against historical incident data and surface deployment risk before you ship.",
+   "topic": "Monitoring",
+   "url": "https://github.com/PagerDuty/claude-code-plugins"
+  },
+  {
+   "id": "paypal@claude-plugins-official",
+   "name": "paypal",
+   "maker": "PayPal",
+   "owner": "paypal",
+   "about": "PayPal development plugin for Claude — integrate payments, subscriptions, invoices, disputes, and more using PayPal's APIs and MCP server",
+   "topic": "Building",
+   "url": "https://developer.paypal.com/"
+  },
+  {
+   "id": "pendo-analytics@claude-plugins-official",
+   "name": "pendo-analytics",
+   "maker": "Pendo",
+   "owner": "pendo-io",
+   "about": "Bring Pendo product analytics into Claude Code: account health, feature adoption, session replay lookup and triage, feedback analysis, and data-informed planning grounded in real usage data. Requires the Pendo connector and a Pendo subscription.",
+   "topic": "Everyday work",
+   "url": "https://github.com/pendo-io/claude-pendo-plugin/tree/main/plugins/pendo-analytics"
+  },
+  {
+   "id": "pendo-guides@claude-plugins-official",
+   "name": "pendo-guides",
+   "maker": "Pendo",
+   "owner": "pendo-io",
+   "about": "Create production-ready Pendo in-app guides (walkthroughs, announcements, alerts, polls, promotions) as HTML/CSS/JS from a short intake conversation, using Pendo's guide components.",
+   "topic": "Everyday work",
+   "url": "https://github.com/pendo-io/claude-pendo-plugin/tree/main/plugins/pendo-guides"
+  },
+  {
+   "id": "pendo-orchestrate@claude-plugins-official",
+   "name": "pendo-orchestrate",
+   "maker": "Pendo",
+   "owner": "pendo-io",
+   "about": "Create, configure and edit draft Pendo Orchestrate email journeys, including multi-email and conditional split flows, via the Pendo connector. Journeys stay in draft; activation happens in the Orchestrate UI.",
+   "topic": "Everyday work",
+   "url": "https://github.com/pendo-io/claude-pendo-plugin/tree/main/plugins/pendo-orchestrate"
+  },
+  {
+   "id": "php-lsp@claude-plugins-official",
+   "name": "php-lsp",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "PHP language server (Intelephense) for code intelligence",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "pigment@claude-plugins-official",
+   "name": "pigment",
+   "maker": "Pigment",
+   "owner": "gopigment",
+   "about": "Analyze business data and build custom Pigment models, metrics, and boards through natural language.",
+   "topic": "Everyday work",
+   "url": "https://www.pigment.com"
+  },
+  {
+   "id": "pinecone@claude-plugins-official",
+   "name": "pinecone",
+   "maker": "Pinecone",
+   "owner": "pinecone-io",
+   "about": "Pinecone vector database integration. Streamline your Pinecone development with powerful tools for managing vector indexes, querying data, and rapid prototyping. Use slash commands like /quickstart to generate AGENTS.md files and initialize Python projects and /query to quickly explore indexes. Access the Pinecone MCP server for creating, describing, upserting and querying indexes with Claude. Perfect for developers building semantic search, RAG applications, recommendation systems, and other vector-based applications with Pinecone.",
+   "topic": "Databases",
+   "url": "https://github.com/pinecone-io/pinecone-claude-code-plugin"
+  },
+  {
+   "id": "pixeltable@claude-plugins-official",
+   "name": "pixeltable",
+   "maker": "Pixeltable",
+   "owner": "pixeltable",
+   "about": "Build multimodal AI applications with Pixeltable -- tables, computed columns, embedding search, UDFs, tool-calling agents, and 25+ AI provider integrations.",
+   "topic": "Building",
+   "url": "https://docs.pixeltable.com"
+  },
+  {
+   "id": "planetscale@claude-plugins-official",
+   "name": "planetscale",
+   "maker": "PlanetScale",
+   "owner": "planetscale",
+   "about": "An authenticated hosted MCP server that accesses your PlanetScale organizations, databases, branches, schema, and Insights data. Query against your data, surface slow queries, and get organizational and account information.",
+   "topic": "Databases",
+   "url": "https://planetscale.com/"
+  },
+  {
+   "id": "playground@claude-plugins-official",
+   "name": "playground",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Creates interactive HTML playgrounds — self-contained single-file explorers with visual controls, live preview, and prompt output with copy button. Includes templates for design playgrounds, data explorers, concept maps, and document critique.",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/playground"
+  },
+  {
+   "id": "playwright@claude-plugins-official",
+   "name": "playwright",
+   "maker": "Microsoft",
+   "owner": "microsoft",
+   "about": "Browser automation and end-to-end testing MCP server by Microsoft. Enables Claude to interact with web pages, take screenshots, fill forms, click elements, and perform automated browser testing workflows.",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/external_plugins/playwright"
+  },
+  {
+   "id": "plugin-dev@claude-plugins-official",
+   "name": "plugin-dev",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Comprehensive toolkit for developing Claude Code plugins. Includes 7 expert skills covering hooks, MCP integration, commands, agents, and best practices. AI-assisted plugin creation and validation.",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/plugins/plugin-dev"
+  },
+  {
+   "id": "posthog@claude-plugins-official",
+   "name": "posthog",
+   "maker": "PostHog",
+   "owner": "PostHog",
+   "about": "Access PostHog analytics, feature flags, experiments, error tracking, and insights directly from Claude Code.",
+   "topic": "Monitoring",
+   "url": "https://posthog.com/docs/model-context-protocol"
+  },
+  {
+   "id": "postiz@claude-plugins-official",
+   "name": "postiz",
+   "maker": "Postiz",
+   "owner": "gitroomhq",
+   "about": "Social media automation CLI for scheduling posts, managing integrations, uploading media, and tracking analytics across 28+ platforms including X, LinkedIn, Reddit, YouTube, TikTok, Instagram, and more",
+   "topic": "More",
+   "url": "https://postiz.com/agent"
+  },
+  {
+   "id": "postman@claude-plugins-official",
+   "name": "postman",
+   "maker": "Postman",
+   "owner": "postmanlabs",
+   "about": "Work with Postman from your agent: bootstrap a repo's Postman setup, mock an API before it's implemented, run collection and governance checks in CI, monitor a live endpoint, deploy and debug Postman Flows, and publish generated API documentation.",
+   "topic": "Building",
+   "url": "https://github.com/postmanlabs/postman-plugin"
+  },
+  {
+   "id": "pr-review-toolkit@claude-plugins-official",
+   "name": "pr-review-toolkit",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Comprehensive PR review agents specializing in comments, tests, error handling, type design, code quality, and code simplification",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/plugins/pr-review-toolkit"
+  },
+  {
+   "id": "preset-cli-skills@claude-plugins-official",
+   "name": "preset-cli-skills",
+   "maker": "Preset",
+   "owner": "preset-io",
+   "about": "Preset CLI skills for explicit shell, scripting, and CI/CD workflows driven by the `sup` CLI (PyPI package `superset-sup`). Use only for CLI workflows; do not use for MCP-only work or as a substitute for direct API calls when the user wants HTTP/SDK code.",
+   "topic": "Building",
+   "url": "https://www.preset.io"
+  },
+  {
+   "id": "prisma@claude-plugins-official",
+   "name": "prisma",
+   "maker": "Prisma",
+   "owner": "prisma",
+   "about": "Prisma MCP integration for Postgres database management, schema migrations, SQL queries, and connection string management. Provision Prisma Postgres databases, run migrations, and interact with your data directly.",
+   "topic": "More",
+   "url": "https://prisma.io"
+  },
+  {
+   "id": "project-artifact@claude-plugins-official",
+   "name": "project-artifact",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Generate and publish a living project status page — overview & success criteria, the workstream sequence, and next steps — as a shareable claude.ai artifact backed by a per-project config, so refreshes re-gather live state, redeploy the same URL, and report only the delta.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/plugins/project-artifact"
+  },
+  {
+   "id": "pydantic-ai@claude-plugins-official",
+   "name": "pydantic-ai",
+   "maker": "Pydantic",
+   "owner": "pydantic",
+   "about": "Write accurate Pydantic AI code from the start. Up-to-date patterns, decision trees, and common gotchas for agents, tools, structured output, streaming, and multi-agent apps.",
+   "topic": "Building",
+   "url": "https://github.com/pydantic/skills/tree/main/plugins/ai"
+  },
+  {
+   "id": "pyright-lsp@claude-plugins-official",
+   "name": "pyright-lsp",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Python language server (Pyright) for type checking and code intelligence",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "qdrant-skills@claude-plugins-official",
+   "name": "qdrant-skills",
+   "maker": "Qdrant",
+   "owner": "qdrant",
+   "about": "Agent skills for Qdrant vector search covering scaling, performance optimization, search quality, monitoring, deployment, model migration, version upgrades, and SDK usage across Python, TypeScript, Rust, Go, .NET, and Java.",
+   "topic": "Databases",
+   "url": "https://skills.qdrant.tech"
+  },
+  {
+   "id": "qodo-standards@claude-plugins-official",
+   "name": "qodo-standards",
+   "maker": "Qodo",
+   "owner": "qodo-ai",
+   "about": "Optional Qodo rules discovery and standards administration workflows.",
+   "topic": "Building",
+   "url": "https://github.com/qodo-ai/qodo-skills.git"
+  },
+  {
+   "id": "qodo@claude-plugins-official",
+   "name": "qodo",
+   "maker": "Qodo",
+   "owner": "qodo-ai",
+   "about": "Bring Qodo's codebase intelligence, coding standards, and code review into your coding agent.",
+   "topic": "Building",
+   "url": "https://github.com/qodo-ai/qodo-skills.git"
+  },
+  {
+   "id": "qt-development-skills@claude-plugins-official",
+   "name": "qt-development-skills",
+   "maker": "Qt Group",
+   "owner": "TheQtCompanyRnD",
+   "about": "Agentic engineering skills for Qt software development — Qt C++/QML code review, QML coding, and Qt C++/QML code documentation.",
+   "topic": "Building",
+   "url": "https://www.qt.io/"
+  },
+  {
+   "id": "quarkus-agent@claude-plugins-official",
+   "name": "quarkus-agent",
+   "maker": "Quarkus",
+   "owner": "quarkusio",
+   "about": "MCP server for AI coding agents to create, manage, and interact with Quarkus applications. Provides tools for project scaffolding, dev mode lifecycle, extension skills, Dev MCP proxy, and documentation search.",
+   "topic": "Building",
+   "url": "https://quarkus.io"
+  },
+  {
+   "id": "railway@claude-plugins-official",
+   "name": "railway",
+   "maker": "Railway",
+   "owner": "railwayapp",
+   "about": "Deploy and manage apps, databases, and infrastructure on Railway. Covers project setup, deploys, environment configuration, networking, troubleshooting, and monitoring.",
+   "topic": "Deploying",
+   "url": "https://docs.railway.com/ai/claude-code-plugin"
+  },
+  {
+   "id": "ralph-loop@claude-plugins-official",
+   "name": "ralph-loop",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Interactive self-referential AI loops for iterative development, implementing the Ralph Wiggum technique. Claude works on the same task repeatedly, seeing its previous work, until completion.",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/plugins/ralph-loop"
+  },
+  {
+   "id": "rc@claude-plugins-official",
+   "name": "rc",
+   "maker": "RevenueCat",
+   "owner": "RevenueCat",
+   "about": "Configure RevenueCat projects, apps, products, entitlements, and offerings directly from Claude Code. Manage your in-app purchase backend without leaving your development workflow.",
+   "topic": "Building",
+   "url": "https://www.revenuecat.com"
+  },
+  {
+   "id": "receipts@claude-plugins-official",
+   "name": "receipts",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "A personal Claude Code impact report for justifying your usage to a manager or a self-review: what you shipped, which projects it went to, and each project's share of your usage. Reads your ~/.claude/projects transcripts and runs read-only git locally; only counts and project names are sent to write it up, and the report stays on your machine.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/receipts"
+  },
+  {
+   "id": "redis-development@claude-plugins-official",
+   "name": "redis-development",
+   "maker": "Redis",
+   "owner": "redis",
+   "about": "Redis development best practices — data structures, query engine, vector search, caching, and performance optimization",
+   "topic": "Databases",
+   "url": "https://redis.io"
+  },
+  {
+   "id": "remember@claude-plugins-official",
+   "name": "remember",
+   "maker": "Digital-Process-Tools",
+   "owner": "Digital-Process-Tools",
+   "about": "Continuous memory for Claude Code. Extracts, summarizes, and compresses conversations into tiered daily logs. Claude remembers what you did yesterday.",
+   "topic": "More",
+   "url": "https://github.com/Digital-Process-Tools/claude-remember"
+  },
+  {
+   "id": "render@claude-plugins-official",
+   "name": "render",
+   "maker": "Render",
+   "owner": "render-oss",
+   "about": "Deploy, debug, and monitor applications on Render. Includes skills, an agent, slash commands, and a render.yaml validation hook.",
+   "topic": "Deploying",
+   "url": "https://render.com"
+  },
+  {
+   "id": "resend@claude-plugins-official",
+   "name": "resend",
+   "maker": "Resend",
+   "owner": "resend",
+   "about": "Agent skills for working with Resend to send and receive emails — email API integration, agent inbox, CLI, React Email components, and deliverability best practices. Includes the Resend MCP server.",
+   "topic": "Building",
+   "url": "https://resend.com"
+  },
+  {
+   "id": "revenuecat@claude-plugins-official",
+   "name": "revenuecat",
+   "maker": "RevenueCat",
+   "owner": "RevenueCat",
+   "about": "Configure RevenueCat projects, apps, products, entitlements, and offerings directly from Claude Code. Manage your in-app purchase backend without leaving your development workflow.",
+   "topic": "Building",
+   "url": "https://www.revenuecat.com"
+  },
+  {
+   "id": "rill@claude-plugins-official",
+   "name": "rill",
+   "maker": "Rill Data",
+   "owner": "rilldata",
+   "about": "Skills for developing and querying projects in the Rill business intelligence platform",
+   "topic": "Building",
+   "url": "https://docs.rilldata.com/developers/build/ai-configuration"
+  },
+  {
+   "id": "rootly@claude-plugins-official",
+   "name": "rootly",
+   "maker": "Rootly",
+   "owner": "Rootly-AI-Labs",
+   "about": "Full-lifecycle incident management: deploy safety, incident response, on-call management, and retrospectives.",
+   "topic": "Monitoring",
+   "url": "https://rootly.com"
+  },
+  {
+   "id": "ruby-lsp@claude-plugins-official",
+   "name": "ruby-lsp",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Ruby language server for code intelligence and analysis",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "runway-api@claude-plugins-official",
+   "name": "runway-api",
+   "maker": "Runway",
+   "owner": "runwayml",
+   "about": "Get guidance for integrating video, image and audio generation with the Runway API and official SDKs. Connect to your Runway Dev account to inspect available models and task errors, manage Model Routers and existing real-time avatars, and inspect recorded routing decisions.",
+   "topic": "Design",
+   "url": "https://runwayml.com"
+  },
+  {
+   "id": "rust-analyzer-lsp@claude-plugins-official",
+   "name": "rust-analyzer-lsp",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Rust language server for code intelligence and analysis",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "sagemaker-ai@claude-plugins-official",
+   "name": "sagemaker-ai",
+   "maker": "AWS",
+   "owner": "awslabs",
+   "about": "Build, train, and deploy AI models with deep AWS AI/ML expertise brought directly into your coding assistants, covering the surface area of Amazon SageMaker AI.",
+   "topic": "Building",
+   "url": "https://github.com/awslabs/agent-plugins"
+  },
+  {
+   "id": "salesforce-development@claude-plugins-official",
+   "name": "salesforce-development",
+   "maker": "Salesforce",
+   "owner": "forcedotcom",
+   "about": "Build Salesforce apps and agents using these core building blocks: metadata, Apex, deploy/retrieve, security, reporting, and generated installed-versus-available capability discovery.",
+   "topic": "Building",
+   "url": "https://github.com/forcedotcom/sf-skills/tree/main/plugins/builder/salesforce-development"
+  },
+  {
+   "id": "sanity@claude-plugins-official",
+   "name": "sanity",
+   "maker": "Sanity",
+   "owner": "sanity-io",
+   "about": "Sanity content platform integration with MCP server, agent skills, and slash commands. Query and author content, build and optimize GROQ queries, design schemas, and set up Visual Editing.",
+   "topic": "Building",
+   "url": "https://www.sanity.io"
+  },
+  {
+   "id": "sap-cds-mcp@claude-plugins-official",
+   "name": "sap-cds-mcp",
+   "maker": "SAP SE",
+   "owner": "cap-js",
+   "about": "AI-assisted development of SAP Cloud Application Programming Model (CAP) projects. Search CDS models and CAP documentation.",
+   "topic": "Building",
+   "url": "https://cap.cloud.sap/"
+  },
+  {
+   "id": "sap-hana-cli@claude-plugins-official",
+   "name": "sap-hana-cli",
+   "maker": "SAP SE",
+   "owner": "SAP-samples",
+   "about": "150+ SAP HANA database tools for AI assistants. Query tables, import/export data, profile data quality, compare schemas, manage backups, monitor performance, and more. Connects to SAP HANA Cloud and on-premise databases.",
+   "topic": "Databases",
+   "url": "https://github.com/SAP-samples/hana-cli-claude-plugin"
+  },
+  {
+   "id": "sap-mdk-server@claude-plugins-official",
+   "name": "sap-mdk-server",
+   "maker": "SAP SE",
+   "owner": "SAP",
+   "about": "MCP server for SAP Mobile Development Kit (MDK). Build and modify MDK applications with AI assistance — schema lookups, action validation, rule editing, and project scaffolding.",
+   "topic": "Building",
+   "url": "https://help.sap.com/docs/MDK"
+  },
+  {
+   "id": "sap-ux-fiori-tools@claude-plugins-official",
+   "name": "sap-ux-fiori-tools",
+   "maker": "SAP SE",
+   "owner": "SAP",
+   "about": "MCP server and skills for SAP Fiori development. Build, modify, and test SAP Fiori Elements applications with AI assistance.",
+   "topic": "Building",
+   "url": "https://github.com/SAP/open-ux-tools/tree/main/plugins-coding-agents/fiori"
+  },
+  {
+   "id": "save-to-spotify@claude-plugins-official",
+   "name": "save-to-spotify",
+   "maker": "Spotify",
+   "owner": "spotify",
+   "about": "Create polished audio episodes with TTS narration, rich timelines, cover images, and save them to Spotify via the save-to-spotify CLI.",
+   "topic": "Everyday work",
+   "url": "https://github.com/spotify/save-to-spotify"
+  },
+  {
+   "id": "scandit-sdk@claude-plugins-official",
+   "name": "scandit-sdk",
+   "maker": "Scandit",
+   "owner": "Scandit",
+   "about": "AI agent skills for integrating the Scandit Data Capture SDK — product selection, documentation, and implementation guides for barcode scanning, ID capture, and smart label capture.",
+   "topic": "Building",
+   "url": "https://www.scandit.com"
+  },
+  {
+   "id": "security-guidance@claude-plugins-official",
+   "name": "security-guidance",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Security review for Claude-generated code. Pattern-based warnings on edits, LLM-powered diff review on Stop, and an agentic commit reviewer that catches injection, XSS, SSRF, hardcoded secrets, and 25+ other vulnerability classes.",
+   "topic": "Security",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/security-guidance"
+  },
+  {
+   "id": "semgrep@claude-plugins-official",
+   "name": "semgrep",
+   "maker": "Semgrep",
+   "owner": "semgrep",
+   "about": "Semgrep catches security vulnerabilities in real-time and guides Claude to write secure code from the start.",
+   "topic": "Security",
+   "url": "https://github.com/semgrep/mcp-marketplace.git"
+  },
+  {
+   "id": "sentry-cli@claude-plugins-official",
+   "name": "sentry-cli",
+   "maker": "Sentry",
+   "owner": "getsentry",
+   "about": "Skills for using the Sentry CLI to interact with Sentry from the command line",
+   "topic": "Monitoring",
+   "url": "https://sentry.io"
+  },
+  {
+   "id": "sentry@claude-plugins-official",
+   "name": "sentry",
+   "maker": "Sentry",
+   "owner": "getsentry",
+   "about": "Sentry error monitoring integration. Access error reports, analyze stack traces, search issues by fingerprint, and debug production errors directly from your development environment.",
+   "topic": "Monitoring",
+   "url": "https://github.com/getsentry/plugin-claude"
+  },
+  {
+   "id": "serena@claude-plugins-official",
+   "name": "serena",
+   "maker": "Oraios",
+   "owner": "oraios",
+   "about": "Semantic code analysis MCP server providing intelligent code understanding, refactoring suggestions, and codebase navigation through language server protocol integration.",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/external_plugins/serena"
+  },
+  {
+   "id": "servicenow-sdk@claude-plugins-official",
+   "name": "servicenow-sdk",
+   "maker": "ServiceNow",
+   "owner": "ServiceNow",
+   "about": "Create, edit, and deploy ServiceNow applications with the Fluent SDK effortlessly through Claude AI.",
+   "topic": "Building",
+   "url": "https://servicenow.github.io/sdk/"
+  },
+  {
+   "id": "session-report@claude-plugins-official",
+   "name": "session-report",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Generate an explorable HTML report of Claude Code session usage — tokens, cache efficiency, subagents, skills, and the most expensive prompts — from local ~/.claude/projects transcripts.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/session-report"
+  },
+  {
+   "id": "setup-agent-analytics@claude-plugins-official",
+   "name": "setup-agent-analytics",
+   "maker": "Pendo",
+   "owner": "pendo-io",
+   "about": "Detect AI agents in your codebase and instrument them with Pendo Agent Analytics via the best-fit path: Python SDK, TypeScript SDK, client-side trackAgent(), or the Conversations API.",
+   "topic": "Building",
+   "url": "https://github.com/pendo-io/claude-pendo-plugin/tree/main/plugins/setup-agent-analytics"
+  },
+  {
+   "id": "setup-mcp-agent-analytics@claude-plugins-official",
+   "name": "setup-mcp-agent-analytics",
+   "maker": "Pendo",
+   "owner": "pendo-io",
+   "about": "Detect an MCP server's language (Python, TypeScript or Go) and instrument it with the matching Pendo SDK so MCP tool calls flow into Pendo Agent Analytics.",
+   "topic": "Building",
+   "url": "https://github.com/pendo-io/claude-pendo-plugin/tree/main/plugins/setup-mcp-agent-analytics"
+  },
+  {
+   "id": "shippo@claude-plugins-official",
+   "name": "shippo",
+   "maker": "Shippo",
+   "owner": "goshippo",
+   "about": "Shippo connects you to USPS, UPS, FedEx, DHL, and 40+ carriers, so you can handle a shipment end to end right inside Claude. Compare live rates and pick the cheapest or best option, buy and print labels (domestic and international, with customs declarations), validate and standardize addresses, and track packages across carriers. Just ask in plain language: rate-shop a parcel, buy the right label, check a delivery status, or confirm an address before you ship. Whether you run a store or just need to send a package, Shippo turns a pile of carrier accounts into one simple conversation.",
+   "topic": "Everyday work",
+   "url": "https://docs.goshippo.com"
+  },
+  {
+   "id": "shopify-ai-toolkit@claude-plugins-official",
+   "name": "shopify-ai-toolkit",
+   "maker": "Shopify",
+   "owner": "Shopify",
+   "about": "Shopify's AI Toolkit provides 18 development skills for building on the Shopify platform, covering documentation search, API schema access, GraphQL and Liquid code validation, Hydrogen storefronts, Polaris UI extensions, store management via CLI, and onboarding guidance for both developers and merchants.",
+   "topic": "Building",
+   "url": "https://shopify.dev"
+  },
+  {
+   "id": "skill-creator@claude-plugins-official",
+   "name": "skill-creator",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Create new skills, improve existing skills, and measure skill performance. Use when users want to create a skill from scratch, update or optimize an existing skill, run evals to test a skill, or benchmark skill performance with variance analysis.",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/skill-creator"
+  },
+  {
+   "id": "slack@claude-plugins-official",
+   "name": "slack",
+   "maker": "Slack",
+   "owner": "slackapi",
+   "about": "Slack workspace integration. Search messages, access channels, read threads, and stay connected with your team's communications while coding. Find relevant discussions and context quickly.",
+   "topic": "Everyday work",
+   "url": "https://github.com/slackapi/slack-mcp-plugin/tree/main"
+  },
+  {
+   "id": "snowflake-cortex-code@claude-plugins-official",
+   "name": "snowflake-cortex-code",
+   "maker": "Snowflake",
+   "owner": "Snowflake-Labs",
+   "about": "Automatically route Snowflake prompts from Claude Code to Cortex Code for execution. Provides slash commands for code review and task delegation, plus skills for routing, run, and setup.",
+   "topic": "Building",
+   "url": "https://docs.snowflake.com/en/user-guide/cortex-code"
+  },
+  {
+   "id": "sonarqube@claude-plugins-official",
+   "name": "sonarqube",
+   "maker": "SonarSource",
+   "owner": "SonarSource",
+   "about": "Automatically enforce SonarQube code quality and security in the agent coding loop — 7,000+ rules, secrets scanning, agentic analysis, and quality gates across 40+ languages. PostToolUse hooks run analysis after every file edit. Pre-tool secrets scanning prevents 450+ patterns from reaching the LLM. Slash commands give on-demand access to quality gate status, coverage, duplication, and dependency risks. Includes SonarQube CLI, MCP Server, skills, hooks, and slash commands.",
+   "topic": "Security",
+   "url": "https://www.sonarsource.com"
+  },
+  {
+   "id": "sonatype-guide@claude-plugins-official",
+   "name": "sonatype-guide",
+   "maker": "Sonatype",
+   "owner": "sonatype",
+   "about": "Sonatype Guide MCP server for software supply chain intelligence and dependency security. Analyze dependencies for vulnerabilities, get secure version recommendations, and check component quality metrics.",
+   "topic": "Security",
+   "url": "https://github.com/sonatype/sonatype-guide-claude-plugin.git"
+  },
+  {
+   "id": "sourcegraph@claude-plugins-official",
+   "name": "sourcegraph",
+   "maker": "Sourcegraph",
+   "owner": "sourcegraph-community",
+   "about": "Code search and understanding across codebases. Search, read, and trace references across repositories; analyze refactor impact; investigate incidents via commit and diff search; run targeted security sweeps.",
+   "topic": "Building",
+   "url": "https://sourcegraph.com"
+  },
+  {
+   "id": "spanner@claude-plugins-official",
+   "name": "spanner",
+   "maker": "Google LLC",
+   "owner": "gemini-cli-extensions",
+   "about": "Connect and interact with Spanner data using natural language.",
+   "topic": "Databases",
+   "url": "https://github.com/gemini-cli-extensions/spanner"
+  },
+  {
+   "id": "spotify-ads-api@claude-plugins-official",
+   "name": "spotify-ads-api",
+   "maker": "Spotify",
+   "owner": "spotify",
+   "about": "Manage Spotify ad campaigns with natural language. Create campaigns, ad sets, ads, pull reports, and handle OAuth — all through conversation.",
+   "topic": "Everyday work",
+   "url": "https://github.com/spotify/ads-claude-plugin"
+  },
+  {
+   "id": "stackhawk-api@claude-plugins-official",
+   "name": "stackhawk-api",
+   "maker": "StackHawk",
+   "owner": "stackhawk",
+   "about": "Query the StackHawk platform API for security posture reporting, findings analysis, and app management. Guides agents through authentication, data retrieval, and result presentation.",
+   "topic": "Security",
+   "url": "https://docs.stackhawk.com/ai-security/"
+  },
+  {
+   "id": "stackhawk-hawkscan@claude-plugins-official",
+   "name": "stackhawk-hawkscan",
+   "maker": "StackHawk",
+   "owner": "stackhawk",
+   "about": "Configure, run, and interpret HawkScan DAST results inside Claude Code. Generates stackhawk.yml configs, runs scans via CLI or Docker, and transforms security findings into prioritized fix tasks for your coding agent.",
+   "topic": "Security",
+   "url": "https://docs.stackhawk.com/ai-security/"
+  },
+  {
+   "id": "streaming-skills-plugin@claude-plugins-official",
+   "name": "streaming-skills-plugin",
+   "maker": "Confluent",
+   "owner": "confluentinc",
+   "about": "Skills for streaming application developers, covering Kafka and Flink client libraries and Schema Registry",
+   "topic": "Building",
+   "url": "https://www.confluent.io"
+  },
+  {
+   "id": "stripe@claude-plugins-official",
+   "name": "stripe",
+   "maker": "Stripe",
+   "owner": "stripe",
+   "about": "Stripe development plugin for Claude",
+   "topic": "Building",
+   "url": "https://github.com/stripe/ai/tree/main/providers/claude/plugin"
+  },
+  {
+   "id": "sumup@claude-plugins-official",
+   "name": "sumup",
+   "maker": "SumUp",
+   "owner": "sumup",
+   "about": "SumUp payment integrations across terminal and online checkout flows. Build Android and iOS POS apps with SumUp card readers, online checkout with server SDKs and the checkout widget, and control card readers remotely via Cloud API.",
+   "topic": "Building",
+   "url": "https://www.sumup.com/"
+  },
+  {
+   "id": "supabase@claude-plugins-official",
+   "name": "supabase",
+   "maker": "Supabase",
+   "owner": "supabase-community",
+   "about": "Supabase MCP integration for database operations, authentication, storage, and real-time subscriptions. Manage your Supabase projects, run SQL queries, and interact with your backend directly.",
+   "topic": "Databases",
+   "url": "https://github.com/supabase-community/supabase-plugin"
+  },
+  {
+   "id": "superdesign@claude-plugins-official",
+   "name": "superdesign",
+   "maker": "Superdesign dev, Inc.",
+   "owner": "superdesigndev",
+   "about": "Design or redesign frontend UI and marketing graphics on the Superdesign infinite canvas. Reads your codebase for context, sets up a design system, and generates branchable design drafts you refine.",
+   "topic": "Design",
+   "url": "https://superdesign.dev"
+  },
+  {
+   "id": "superpowers@claude-plugins-official",
+   "name": "superpowers",
+   "maker": "Jesse Vincent",
+   "owner": "obra",
+   "about": "Superpowers teaches Claude brainstorming, subagent driven development with built in code review, systematic debugging, and red/green TDD. Additionally, it teaches Claude how to author and test new skills.",
+   "topic": "Building",
+   "url": "https://github.com/obra/superpowers.git"
+  },
+  {
+   "id": "swift-lsp@claude-plugins-official",
+   "name": "swift-lsp",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "Swift language server (SourceKit-LSP) for code intelligence",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "synthflow@claude-plugins-official",
+   "name": "synthflow",
+   "maker": "Synthflow",
+   "owner": "SynthFlowAI",
+   "about": "Connects Claude Code to the Synthflow AI voice-agent platform through its hosted MCP server, with skills for reviewing calls and auditing agent prompts, plus a docs-search connector.",
+   "topic": "Everyday work",
+   "url": "https://synthflow.ai"
+  },
+  {
+   "id": "tavily@claude-plugins-official",
+   "name": "tavily",
+   "maker": "Tavily Team",
+   "owner": "tavily-ai",
+   "about": "Build AI applications with real-time web data using Tavily's search, extract, crawl, and research APIs.",
+   "topic": "Building",
+   "url": "https://www.tavily.com/"
+  },
+  {
+   "id": "teamcity-cli@claude-plugins-official",
+   "name": "teamcity-cli",
+   "maker": "JetBrains",
+   "owner": "JetBrains",
+   "about": "Agent skill for interacting with TeamCity CI/CD using the teamcity CLI. Enables Claude to explore builds, view logs, start jobs, manage queues, agents, and more.",
+   "topic": "Building",
+   "url": "https://www.jetbrains.com/teamcity/"
+  },
+  {
+   "id": "telegram@claude-plugins-official",
+   "name": "telegram",
+   "maker": "Telegram",
+   "owner": "telegramdesktop",
+   "about": "Telegram messaging bridge with built-in access control. Manage pairing, allowlists, and policy via /telegram:access.",
+   "topic": "Everyday work",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "terraform@claude-plugins-official",
+   "name": "terraform",
+   "maker": "HashiCorp",
+   "owner": "hashicorp",
+   "about": "The Terraform MCP Server provides seamless integration with Terraform ecosystem, enabling advanced automation and interaction capabilities for Infrastructure as Code (IaC) development.",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-public/tree/main/external_plugins/terraform"
+  },
+  {
+   "id": "theme-examples@claude-plugins-official",
+   "name": "theme-examples",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "An example plugin to read, copy and change: thirty-eight animated backdrops behind the chat in the Claude desktop app, with frosted-glass panels, one per project or per session. Needs a version of Claude Desktop that draws a plugin's backdrop.",
+   "topic": "Design",
+   "url": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/theme-examples"
+  },
+  {
+   "id": "togetherai-skills@claude-plugins-official",
+   "name": "togetherai-skills",
+   "maker": "Together AI",
+   "owner": "togethercomputer",
+   "about": "Agent Skills for Together AI platform — inference, training, embeddings, audio, video, images, function calling, and infrastructure. Covers serverless chat completions, image/video generation, fine-tuning, batch inference, evaluations, sandboxes, dedicated endpoints, and GPU clusters.",
+   "topic": "Building",
+   "url": "https://www.together.ai"
+  },
+  {
+   "id": "twilio-developer-kit@claude-plugins-official",
+   "name": "twilio-developer-kit",
+   "maker": "Twilio",
+   "owner": "twilio",
+   "about": "Twilio Skills provide procedural knowledge for AI coding agents — which APIs to use, in what order, and what to avoid. Covers SMS, Voice, WhatsApp, Verify, SendGrid, Compliance, and 30+ products.",
+   "topic": "Building",
+   "url": "https://www.twilio.com"
+  },
+  {
+   "id": "typescript-lsp@claude-plugins-official",
+   "name": "typescript-lsp",
+   "maker": "Anthropic",
+   "owner": "anthropics",
+   "about": "TypeScript/JavaScript language server for enhanced code intelligence",
+   "topic": "Building",
+   "url": "https://github.com/anthropics/claude-plugins-official"
+  },
+  {
+   "id": "ui-theme-designer@claude-plugins-official",
+   "name": "ui-theme-designer",
+   "maker": "SAP SE",
+   "owner": "SAP",
+   "about": "Plugin for coding agents working with UI theme designer. Bundles two skills: how-to and conceptual answers about UI theme designer on BTP, and questions about the SAP Design System and SAP Fiori design tokens — theme parameters and component-level parameter usage in UI5, UI5 Web Components, and Fundamental Styles.",
+   "topic": "Design",
+   "url": "https://github.com/SAP/ui-theme-designer-plugins-for-coding-agents"
+  },
+  {
+   "id": "ui5-modernization@claude-plugins-official",
+   "name": "ui5-modernization",
+   "maker": "SAP SE",
+   "owner": "UI5",
+   "about": "Complete UI5 modernization toolkit with workflow and specialized fix patterns for modernizing SAPUI5/OpenUI5 applications.",
+   "topic": "Building",
+   "url": "https://github.com/UI5/plugins-coding-agents"
+  },
+  {
+   "id": "ui5-typescript-conversion@claude-plugins-official",
+   "name": "ui5-typescript-conversion",
+   "maker": "SAP SE",
+   "owner": "UI5",
+   "about": "SAPUI5 / OpenUI5 plugin for coding agents. Convert JavaScript based UI5 projects to TypeScript.",
+   "topic": "Building",
+   "url": "https://github.com/UI5/plugins-coding-agents"
+  },
+  {
+   "id": "ui5@claude-plugins-official",
+   "name": "ui5",
+   "maker": "SAP SE",
+   "owner": "UI5",
+   "about": "SAPUI5 / OpenUI5 plugin for coding agents. Create and validate UI5 projects, access API documentation, run UI5 linter, get development guidelines and best practices for UI5 development.",
+   "topic": "Building",
+   "url": "https://github.com/UI5/plugins-coding-agents"
+  },
+  {
+   "id": "unity@claude-plugins-official",
+   "name": "unity",
+   "maker": "Unity Technologies",
+   "owner": "Unity-Technologies",
+   "about": "Unity's official plugin for Claude Code, with curated skills for game development, monetization, and performance optimization.",
+   "topic": "Building",
+   "url": "https://unity.com"
+  },
+  {
+   "id": "unreal-engine-skills-for-claude-code@claude-plugins-official",
+   "name": "unreal-engine-skills-for-claude-code",
+   "maker": "Epic Games",
+   "owner": "EpicGames",
+   "about": "Control Unreal Editor directly from Claude Code via MCP. Hundreds of tools exposed via Unreal's ToolsetRegistry across 30+ toolsets: actors, blueprints, materials, Niagara, Control Rigs, Sequencer, State Trees, widgets, Gameplay Ability System, automation testing, and more.",
+   "topic": "Building",
+   "url": "https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor"
+  },
+  {
+   "id": "valtown@claude-plugins-official",
+   "name": "valtown",
+   "maker": "Val Town",
+   "owner": "val-town",
+   "about": "Build and deploy on Val Town. Bundles the Val Town MCP server and platform skills (HTTP vals, cron/intervals, SQLite, email, OAuth, React UI, third-party integrations, templates).",
+   "topic": "Deploying",
+   "url": "https://val.town"
+  },
+  {
+   "id": "vanguard-advisor-tools@claude-plugins-official",
+   "name": "vanguard-advisor-tools",
+   "maker": "Vanguard",
+   "owner": "Vanguard-oss",
+   "about": "Vanguard Advisor Tools for financial professionals: research and compare funds and ETFs across the industry and prepare for client conversations, using Vanguard's advisor connector in Claude.",
+   "topic": "Everyday work",
+   "url": "https://advisors.vanguard.com"
+  },
+  {
+   "id": "vanta-mcp-plugin@claude-plugins-official",
+   "name": "vanta-mcp-plugin",
+   "maker": "Vanta",
+   "owner": "VantaInc",
+   "about": "The Vanta plugin connects Claude Code to Vanta's security and compliance platform through the Vanta MCP server. It combines Vanta's test-specific remediation intelligence with your local repository context to help you fix compliance failures faster.",
+   "topic": "Security",
+   "url": "https://help.vanta.com/en/articles/14094979-connecting-to-vanta-mcp#h_887ce3f337"
+  },
+  {
+   "id": "vanta@claude-plugins-official",
+   "name": "vanta",
+   "maker": "Vanta",
+   "owner": "VantaInc",
+   "about": "The Vanta plugin connects Claude Code to Vanta's security and compliance platform through the Vanta MCP server. It combines Vanta's test-specific remediation intelligence with your local repository context to help you fix compliance failures faster.",
+   "topic": "Security",
+   "url": "https://help.vanta.com/en/articles/14094979-connecting-to-vanta-mcp#h_887ce3f337"
+  },
+  {
+   "id": "vercel@claude-plugins-official",
+   "name": "vercel",
+   "maker": "Vercel",
+   "owner": "vercel",
+   "about": "Vercel deployment platform integration. Manage deployments, check build status, access logs, configure domains, and control your frontend infrastructure directly from Claude Code.",
+   "topic": "Deploying",
+   "url": "https://github.com/vercel/vercel-plugin"
+  },
+  {
+   "id": "vibe-prospecting@claude-plugins-official",
+   "name": "vibe-prospecting",
+   "maker": "vibeprospecting.ai",
+   "owner": "explorium-ai",
+   "about": "Vibe Prospecting connects Claude to live B2B company and contact data so users can search, match, enrich, filter, and export prospects at scale. It turns natural-language requests into structured GTM workflows for lead generation, CRM enrichment, company research, executive discovery, and multi-step prospecting automation inside Claude Cowork and Claude Code.",
+   "topic": "Everyday work",
+   "url": "https://www.vibeprospecting.ai/product/claude-plugin"
+  },
+  {
+   "id": "vsql-extension-builder@claude-plugins-official",
+   "name": "vsql-extension-builder",
+   "maker": "VillageSQL",
+   "owner": "villagesql",
+   "about": "Builds a VillageSQL extension for MySQL end-to-end through a 7-phase persona-driven workflow. Commonly used to port PostgreSQL extensions to MySQL.",
+   "topic": "Databases",
+   "url": "https://villagesql.com"
+  },
+  {
+   "id": "windsor-ai@claude-plugins-official",
+   "name": "windsor-ai",
+   "maker": "Windsor.ai",
+   "owner": "windsor-ai",
+   "about": "Connect Claude Code to 325+ business data sources via Windsor.ai. Query marketing, sales, CRM, ecommerce, finance, and analytics data from Google Ads, Meta, HubSpot, Salesforce, Shopify, Stripe, and hundreds more — directly from your terminal.",
+   "topic": "Everyday work",
+   "url": "https://windsor.ai"
+  },
+  {
+   "id": "wingspan@claude-plugins-official",
+   "name": "wingspan",
+   "maker": "Wingspan",
+   "owner": "wingspanHQ",
+   "about": "Ask Claude about the contractors you pay through Wingspan, what you owe them, and what is holding up a payment, then onboard contractors and log payments as drafts, with a preview before anything is written. Requires a Wingspan account; bundles the Wingspan MCP server (OAuth on first use).",
+   "topic": "Everyday work",
+   "url": "https://github.com/wingspanHQ/mcp-claude-plugin"
+  },
+  {
+   "id": "wix@claude-plugins-official",
+   "name": "wix",
+   "maker": "Wix",
+   "owner": "wix",
+   "about": "Build, manage, and deploy Wix sites and apps. CLI development skills for dashboard extensions, backend APIs, site widgets, and service plugins with the Wix Design System, plus MCP server for site management.",
+   "topic": "Building",
+   "url": "https://dev.wix.com/docs/wix-cli/guides/development/about-wix-skills"
+  },
+  {
+   "id": "workos@claude-plugins-official",
+   "name": "workos",
+   "maker": "WorkOS",
+   "owner": "workos",
+   "about": "WorkOS integration skills for AuthKit, SSO, Directory Sync, RBAC, Vault, Audit Logs, migrations, and API references.",
+   "topic": "Security",
+   "url": "https://workos.com"
+  },
+  {
+   "id": "youdotcom-agent-skills@claude-plugins-official",
+   "name": "youdotcom-agent-skills",
+   "maker": "You.com",
+   "owner": "youdotcom-oss",
+   "about": "You.com agent skills for web search, research with citations, and content extraction. Guided integrations for Vercel AI SDK, Claude Agent SDK, OpenAI Agents SDK, crewAI, LangChain, Microsoft Teams.ai, direct REST API, and bash CLI.",
+   "topic": "Everyday work",
+   "url": "https://you.com"
+  },
+  {
+   "id": "zapier@claude-plugins-official",
+   "name": "zapier",
+   "maker": "Zapier",
+   "owner": "zapier",
+   "about": "Connect 8,000+ apps to your AI workflow. Discover, enable, and execute Zapier actions directly from your client.",
+   "topic": "Everyday work",
+   "url": "https://github.com/zapier/zapier-mcp/tree/main/plugins/zapier"
+  },
+  {
+   "id": "zilliz@claude-plugins-official",
+   "name": "zilliz",
+   "maker": "Zilliz",
+   "owner": "zilliztech",
+   "about": "Zilliz Cloud management plugin with 14 skills covering cluster lifecycle, collection schema, vector search, index tuning, bulk import, RBAC, backups, and monitoring.",
+   "topic": "Databases",
+   "url": "https://docs.zilliz.com"
+  },
+  {
+   "id": "zocks-advisor@claude-plugins-official",
+   "name": "zocks-advisor",
+   "maker": "Zocks",
+   "owner": "zocks-communications",
+   "about": "Seven skills for financial advisors built on Zocks meeting intelligence: client behavioral profiles, attrition-risk ranking, held-away asset radar, client journey dossiers, household review packs, next-best-action analysis and a tax opportunity scan. Requires the Zocks connector and a Zocks account.",
+   "topic": "Everyday work",
+   "url": "https://github.com/zocks-communications/zocks-agent-plugins"
+  },
+  {
+   "id": "zoom-plugin@claude-plugins-official",
+   "name": "zoom-plugin",
+   "maker": "Zoom",
+   "owner": "zoom",
+   "about": "Claude plugin for planning, building, and debugging Zoom integrations across REST APIs, SDKs, webhooks, bots, and MCP workflows.",
+   "topic": "Building",
+   "url": "https://developers.zoom.us/"
+  },
+  {
+   "id": "zoominfo@claude-plugins-official",
+   "name": "zoominfo",
+   "maker": "ZoomInfo",
+   "owner": "Zoominfo",
+   "about": "Search companies and contacts, enrich leads, find lookalikes, and get AI-ranked contact recommendations. Pre-built skills chain multiple ZoomInfo tools into complete B2B sales workflows.",
+   "topic": "Everyday work",
+   "url": "https://www.zoominfo.com"
+  },
+  {
+   "id": "zscaler@claude-plugins-official",
+   "name": "zscaler",
+   "maker": "Zscaler",
+   "owner": "zscaler",
+   "about": "Manage Zscaler cloud security platform including ZPA (private access), ZIA (internet access), ZDX (digital experience), ZCC (client connector), EASM (attack surface), and Z-Insights (analytics). Create and manage policies, troubleshoot connectivity, audit security configurations, and investigate incidents across the full Zscaler ecosystem.",
+   "topic": "Security",
+   "url": "https://github.com/zscaler/zscaler-mcp-server"
+  },
+  {
+   "id": "zyte-web-data@claude-plugins-official",
+   "name": "zyte-web-data",
+   "maker": "Zyte",
+   "owner": "zytedata",
+   "about": "Web scraping skills for Claude Code powered by the Zyte API — scrape sites, generate and run Scrapy spiders, define extraction schemas, and ship to Scrapy Cloud.",
+   "topic": "Everyday work",
+   "url": "https://www.zyte.com"
+  }
+ ]
+}
