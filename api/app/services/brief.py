@@ -211,7 +211,7 @@ async def gather(db: AsyncSession, user: User, offset: int, mail: str, now: date
             {
                 "id": str(i.id),
                 "site": name,
-                "started": _clock(i.started_at, offset),
+                "started": _clock(i.started_at, offset) + ("" if i.started_at >= start else " yesterday" if i.started_at >= start - timedelta(days=1) else f" on {_since(i.started_at, offset, now)}"),
                 "minutes_down": max(1, round(((i.resolved_at or now) - i.started_at).total_seconds() / 60)),
                 "resolved": i.resolved_at is not None,
                 "cause": i.cause,
@@ -283,7 +283,7 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
         # Kept even when the list is full: without it, a gap would read as good news.
         gap = BriefItem(
             title=f"{_names([NAMES[k] for k in data['failed']])} didn't answer",
-            detail="Something may be missing here. Write the brief again in a moment.",
+            detail="Something may be missing here. Write the brief again when it's back.",
             kind="other",
             priority="medium",
         )
