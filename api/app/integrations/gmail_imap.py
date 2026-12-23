@@ -150,7 +150,8 @@ def _words(value: str) -> str:
         parts = email.header.decode_header(value)
     except (email.header.HeaderParseError, ValueError):
         return value
-    return "".join(p if isinstance(p, str) else _decode(p, c) for p, c in parts).strip()
+    text = "".join(p if isinstance(p, str) else _decode(p, c) for p, c in parts)
+    return " ".join(text.replace("\x00", "").split())  # an encoded word can hide line breaks
 
 
 def _headers(msg: Message) -> dict[str, str]:
