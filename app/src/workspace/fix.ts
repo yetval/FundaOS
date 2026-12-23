@@ -1,6 +1,7 @@
 import type { FixChanges, Me, Workspace } from "../lib/api";
 import { activeBoard, addOnTop, changeBoard, isFull, toBoards, toWorkspace } from "./boards";
 import { buildWorkspace, newPanelId, PANEL_BY_TYPE } from "./catalog";
+import { flatten, shellQuote } from "./quote";
 import { saver } from "./saver";
 
 const REPO_KEY = "fundaos.repoPath";
@@ -12,24 +13,12 @@ export const repoPath = {
 
 const isWindows = () => /windows/i.test(navigator.userAgent);
 
-/** One line, no control characters, so it can be typed into a shell as a single argument. */
-function flatten(text: string): string {
-  // eslint-disable-next-line no-control-regex
-  return text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
-}
-
-/** Single-quote for POSIX shells or PowerShell. Nothing inside single quotes is expanded in either. */
-export function shellQuote(text: string, windows = isWindows()): string {
-  const flat = flatten(text);
-  return windows ? `'${flat.replace(/'/g, "''")}'` : `'${flat.replace(/'/g, `'\\''`)}'`;
-}
-
 /**
  * The command typed into the terminal. The prompt carries text a customer wrote, so the session
  * starts in the mode that asks the founder before edits and commands that could change something, whatever their usual default is.
  */
 export function fixCommand(prompt: string): string {
-  return `claude --permission-mode default ${shellQuote(prompt)}`;
+  return `claude --permission-mode default ${shellQuote(prompt, isWindows())}`;
 }
 
 const FIXES_KEY = "fundaos.fixes";

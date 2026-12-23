@@ -214,9 +214,8 @@ mod tests {
 
   use super::*;
 
-  #[test]
-  #[cfg(unix)]
-  fn runs_a_command_longer_than_a_typed_line() {
+  /// Types into a new terminal and returns what it shows, up to `until`.
+  fn typed_into_a_terminal(typed: &str, until: &str) -> String {
     let pair = native_pty_system()
       .openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })
       .unwrap();
@@ -224,50 +223,54 @@ mod tests {
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().unwrap();
     let mut writer = pair.master.take_writer().unwrap();
-    let typed = typed_command(&format!("printf %s '{}' | wc -c; echo pty-$((40+2))", "x".repeat(3000)), 0).unwrap();
-    assert!(typed.len() < TYPED_LIMIT);
     writer.write_all(typed.as_bytes()).unwrap();
-    writer.write_all(b"exit\r").unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+      let mut buf = [0u8; 4096];
+      while let Ok(n) = reader.read(&mut buf) {
+        if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
+          break;
+        }
+      }
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let mut out = String::new();
-    let mut buf = [0u8; 4096];
-    while let Ok(n) = reader.read(&mut buf) {
-      if n == 0 {
-        break;
+    while !out.contains(until) && std::time::Instant::now() < deadline {
+      let Ok(bytes) = rx.recv_timeout(std::time::Duration::from_secs(1)) else { continue };
+      let text = String::from_utf8_lossy(&bytes).into_owned();
+      // Windows waits until the terminal says where the cursor is. In the app, xterm.js answers that.
+      if text.contains("\u{1b}[6n") {
+        writer.write_all(b"\x1b[1;1R").unwrap();
       }
-      out.push_str(&String::from_utf8_lossy(&buf[..n]));
-      if out.contains("pty-42") {
-        break;
-      }
+      out.push_str(&text);
     }
     let _ = child.kill();
+    out
+  }
+
+  #[test]
+  fn shell_runs_a_command_in_a_pty() {
+    // The sum shows that the shell ran it, and didn't only echo what was typed.
+    let out = typed_into_a_terminal("echo pty-$((40+2))\r", "pty-42");
+    assert!(out.contains("pty-42"), "output was: {out}");
+  }
+
+  #[test]
+  #[cfg(unix)]
+  fn runs_a_command_longer_than_a_typed_line() {
+    let typed = typed_command(&format!("printf %s '{}' | wc -c; echo pty-$((40+2))", "x".repeat(3000)), 0).unwrap();
+    assert!(typed.len() < TYPED_LIMIT);
+    let out = typed_into_a_terminal(&typed, "pty-42");
     assert!(out.contains("3000"), "output was: {out}");
     let file = typed.trim().trim_start_matches("source '").trim_end_matches('\'');
     assert!(!std::path::Path::new(file).exists());
   }
 
   #[test]
-  #[cfg(unix)]
-  fn shell_runs_a_command_in_a_pty() {
-    let pair = native_pty_system()
-      .openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })
-      .unwrap();
-    let mut child = pair.slave.spawn_command(shell_command()).unwrap();
-    drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader().unwrap();
-    let mut writer = pair.master.take_writer().unwrap();
-    writer.write_all(b"echo pty-$((40+2))\rexit\r").unwrap();
-    let mut out = String::new();
-    let mut buf = [0u8; 4096];
-    while let Ok(n) = reader.read(&mut buf) {
-      if n == 0 {
-        break;
-      }
-      out.push_str(&String::from_utf8_lossy(&buf[..n]));
-      if out.contains("pty-42") {
-        break;
-      }
-    }
-    let _ = child.kill();
-    assert!(out.contains("pty-42"), "output was: {out}");
+  #[cfg(windows)]
+  fn runs_a_command_as_long_as_a_bug_report() {
+    let typed = typed_command(&format!("echo \"pty-$('{}'.Length + 2)\"", "x".repeat(4000)), 0).unwrap();
+    let out = typed_into_a_terminal(&typed, "pty-4002");
+    assert!(out.contains("pty-4002"), "output was: {out}");
   }
 }
