@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 
 /** The parts of Settings another screen can open directly. "company" holds cash and monthly expenses. */
 export type SettingsPart = "gmail" | "stripe" | "github" | "mercury" | "calendar" | "company" | "ai" | "apps";
@@ -19,6 +19,7 @@ const KEY_FIELD: Partial<Record<SettingsPart, string>> = {
 /** Scrolls Settings to the part named in the address, and puts the focus there. */
 export function useOpenSettingsPart() {
   const [params] = useSearchParams();
+  const { key } = useLocation(); // changes when the same part is asked for again
   const part = params.get("open") as SettingsPart | null;
   useEffect(() => {
     if (!part) return;
@@ -32,5 +33,5 @@ export function useOpenSettingsPart() {
       el.focus({ preventScroll: true });
     }, 100);
     return () => window.clearInterval(timer);
-  }, [part]);
+  }, [part, key]);
 }

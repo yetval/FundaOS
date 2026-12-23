@@ -7,12 +7,12 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | Feature | What it does | Uses |
 | --- | --- | --- |
 | A view for each role | The CEO, the founding engineer and go-to-market each have their own boards, top bar, brief and suggested questions. Switch at the top of the app | Everything |
-| Customizable home | Boards of panels you add, drag, resize, rename, copy and remove, with undo. Make one board or several, and switch in one click. Track your own to-dos and numbers. Pick your kind of business and it starts with the panels that fit (SaaS, dev tools, AI, marketplace, e-commerce, hardware, services) | Everything |
-| Terminal panel | A real terminal inside the app. One click starts Claude Code, Codex, Gemini CLI or a shell in any folder, using the tools and sign-ins already on your computer. Keeps running while you switch screens | Your computer |
+| Customizable home | Boards of cards you add, drag, resize, rename, copy and remove, with undo. Make one board or several, and switch in one click. Track your own to-dos and numbers. Pick your kind of business and it starts with the cards that fit (SaaS, dev tools, AI, marketplace, e-commerce, hardware, services) | Everything |
+| Terminal card | A real terminal inside the app. One click starts Claude Code, Codex, Gemini CLI or a shell in any folder, using the tools and sign-ins already on your computer. Keeps running while you switch screens | Your computer |
 | Morning brief | Ranked list of what needs you today, with your meetings and what changed since the last one. Written for your local day by the time you open the app, and again on demand | Everything |
 | Smart inbox | Triages email into Urgent / Reply / FYI, drafts replies with Stripe and GitHub context, sends on approval (⌘↵). Snooze (S), search all mail (/), see what was sent, and reword a draft in one click | Gmail |
 | Command bar (⌘K) | Ask anything about the business; the agent calls tools and cites sources | Everything |
-| Revenue panel | MRR and weekly change, new customers, churn, runway | Stripe + your cash number |
+| Revenue card | MRR and weekly change, new customers, churn, runway | Stripe + your cash number |
 | Automated runway | Cash across your Mercury accounts, what you spend in an average month, and where that is heading over the next six. The runway page plans hires, growth, one-off costs and a raise month by month | Mercury |
 | Raise | Which round you're on, its target, who is likely to invest and where each conversation stands, read from your email. Correct anything, and it stays corrected | Gmail |
 | Issues, leads and AI tokens | Sites that are down, bugs customers reported and open GitHub issues for the engineer. People asking about price or a demo for go-to-market. Tokens left of a monthly budget | Gmail, GitHub, Stripe |
@@ -216,4 +216,4 @@ See `.env.example` for every setting. Notable ones:
 
 ## Next, after the pitch
 
-Shared team workspace and inbox (today the views belong to one account), runway from other banks, more panels (cap table, hiring pipeline), a folder picker for terminals, cap table connectors, proactive agents with an approval queue, mobile companion, schema migrations (Alembic), and signed installers with auto-update.
+Shared team workspace and inbox (today the views belong to one account), runway from other banks, more cards (cap table, hiring pipeline), a folder picker for terminals, cap table connectors, proactive agents with an approval queue, mobile companion, schema migrations (Alembic), and signed installers with auto-update.

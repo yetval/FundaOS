@@ -52,6 +52,7 @@ export default function CommandBar() {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const [problem, setProblem] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -82,6 +83,7 @@ export default function CommandBar() {
     if (commandOpen) {
       setQuery("");
       setIndex(0);
+      setProblem("");
       inputRef.current?.focus();
       const onKey = (e: KeyboardEvent) => e.key === "Escape" && setCommandOpen(false);
       window.addEventListener("keydown", onKey);
@@ -98,9 +100,19 @@ export default function CommandBar() {
   function run(i: number) {
     const opt = options[i];
     if (!opt) return;
+    if (opt.kind === "nav" && opt.role) {
+      setProblem("");
+      void switchRole(opt.role).then(
+        () => {
+          setCommandOpen(false);
+          navigate(opt.to);
+        },
+        (e: Error) => setProblem(e.message),
+      );
+      return;
+    }
     setCommandOpen(false);
     if (opt.kind === "ask") void ask(opt.label);
-    else if (opt.kind === "nav" && opt.role) void switchRole(opt.role).then(() => navigate(opt.to), () => undefined);
     else navigate(opt.to);
   }
 
@@ -157,16 +169,21 @@ export default function CommandBar() {
               />
               <Kbd>esc</Kbd>
             </div>
+            {problem && (
+              <p role="alert" className="px-5 pb-2 text-sm text-bad">
+                {problem}
+              </p>
+            )}
             <div ref={listRef} id="command-options" role="listbox" aria-label="Commands" className="max-h-[56vh] overflow-y-auto p-2">
               {options.map((opt, i) => {
                 const Icon = opt.icon;
                 const heading = i === 0 || options[i - 1].kind !== opt.kind;
                 return (
-                  <div key={opt.label} role="presentation">
+                  <div key={`${opt.kind}-${i}`} role="presentation">
                   {heading && (
                     <div role="presentation" className={cn("px-3 pb-1 text-xs text-subtle", i === 0 ? "pt-1" : "pt-3")}>
                       {HEADING[opt.kind]}
-                      {opt.kind === "ask" && aiOff && ". Answers need an AI key, which you add in Settings"}
+                      {opt.kind === "ask" && aiOff && ". Answers need an AI model, which you set up under AI models"}
                     </div>
                   )}
                   <button

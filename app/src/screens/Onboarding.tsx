@@ -200,7 +200,7 @@ export default function Onboarding() {
               <>
                 <Title>What kind of company is it?</Title>
                 <p className="text-sm text-muted">
-                  {again ? "Boards you already have stay as they are. This changes which panels are suggested." : "We'll set up your home board with the panels that fit. You can add, move and remove any of them later."}
+                  {again ? "Boards you already have stay as they are. This changes which cards are suggested." : "We'll set up your home board with the cards that fit. You can add, move and remove any of them later."}
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   {BUSINESS_TYPES.map((b) => (
@@ -305,7 +305,8 @@ function Money({ cash, setCash, expenses, setExpenses, toLink }: { cash: string;
       <>
         <Title>Your runway works itself out.</Title>
         <p className="text-sm leading-relaxed text-muted">
-          {runwaySource(metrics)}: {money(metrics.cash_on_hand)} in the bank and {money(metrics.monthly_expenses)} spent in an average month.{" "}
+          {runwaySource(metrics)}: {money(metrics.cash_on_hand)} in the bank, {money(metrics.monthly_expenses)} spent in an average month
+          {metrics.net_burn && metrics.net_burn > 0 ? `, and ${money(metrics.net_burn)} of that not covered by what comes in` : ""}.{" "}
           {metrics.runway_months !== null ? `That's ${metrics.runway_months} months.` : "Money in covers money out."} It updates as you spend.
         </p>
       </>
