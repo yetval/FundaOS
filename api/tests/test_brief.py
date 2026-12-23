@@ -225,3 +225,7 @@ async def test_a_brief_belongs_to_the_day_its_facts_are_from(founder, real_mode,
     monkeypatch.setattr(llm, "available", lambda: True)
     monkeypatch.setattr(llm, "parse", slow)
     assert (await brief.today(db, user, 0)).created_at <= asked[0]
+
+
+def test_an_overdrawn_account_has_no_runway_rather_than_a_negative_one():
+    assert metrics.bank_runway({"cash": -5_000, "net_burn": 10_000})["runway_months"] == 0

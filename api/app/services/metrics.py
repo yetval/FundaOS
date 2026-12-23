@@ -17,7 +17,7 @@ def bank_runway(bank: dict[str, Any]) -> dict[str, Any]:
     net_burn = bank.get("net_burn") or 0
     if net_burn <= 0:
         return {"runway_months": None, "net_burn": round(net_burn, 2), "note": "Money in covers money out (default alive)."}
-    return {"runway_months": round(bank["cash"] / net_burn, 1), "net_burn": round(net_burn, 2)}
+    return {"runway_months": round(max(0, bank["cash"]) / net_burn, 1), "net_burn": round(net_burn, 2)}
 
 
 def _reason(exc: BaseException, name: str) -> str:
