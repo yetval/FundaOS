@@ -14,6 +14,7 @@ from ..agent.agent import system_prompt
 from ..integrations import github, gmail
 from ..integrations.client import NotConnected, ProviderError
 from ..models import Email, InvestorUpdate, User
+from .inbox import AlreadySent
 from .metrics import business_metrics
 
 
@@ -91,7 +92,23 @@ async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
     return update
 
 
+_sending: set[int] = set()
+
+
 async def send(db: AsyncSession, user: User, update: InvestorUpdate) -> InvestorUpdate:
+    if update.id in _sending:
+        raise AlreadySent("This update is already being sent")
+    _sending.add(update.id)
+    try:
+        await db.refresh(update)
+        if update.status == "sent":
+            raise AlreadySent("Already sent")
+        return await _send(db, user, update)
+    finally:
+        _sending.discard(update.id)
+
+
+async def _send(db: AsyncSession, user: User, update: InvestorUpdate) -> InvestorUpdate:
     recipients = gmail.valid_addresses(update.recipients or [])
     if not recipients:
         raise ValueError("Add at least one investor email address")

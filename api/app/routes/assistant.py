@@ -138,6 +138,8 @@ async def send_update(update_id: int, user: User = Depends(current_user), db: As
     u = await _update(db, user, update_id)
     if u.status == "sent":
         raise HTTPException(status_code=409, detail="Already sent")
+    except update_service.AlreadySent as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     try:
         u = await update_service.send(db, user, u)
     except ValueError as exc:
