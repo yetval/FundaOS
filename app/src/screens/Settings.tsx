@@ -135,6 +135,7 @@ export default function Settings() {
             <label className="text-xs text-subtle">
               Monthly expenses (USD)
               <input className={`${input} mt-1`} value={form.monthly_expenses} onChange={set("monthly_expenses")} inputMode="decimal" />
+              <span className="mt-1 block">If your sales don't go through Stripe, take what you earn in a month off this.</span>
             </label>
             <label className="col-span-2 text-xs text-subtle">
               Investor emails (for the monthly update)

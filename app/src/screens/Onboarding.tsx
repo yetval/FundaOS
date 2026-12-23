@@ -23,6 +23,9 @@ function Field({ label, children, hint }: { label: string; children: React.React
 
 const input = "w-full rounded-xl border border-base bg-base px-4 py-2.5 text-sm text-fg focus:border-accent focus:outline-none";
 
+/** For a step without a field of its own to start in. Kept outside, so it only runs when the step opens. */
+const startHere = (el: HTMLElement | null) => el?.focus();
+
 export default function Onboarding() {
   const { me, setMe, refreshMe } = useApp();
   const [step, setStep] = useState(0);
@@ -96,6 +99,12 @@ export default function Onboarding() {
             exit={{ opacity: 0, x: -12 }}
             transition={{ duration: 0.2 }}
             className="space-y-5"
+            onKeyDown={(e) => {
+              // The key fields have their own form, where Enter saves.
+              if (e.key !== "Enter" || step === 2 || busy || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement)) return;
+              e.preventDefault();
+              void next();
+            }}
           >
             {step === 0 && (
               <>
@@ -110,13 +119,14 @@ export default function Onboarding() {
             )}
             {step === 1 && (
               <>
-                <h1 className="text-2xl font-semibold text-fg">What kind of company is it?</h1>
+                <h1 ref={startHere} tabIndex={-1} className="text-2xl font-semibold text-fg outline-none">What kind of company is it?</h1>
                 <p className="text-sm text-muted">We'll set up your home board with the panels that fit. You can add, move and remove any of them later.</p>
                 <div className="grid grid-cols-2 gap-2">
                   {BUSINESS_TYPES.map((b) => (
                     <button
                       key={b.id}
                       onClick={() => setBusiness(b.id)}
+                      aria-pressed={business === b.id}
                       className={cn(
                         "rounded-xl border px-3 py-2.5 text-left transition-colors",
                         business === b.id ? "border-[rgb(var(--fg-3))] bg-base-3" : "border-transparent bg-base-2 hover:bg-base-3",
@@ -131,7 +141,7 @@ export default function Onboarding() {
             )}
             {step === 2 && (
               <>
-                <h1 className="text-2xl font-semibold text-fg">Connect your accounts.</h1>
+                <h1 ref={startHere} tabIndex={-1} className="text-2xl font-semibold text-fg outline-none">Connect your accounts.</h1>
                 <p className="text-sm text-muted">
                   {usingLocal()
                     ? "Paste what you have. Gmail and Calendar fill most of your home board. All of it is optional, and you can do this later in Settings."
@@ -143,19 +153,19 @@ export default function Onboarding() {
             {step === 3 && (
               <>
                 <h1 className="text-2xl font-semibold text-fg">Which website should we watch?</h1>
-                <Field label="Website or API address" hint="Checked every minute. You'll hear about outages in your brief.">
-                  <input className={input} value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://yourstartup.com" />
+                <Field label="Website or API address" hint="Checked every minute. You'll hear about outages in your brief. Leave it empty to skip.">
+                  <input className={input} value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://yourstartup.com" autoFocus />
                 </Field>
               </>
             )}
             {step === 4 && (
               <>
-                <h1 className="text-2xl font-semibold text-fg">Runway math.</h1>
-                <p className="text-sm text-muted">{usingLocal() ? "Stays on this computer." : "Stays on your server."} Runway = cash ÷ (monthly expenses − MRR).</p>
+                <h1 className="text-2xl font-semibold text-fg">How long will your cash last?</h1>
+                <p className="text-sm text-muted">{usingLocal() ? "Stays on this computer." : "Stays on your server."} Leave both empty to skip.</p>
                 <Field label="Cash in the bank (USD)">
-                  <input className={input} value={cash} onChange={(e) => setCash(e.target.value)} placeholder="1,200,000" inputMode="decimal" />
+                  <input className={input} value={cash} onChange={(e) => setCash(e.target.value)} placeholder="1,200,000" inputMode="decimal" autoFocus />
                 </Field>
-                <Field label="Monthly expenses (USD)">
+                <Field label="Monthly expenses (USD)" hint="If your sales don't go through Stripe, take what you earn in a month off this.">
                   <input className={input} value={expenses} onChange={(e) => setExpenses(e.target.value)} placeholder="85,000" inputMode="decimal" />
                 </Field>
               </>
@@ -163,8 +173,8 @@ export default function Onboarding() {
             {step === 5 && (
               <>
                 <h1 className="text-2xl font-semibold text-fg">Who gets your investor update?</h1>
-                <Field label="Investor emails" hint="Separate with commas. You'll review every update before it sends.">
-                  <textarea className={input} rows={3} value={investors} onChange={(e) => setInvestors(e.target.value)} />
+                <Field label="Investor emails" hint="Separate with commas. You'll review every update before it sends. No investors? Leave it empty.">
+                  <textarea className={input} rows={3} value={investors} onChange={(e) => setInvestors(e.target.value)} autoFocus />
                 </Field>
               </>
             )}
