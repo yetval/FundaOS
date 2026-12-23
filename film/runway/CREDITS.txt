@@ -1,0 +1,3 @@
+Asphalt Track by Poly Haven, CC0. https://polyhaven.com/a/asphalt_track
+Files: asphalt_track_diff_2k.jpg, asphalt_track_nor_gl_2k.jpg, asphalt_track_rough_2k.jpg (from https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_track/)
+Everything else (runway markings, lights, plane, sky, mist, spray) is procedural, made for this film.

@@ -1,0 +1,1 @@
+No third-party assets. card.png is a placeholder drawn by make_card.py.

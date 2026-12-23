@@ -1,0 +1,1 @@
+SKY world: no third-party assets. Clouds, sky, stars and paper are procedural (bake/cloud.c, bake/bake.py, scene.py). No HDRIs or textures downloaded.

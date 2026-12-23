@@ -1,0 +1,1 @@
+GATE world: no third-party assets. All geometry and texture maps are generated in scene.py.
