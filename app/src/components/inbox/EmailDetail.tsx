@@ -346,7 +346,7 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
               maxLength={20000}
               rows={10}
               placeholder="Write a reply…"
-              className={cn("block w-full resize-y bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none", drafts > 0 && "appear")}
+              className={cn("block w-full resize-y [@media(max-height:740px)]:h-36 bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none", drafts > 0 && "appear")}
             />
           )}
           <RewriteBar

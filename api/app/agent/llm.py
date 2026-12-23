@@ -5,7 +5,7 @@ from functools import lru_cache
 from typing import TypeVar
 
 from anthropic import APIError, APITimeoutError, AsyncAnthropic, AuthenticationError, PermissionDeniedError, RateLimitError
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from ..config import get_settings
 
@@ -72,16 +72,19 @@ def model() -> str:
 
 async def parse(system: str, prompt: str, schema: type[T], *, effort: str = "low") -> T:
     """One structured-output call that returns a validated instance of `schema`."""
-    response = await client().beta.messages.parse(
-        model=model(),
-        max_tokens=16000,
-        system=system,
-        messages=[{"role": "user", "content": prompt}],
-        output_format=schema,
-        output_config={"effort": effort},
-        betas=[FALLBACK_BETA],
-        fallbacks="default",
-    )
+    try:
+        response = await client().beta.messages.parse(
+            model=model(),
+            max_tokens=16000,
+            system=system,
+            messages=[{"role": "user", "content": prompt}],
+            output_format=schema,
+            output_config={"effort": effort},
+            betas=[FALLBACK_BETA],
+            fallbacks="default",
+        )
+    except ValidationError as exc:  # cut off or malformed
+        raise NoAnswer("Unreadable structured output") from exc
     if response.stop_reason == "refusal":
         raise Refused("The model declined this request")
     parsed = response.parsed_output

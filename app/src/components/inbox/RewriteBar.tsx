@@ -34,25 +34,29 @@ export default function RewriteBar({
         <Button className={small} disabled={blocked} aria-describedby={why} onClick={() => void onRun("warmer")}>
           Warmer
         </Button>
-        <form
-          className="min-w-40 flex-1"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!blocked && instruction.trim()) void onRun("custom", instruction.trim()).then((ok) => ok && setInstruction(""));
-          }}
-        >
-          <input
-            aria-label="Say what to change"
-            aria-describedby={why}
-            value={instruction}
-            onChange={(e) => setInstruction(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
-            disabled={Boolean(off)}
-            maxLength={300}
-            placeholder="Or say what to change, like “say we ship it Friday”"
-            className="w-full rounded-md bg-transparent px-2 py-1 text-xs text-fg outline-none placeholder:text-subtle focus:bg-base-3 disabled:opacity-50"
-          />
-        </form>
+        {off ? (
+          <span id="rewrite-off" className="pl-1.5 text-xs text-subtle">
+            {off}
+          </span>
+        ) : (
+          <form
+            className="min-w-40 flex-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!blocked && instruction.trim()) void onRun("custom", instruction.trim()).then((ok) => ok && setInstruction(""));
+            }}
+          >
+            <input
+              aria-label="Say what to change"
+              value={instruction}
+              onChange={(e) => setInstruction(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
+              maxLength={300}
+              placeholder="Or say what to change, like “say we ship it Friday”"
+              className="w-full rounded-md bg-transparent px-2 py-1 text-xs text-fg outline-none placeholder:text-subtle focus:bg-base-3"
+            />
+          </form>
+        )}
         {busy ? (
           <span role="status" className="flex items-center gap-2 text-xs text-subtle">
             <Spinner className="h-3 w-3" /> Rewriting…
@@ -68,11 +72,6 @@ export default function RewriteBar({
           )
         )}
       </div>
-      {off && (
-        <div id="rewrite-off" className="mt-1 text-[11px] text-subtle">
-          {off}
-        </div>
-      )}
     </div>
   );
 }
