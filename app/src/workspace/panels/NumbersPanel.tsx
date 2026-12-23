@@ -1,5 +1,5 @@
 import { Pencil, Plus } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 import { putBackItems } from "../boards";
 import { newPanelId } from "../catalog";
@@ -27,20 +27,28 @@ const field =
 const quiet = "rounded-md px-2 py-1 text-[12px] text-subtle hover:bg-base-3 hover:text-fg";
 const solid = "rounded-md bg-base-3 px-2.5 py-1 text-[12px] font-medium text-fg hover:bg-base-4";
 
+/** A form can open below the edge of a small panel. Kept outside, so it only runs when the form opens. */
+const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
 export function NumbersPanel({ panel, setConfig, offerUndo }: PanelProps) {
   const numbers = readNumbers(panel.config);
   const [adding, setAdding] = useState(false);
+  const [fresh, setFresh] = useState<string | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
 
   const save = (next: OwnNumber[]) => setConfig({ numbers: trim(next) });
 
   function add(patch: NumberSettings) {
-    save([...numbers, { id: newPanelId("number"), points: [], ...patch }]);
+    const id = newPanelId("number");
+    save([...numbers, { id, points: [], ...patch }]);
+    setFresh(id);
     setAdding(false);
   }
 
   function remove(n: OwnNumber) {
     offerUndo(`${n.name} removed`, (config) => ({ numbers: trim(putBackItems(numbers, readNumbers(config))) }));
     save(numbers.filter((x) => x.id !== n.id));
+    scroller.current?.focus();
   }
 
   if (numbers.length === 0) {
@@ -53,12 +61,13 @@ export function NumbersPanel({ panel, setConfig, offerUndo }: PanelProps) {
   }
 
   return (
-    <div className="h-full overflow-y-auto px-5 pb-4 pt-px">
+    <div ref={scroller} tabIndex={-1} className="h-full overflow-y-auto px-5 pb-4 pt-px outline-none">
       <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-6 gap-y-6">
         {numbers.map((n) => (
           <NumberTile
             key={n.id}
             number={n}
+            fresh={n.id === fresh}
             onChange={(patch) => save(numbers.map((x) => (x.id === n.id ? { ...x, ...patch } : x)))}
             onRemove={() => remove(n)}
           />
@@ -66,11 +75,11 @@ export function NumbersPanel({ panel, setConfig, offerUndo }: PanelProps) {
       </div>
       {adding ? (
         <div className="mt-5 max-w-sm">
-          <SettingsForm submit="Add number" onSubmit={add} onCancel={() => setAdding(false)} />
+          <SettingsForm submit="Add number" onSubmit={add} onCancel={() => (setAdding(false), setFresh("add"))} />
         </div>
       ) : (
         numbers.length < MAX_NUMBERS && (
-          <button onClick={() => setAdding(true)} className={cn(quiet, "-ml-2 mt-3 flex items-center gap-1.5")}>
+          <button autoFocus={fresh === "add"} onClick={() => setAdding(true)} className={cn(quiet, "-ml-2 mt-3 flex items-center gap-1.5")}>
             <Plus className="h-3.5 w-3.5" /> Add a number
           </button>
         )
@@ -79,11 +88,24 @@ export function NumbersPanel({ panel, setConfig, offerUndo }: PanelProps) {
   );
 }
 
-function NumberTile({ number: n, onChange, onRemove }: { number: OwnNumber; onChange: (patch: Partial<OwnNumber>) => void; onRemove: () => void }) {
+function NumberTile({
+  number: n,
+  fresh,
+  onChange,
+  onRemove,
+}: {
+  number: OwnNumber;
+  /** Just added, so its first value comes next. */
+  fresh: boolean;
+  onChange: (patch: Partial<OwnNumber>) => void;
+  onRemove: () => void;
+}) {
   const [mode, setMode] = useState<"show" | "value" | "settings">("show");
+  const used = useRef(false);
   const last = n.points[n.points.length - 1];
   const moved = change(n);
   const due = last && daysSince(last[0]) >= 7;
+  if (mode !== "show") used.current = true; // the button takes the focus back when its form closes
 
   if (mode === "settings") {
     return (
@@ -142,7 +164,7 @@ function NumberTile({ number: n, onChange, onRemove }: { number: OwnNumber; onCh
           onCancel={() => setMode("show")}
         />
       ) : (
-        <button onClick={() => setMode("value")} aria-label={`New value for ${n.name}`} className={cn(quiet, "-ml-2 mt-1.5 flex items-center gap-1.5 whitespace-nowrap")}>
+        <button autoFocus={fresh || used.current} onClick={() => setMode("value")} aria-label={`New value for ${n.name}`} className={cn(quiet, "-ml-2 mt-1.5 flex items-center gap-1.5 whitespace-nowrap")}>
           {due && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
           {last ? "New value" : "Add the first value"}
           {due && <span className="font-normal">· {daysSince(last[0])} days ago</span>}
@@ -202,8 +224,9 @@ function ValueForm({
 
   return (
     <form
+      ref={reveal}
       noValidate
-      className="mt-2"
+      className="mt-2 scroll-mb-3"
       onKeyDown={(e) => e.key === "Escape" && onCancel()}
       onSubmit={(e) => {
         e.preventDefault();
@@ -290,6 +313,7 @@ function SettingsForm({
 
   return (
     <form
+      ref={onCancel && reveal}
       onKeyDown={(e) => e.key === "Escape" && onCancel?.()}
       onSubmit={(e) => {
         e.preventDefault();
@@ -300,7 +324,7 @@ function SettingsForm({
           setError((err as Error).message);
         }
       }}
-      className="max-w-sm space-y-1.5"
+      className="max-w-sm scroll-mb-3 space-y-1.5"
     >
       <input
         autoFocus={Boolean(onCancel)}

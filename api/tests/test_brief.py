@@ -159,6 +159,11 @@ def test_quiet_day_names_only_what_was_checked():
     assert [i.title for i in out.items] == ["Revenue", "Connect Gmail", "Connect Google Calendar"]
 
 
+def test_a_shop_is_asked_for_mail_and_cash_before_stripe_and_never_for_github():
+    out = brief.fallback_brief(data(business="ecommerce", metrics={"mrr": None}, missing=["stripe", "gmail", "calendar", "company", "github"]))
+    assert [i.ref_id for i in out.items if i.kind == "connect"] == ["gmail", "calendar", "company", "stripe"]
+
+
 def test_changes_compare_like_with_like():
     now = {"mrr": 1100.0, "currency": "usd", "cash_on_hand": 500.0, "cash_source": "mercury"}
     assert brief.changes({"mrr": 1000.0, "currency": "usd", "cash": 900.0, "cash_source": "manual"}, now, 0) == ["MRR up $100 to $1,100."]

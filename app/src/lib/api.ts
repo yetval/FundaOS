@@ -235,6 +235,8 @@ export interface ChatTurn {
   role: "user" | "assistant";
   content: string;
   sources?: string[];
+  /** Not an answer: the server has no AI key. */
+  needsKey?: boolean;
 }
 
 export interface MeetingPrep {

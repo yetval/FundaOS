@@ -77,7 +77,7 @@ export function BoardBar({
               onDoubleClick={() => setEditing(b.id)}
               title={b.name}
               className={cn(
-                "max-w-44 shrink-0 truncate rounded-lg px-2.5 py-1 text-[13px] transition-colors duration-150",
+                "max-w-44 shrink-0 truncate -outline-offset-2 rounded-lg px-2.5 py-1 text-[13px] transition-colors duration-150",
                 b.id === doc.active ? "bg-base-3 text-fg" : "text-subtle hover:text-fg",
               )}
             >

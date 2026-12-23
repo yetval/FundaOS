@@ -42,12 +42,12 @@ export function AppProvider({ initialMe, children }: { initialMe: Me; children: 
         const { answer, sources } = await api.ask(q, history);
         setChat((c) => [...c, { role: "assistant", content: answer || "I couldn't find an answer.", sources }]);
       } catch (e) {
-        setChat((c) => [...c, { role: "assistant", content: `Sorry, that failed: ${(e as Error).message}` }]);
+        setChat((c) => [...c, { role: "assistant", content: `Sorry, that failed: ${(e as Error).message}`, needsKey: me?.server?.ai_enabled === false }]);
       } finally {
         setAsking(false);
       }
     },
-    [asking, chat],
+    [asking, chat, me?.server?.ai_enabled],
   );
 
   return (

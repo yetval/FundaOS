@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import ReactGridLayout, { useContainerWidth, verticalCompactor, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Button, ErrorNote, Kbd } from "../components/ui";
+import { Button, ErrorNote } from "../components/ui";
+import UndoToast from "../components/UndoToast";
 import { api, isOffline, type BusinessType, type WorkspacePanel } from "../lib/api";
 import { useApp } from "../lib/app";
 import { useKeys } from "../lib/keys";
@@ -80,6 +81,8 @@ const COMPONENTS: Record<string, ComponentType<PanelProps>> = {
   links: LinksPanel,
   terminal: TerminalPanel,
 };
+
+const TYPE_FIRST = new Set(["todo", "numbers", "notes", "ask"]);
 
 const FULL_PAGE: Record<string, string> = { inbox: "/inbox", systems: "/systems", investors: "/updates", runway: "/runway" };
 
@@ -321,8 +324,15 @@ export default function Home() {
     [board],
   );
 
-  const showPanel = (id: string) =>
-    window.setTimeout(() => document.getElementById(`panel-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
+  /** Brings a new panel into view, ready to type in when that is what it's for. */
+  const showPanel = (id: string, type: string) =>
+    window.setTimeout(() => {
+      const el = document.getElementById(`panel-${id}`);
+      const field = TYPE_FIRST.has(type) ? el?.querySelector<HTMLElement>("input, textarea") : null;
+      (field ?? el)?.focus({ preventScroll: true });
+      // The board is still growing to fit it. Scrolling now would stop short.
+      window.setTimeout(() => el?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 200);
+    }, 150);
 
   // ---- Panels ----
 
@@ -330,13 +340,13 @@ export default function Home() {
     const id = newPanelId(def.type);
     update((d) => changeBoard(d, d.active, (b) => addPanel(b, { id, type: def.type, title: null, config: {} }, def)));
     setSheet(null);
-    showPanel(id);
+    showPanel(id, def.type);
   }
 
   function duplicate(panel: WorkspacePanel) {
     const id = newPanelId(panel.type);
     update((d) => changeBoard(d, d.active, (b) => duplicatePanel(b, panel.id, id)));
-    showPanel(id);
+    showPanel(id, panel.type);
   }
 
   const patchPanel = (id: string, fn: (p: WorkspacePanel) => WorkspacePanel) => {
@@ -424,6 +434,7 @@ export default function Home() {
   function createBoard(name: string, from: BusinessType | null) {
     update((d) => addBoard(d, name, from ? buildWorkspace(from) : { panels: [], layout: [] }));
     setSheet(null);
+    window.setTimeout(() => document.getElementById(`tab-${docRef.current.active}`)?.focus(), 0);
   }
 
   async function changeBusiness(b: BusinessType) {
@@ -500,7 +511,7 @@ export default function Home() {
             className="flex h-60 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-base text-[13px] text-subtle transition-colors duration-150 hover:text-fg"
           >
             <LayoutGrid className="h-5 w-5" />
-            Your board is empty. Add the panels you check every day, like revenue, inbox or a terminal.
+            This board is empty. Add the panels you check every day, like to-dos, your numbers or your inbox.
           </button>
         )}
         {mounted && board.panels.length > 0 && (
@@ -515,7 +526,7 @@ export default function Home() {
             onLayoutChange={(next) => onLayoutChange(board.id, next)}
           >
             {board.panels.map((p) => (
-              <div key={p.id} id={`panel-${p.id}`}>
+              <div key={p.id} id={`panel-${p.id}`} tabIndex={-1} className="scroll-mb-20 outline-none">
                 <PanelFrame
                   panel={p}
                   onRemove={() => remove(p)}
@@ -530,24 +541,7 @@ export default function Home() {
         )}
       </div>
 
-      <AnimatePresence>
-        {removal && (
-          <motion.div
-            key="undo"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 4 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            role="status"
-            className="fixed bottom-6 left-8 z-10 flex max-w-[60vw] items-center gap-3 rounded-lg border border-base bg-base-3 py-1.5 pl-3 pr-1.5 text-[13px] text-fg shadow-[0_12px_32px_-8px_rgba(0,0,0,0.5)]"
-          >
-            <span className="truncate">{removal.label}</span>
-            <button onClick={undoLast} className="flex shrink-0 items-center gap-2 rounded-md px-2 py-1 text-muted hover:bg-base-4 hover:text-fg">
-              Undo <Kbd>Z</Kbd>
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <UndoToast label={removal?.label ?? null} onUndo={undoLast} />
     </div>
   );
 }

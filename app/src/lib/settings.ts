@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import type { Provider } from "./api";
 
 /** The parts of Settings another screen can open directly. "company" holds cash and monthly expenses. */
-export type SettingsPart = Provider | "company";
+export type SettingsPart = Provider | "company" | "ai";
 
 export const settingsLink = (part: SettingsPart) => `/settings?open=${part}`;
 
@@ -15,6 +15,7 @@ const KEY_FIELD: Partial<Record<SettingsPart, string>> = {
   mercury: "MERCURY_API_TOKEN",
   github: "GITHUB_TOKEN",
   company: "cash_on_hand",
+  ai: "ANTHROPIC_API_KEY",
 };
 
 /** Scrolls Settings to the part named in the address, and puts the focus there. */

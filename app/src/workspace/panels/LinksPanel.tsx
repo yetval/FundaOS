@@ -20,7 +20,7 @@ function normalize(url: string): string | null {
   }
 }
 
-export function LinksPanel({ panel, setConfig }: PanelProps) {
+export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
   const links = (Array.isArray(panel.config.links) ? panel.config.links : []) as QuickLink[];
   const [adding, setAdding] = useState(false);
   const [label, setLabel] = useState("");
@@ -36,18 +36,28 @@ export function LinksPanel({ panel, setConfig }: PanelProps) {
     setAdding(false);
   }
 
+  function remove(i: number) {
+    const gone = links[i];
+    offerUndo(`${gone.label} removed`, (config) => {
+      const now = (Array.isArray(config.links) ? config.links : []) as QuickLink[];
+      return { links: [...now.slice(0, i), gone, ...now.slice(i)] };
+    });
+    setConfig({ links: links.filter((_, j) => j !== i) });
+  }
+
   return (
-    <div className="flex h-full flex-col overflow-y-auto px-2 pb-3">
+    <div className="flex h-full flex-col overflow-y-auto px-3 pb-3">
       {links.map((l, i) => (
         <div key={`${l.url}-${i}`} className="group flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-base-3">
           <button onClick={() => void openExternal(l.url)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <ExternalLink className="h-3.5 w-3.5 shrink-0 text-subtle" />
-            <span className="truncate text-sm text-fg">{l.label}</span>
+            <span className="truncate text-[13px] text-fg">{l.label}</span>
           </button>
           <button
-            onClick={() => setConfig({ links: links.filter((_, j) => j !== i) })}
+            onClick={() => remove(i)}
             title="Remove link"
-            className="text-subtle opacity-0 hover:text-fg group-hover:opacity-100"
+            aria-label={`Remove ${l.label}`}
+            className="text-subtle opacity-0 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -74,17 +84,17 @@ export function LinksPanel({ panel, setConfig }: PanelProps) {
             placeholder="Name (optional)"
             className="w-full rounded-lg border border-base bg-base px-2.5 py-1.5 text-sm text-fg outline-none focus:border-accent"
           />
-          <div className="flex gap-2">
-            <button type="submit" className="text-xs font-medium text-fg">
+          <div className="flex gap-1">
+            <button type="submit" className="rounded-md bg-base-3 px-2.5 py-1 text-[12px] font-medium text-fg hover:bg-base-4">
               Add
             </button>
-            <button type="button" onClick={() => setAdding(false)} className="text-xs text-subtle">
+            <button type="button" onClick={() => setAdding(false)} className="rounded-md px-2 py-1 text-[12px] text-subtle hover:bg-base-3 hover:text-fg">
               Cancel
             </button>
           </div>
         </form>
       ) : (
-        <button onClick={() => setAdding(true)} className="mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-subtle hover:text-fg">
+        <button onClick={() => setAdding(true)} className="mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] text-subtle hover:text-fg">
           <Plus className="h-3.5 w-3.5" /> Add link
         </button>
       )}

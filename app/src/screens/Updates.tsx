@@ -63,7 +63,7 @@ export default function Updates() {
       <PageHeader
         title="Investor update"
         actions={
-          <Button variant="primary" onClick={generate} disabled={generating}>
+          <Button variant={current?.status === "draft" ? "secondary" : "primary"} onClick={generate} disabled={generating}>
             {generating ? "Writing…" : "Draft this month's update"}
           </Button>
         }

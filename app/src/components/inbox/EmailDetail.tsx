@@ -351,7 +351,7 @@ export default function EmailDetail({ id, aiEnabled, snoozing, setSnoozing, onDo
             />
           )}
           <RewriteBar
-            off={aiEnabled ? null : "Rewrites need an AI key on your server."}
+            off={!aiEnabled}
             disabled={!draft.trim() || drafting || sending || sent}
             busy={rewriting}
             onRun={rewrite}
