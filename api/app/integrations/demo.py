@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import Incident, Monitor, User
+from ..models import Brief, Incident, Monitor, User
 from .gmail import RawEmail
 
 COMPANY = "Lumen Labs"
@@ -112,6 +112,11 @@ def demo_stripe_metrics() -> dict[str, Any]:
         "churned_mrr_30d": 398.0,
         "currency": "usd",
     }
+
+
+def demo_new_customers(since: datetime) -> int:
+    """At the pace of 17 in 30 days, rounded up."""
+    return min(17, max(1, round((_now() - since).days * 17 / 30)))
 
 
 def demo_mercury() -> dict[str, Any]:
@@ -263,6 +268,17 @@ async def seed_user(db: AsyncSession, user: User) -> None:
                 "The container restarted on its own and the API recovered at 3:09 AM. PR #142 only "
                 "raised the export timeout, so large exports are still slow and this can happen again."
             ),
+        )
+    )
+    # Yesterday's brief, so today's can say what changed. One day of burn above today's cash.
+    db.add(
+        Brief(
+            user_id=user.id,
+            created_at=_ago(hours=24),
+            headline="Nothing urgent in your email, revenue and sites today.",
+            items=[],
+            facts={"mrr": 18_278.0, "cash": 1_453_120.0, "cash_source": "mercury", "currency": "usd", "missing": []},
+            written_by="rules",
         )
     )
     await db.commit()

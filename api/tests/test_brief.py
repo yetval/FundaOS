@@ -1,0 +1,185 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+from sqlalchemy import delete, func, select
+
+from app.agent import llm
+from app.config import get_settings
+from app.db import SessionLocal
+from app.integrations import calendar, github, mercury, stripe
+from app.integrations.demo import seed_user
+from app.models import Brief, Incident, Monitor, User
+from app.services import brief, inbox, metrics
+from app.worker import _brief_is_due
+
+from .conftest import AUTH
+
+
+@pytest.fixture
+async def founder(client):
+    """A founder with nothing connected and no sample data."""
+    async with SessionLocal() as db:
+        user = User(id=f"f-{datetime.now().timestamp()}", email="a@b.co", investor_emails=[], github_repos=[], onboarded=True)
+        db.add(user)
+        await db.commit()
+        yield db, user
+        for table in (Brief, Incident, Monitor):
+            await db.execute(delete(table).where(table.user_id == user.id))
+        await db.delete(user)
+        await db.commit()
+
+
+@pytest.fixture
+def real_mode(monkeypatch):
+    for name in ("demo_mode", "nango_host", "stripe_api_key", "github_token", "mercury_api_token"):
+        monkeypatch.setattr(get_settings(), name, None)
+
+
+def data(**kw):
+    m = {"connected": True, "error": None, "mrr": 1000.0, "mrr_change_pct": 0.0, "currency": "usd", "cash_on_hand": 9e5, "runway_months": 20.0, "net_burn": 45000.0}
+    base = {"emails": [], "metrics": m, "meetings": [], "incidents": [], "monitors": [], "github": None, "since_last_brief": None, "missing": [], "failed": []}
+    return {**base, **kw, "metrics": {**m, **kw.get("metrics", {})}}
+
+
+async def test_demo_brief_is_ready_on_first_open_without_ai_and_matches_the_sample(founder, monkeypatch):
+    db, user = founder
+
+    async def fail(*_, **__):
+        raise AssertionError("no AI on open")
+
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(llm, "parse", fail)
+    await seed_user(db, user)
+    b = await brief.today(db, user, 0)
+    titles = [i["title"] for i in b.items]
+    assert b.written_by == "rules" and b.headline == "2 things need you today."
+    assert titles[:2] == ["Reply to Priya Raman", "Reply to Dana Whitfield"]
+    since = next(i for i in b.items if i["title"] == "Since yesterday")
+    assert since["detail"] == "MRR up $142 to $18,420. Cash down $3,120 to $1,450,000. 1 new customer."
+
+
+def test_todays_brief_route(client):
+    b = client.post("/brief/today?tz_offset=-300", headers=AUTH).json()["brief"]
+    assert b["headline"] and b["written_by"]
+    assert client.post("/brief/today?tz_offset=-300", headers=AUTH).json()["brief"]["id"] == b["id"]
+
+
+async def test_windows_opening_together_share_one_brief_and_one_ai_call(founder, real_mode, monkeypatch):
+    db, user = founder
+    user.cash_on_hand, user.monthly_expenses = 100_000, 20_000
+    await db.commit()
+    calls = []
+
+    async def broken(*_, **__):
+        calls.append(1)
+        await asyncio.sleep(0.02)
+        raise ValueError("not JSON")
+
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(llm, "parse", broken)
+
+    async def window():
+        async with SessionLocal() as own:
+            return (await brief.today(own, await own.get(User, user.id), 0)).id
+
+    ids = await asyncio.gather(*(window() for _ in range(5)))
+    assert len(set(ids)) == 1 and len(calls) == 1
+    assert await window() == ids[0] and len(calls) == 1
+    b = await brief.latest(db, user)
+    assert b.written_by == "ai_failed" and b.items[0]["title"] == "5.0 months of runway left"
+
+
+async def test_a_new_brief_when_the_founders_day_turns(founder, real_mode):
+    db, user = founder
+    now = datetime.now(timezone.utc)
+    # A zone where the day began about an hour ago.
+    offset = -(now.hour * 60 + now.minute) + 60
+    offset += 24 * 60 if offset < -720 else 0
+    db.add(Brief(user_id=user.id, created_at=now - timedelta(hours=2), headline="Old", items=[]))
+    await db.commit()
+    assert (await brief.latest(db, user)).headline == "Old"
+    first = await brief.today(db, user, offset)
+    assert first.headline != "Old"
+    assert (await brief.today(db, user, offset)).id == first.id
+    assert (await db.execute(select(func.count()).select_from(Brief).where(Brief.user_id == user.id))).scalar() == 2
+
+
+async def test_nothing_connected_says_what_to_connect_and_costs_no_ai(founder, real_mode, monkeypatch):
+    db, user = founder
+
+    async def fail(*_, **__):
+        raise AssertionError("nothing to write about")
+
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(llm, "parse", fail)
+    b = await brief.today(db, user, 0)
+    assert "urgent" not in b.headline.lower() and b.written_by == "rules"
+    assert [i["ref_id"] for i in b.items] == ["stripe", "gmail", "calendar", "company", "github"]
+    # Once one of them is there, the brief stops asking for it.
+    user.cash_on_hand, user.monthly_expenses = 1_000_000, 20_000
+    await db.commit()
+    again = await brief.today(db, user, 0)
+    assert again.id != b.id and "company" not in [i["ref_id"] for i in again.items]
+    assert (await brief.today(db, user, 0)).id == again.id
+
+
+async def test_offline_accounts_are_not_reported_as_good_news(founder, real_mode, monkeypatch):
+    db, user = founder
+
+    async def offline(*_, **__):
+        raise httpx.ConnectError("no internet")
+
+    for module, name in ((stripe, "metrics"), (mercury, "summary"), (github, "recent_activity"), (calendar, "today"), (inbox, "sync")):
+        monkeypatch.setattr(module, name, offline)
+    b = await brief.today(db, user, 0)
+    assert b.headline == "Your accounts didn't answer just now."
+    assert [i["kind"] for i in b.items] == ["other"]
+    assert (await brief.today(db, user, 0)).id == b.id  # not written again on every open
+    m = await metrics.business_metrics(user)
+    assert m["connected"] and m["error"] == "Stripe didn't answer. Try again in a moment." and "Mercury" in m["bank_error"]
+
+
+def test_ranking():
+    email = {"id": "e", "from": "Ann", "from_email": "ann@x.co", "subject": "Broken", "lane": "urgent", "summary": None}
+    down = {"id": "1", "site": "API", "started": "3:02 AM", "minutes_down": 9, "resolved": False, "cause": "HTTP 503", "summary": None}
+    meeting = {"title": "Ann sync", "at": "2:00 PM", "with": ["Ann"], "emails": ["ann@x.co"]}
+    out = brief.fallback_brief(data(emails=[{**email, "lane": "reply", "id": "r"}, email], incidents=[down], meetings=[meeting], metrics={"runway_months": 4.0, "mrr_change_pct": -3.0}))
+    assert [i.title for i in out.items] == ["API is down", "Reply to Ann", "4.0 months of runway left", "MRR is down 3.0% this week", "1 meeting today", "1 person is waiting on a reply"]
+    assert out.items[1].detail == "Broken. You meet at 2:00 PM."
+    assert out.headline == "3 things need you today."
+
+
+def test_quiet_day_names_only_what_was_checked():
+    out = brief.fallback_brief(data(missing=["gmail", "calendar", "github"]))
+    assert out.headline == "Nothing urgent in your revenue and cash today."
+    assert [i.title for i in out.items] == ["Revenue", "Connect Gmail", "Connect Google Calendar"]
+
+
+def test_changes_compare_like_with_like():
+    now = {"mrr": 1100.0, "currency": "usd", "cash_on_hand": 500.0, "cash_source": "mercury"}
+    assert brief.changes({"mrr": 1000.0, "currency": "usd", "cash": 900.0, "cash_source": "manual"}, now, 0) == ["MRR up $100 to $1,100."]
+    assert brief.changes({"mrr": 1100.0, "currency": "usd", "cash": 900.0, "cash_source": "mercury"}, now, 2) == ["Cash down $400 to $500.", "2 new customers."]
+    assert brief.changes({}, now, None) == []
+
+
+def test_background_brief_waits_for_the_founders_morning():
+    at = datetime(2026, 12, 22, 12, 30, tzinfo=timezone.utc)
+    assert not _brief_is_due(User(tz_offset=-480), 11, at)  # 4:30 AM
+    assert _brief_is_due(User(tz_offset=-300), 11, at)  # 7:30 AM
+    assert _brief_is_due(User(), 11, at) and not _brief_is_due(User(), 13, at)
+
+
+def test_runway_plan_is_saved(client):
+    assert client.get("/runway/plan", headers=AUTH).json() == {"plan": None}
+    plan = {
+        "hires": [{"id": "a", "name": "Engineer", "start": "2027-02", "monthly": 12000}],
+        "growth_pct": 5,
+        "one_off": None,
+        "raise": {"amount": 2_000_000, "month": "2027-09"},
+    }
+    assert client.put("/runway/plan", headers=AUTH, json=plan).status_code == 200
+    assert client.get("/runway/plan", headers=AUTH).json()["plan"] == plan
+    for bad in ({"growth_pct": 900}, {"hires": [{"id": "a", "start": "2027-13", "monthly": 1}]}, {"raise": {"amount": -5, "month": "2027-01"}}):
+        assert client.put("/runway/plan", headers=AUTH, json=bad).status_code == 422

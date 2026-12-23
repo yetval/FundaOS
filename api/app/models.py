@@ -45,6 +45,8 @@ class User(Base):
     onboarded: Mapped[bool] = mapped_column(Boolean, default=False)
     business_type: Mapped[str | None] = mapped_column(String(40))
     workspace: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    runway_plan: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    tz_offset: Mapped[int | None] = mapped_column(Integer)  # minutes east of UTC, from the app
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
@@ -117,6 +119,9 @@ class Brief(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
     headline: Mapped[str] = mapped_column(Text)
     items: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # That morning's numbers, so the next brief can say what changed, and which accounts were missing.
+    facts: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    written_by: Mapped[str | None] = mapped_column(String(16))  # ai | rules | ai_failed
 
 
 class InvestorUpdate(Base):

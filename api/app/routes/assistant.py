@@ -24,7 +24,7 @@ router = APIRouter(tags=["assistant"])
 def brief_out(b: Brief | None) -> dict | None:
     if b is None:
         return None
-    return {"id": b.id, "created_at": b.created_at.isoformat(), "headline": b.headline, "items": b.items}
+    return {"id": b.id, "created_at": b.created_at.isoformat(), "headline": b.headline, "items": b.items, "written_by": b.written_by}
 
 
 @router.get("/brief")
@@ -32,9 +32,26 @@ async def get_brief(user: User = Depends(current_user), db: AsyncSession = Depen
     return {"brief": brief_out(await brief_service.latest(db, user))}
 
 
+async def _founder_offset(db: AsyncSession, user: User, tz_offset: int | None) -> int:
+    """Minutes east of UTC. Remembered, so the background job can write the brief before the founder wakes up."""
+    if tz_offset is None:
+        return user.tz_offset or 0
+    offset = max(-14 * 60, min(14 * 60, tz_offset))
+    if user.tz_offset != offset:
+        user.tz_offset = offset
+        await db.commit()
+    return offset
+
+
+@router.post("/brief/today")
+async def todays_brief(tz_offset: int | None = None, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """The brief for the founder's local day, written now if there isn't one. Safe to call as often as you like."""
+    return {"brief": brief_out(await brief_service.today(db, user, await _founder_offset(db, user, tz_offset)))}
+
+
 @router.post("/brief/refresh")
-async def refresh_brief(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    return {"brief": brief_out(await brief_service.generate(db, user))}
+async def refresh_brief(tz_offset: int | None = None, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    return {"brief": brief_out(await brief_service.rewrite(db, user, await _founder_offset(db, user, tz_offset)))}
 
 
 class Turn(BaseModel):
