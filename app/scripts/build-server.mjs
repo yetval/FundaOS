@@ -41,6 +41,10 @@ rmSync(work, { recursive: true, force: true });
 rmSync(out, { recursive: true, force: true });
 mkdirSync(work, { recursive: true });
 
+// cryptography has no ready-made download for Intel Macs, so pip compiles it there. OpenSSL goes inside it,
+// because the packed server would otherwise hand it Python's older copy, and it wouldn't start.
+if (process.platform === "darwin" && process.arch === "x64") process.env.OPENSSL_STATIC = "1";
+
 const venvPython = join(venv, windows ? "Scripts/python.exe" : "bin/python");
 run(python, ["-m", "venv", venv], "Preparing Python");
 run(venvPython, ["-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements-local.txt", "pyinstaller==6.22.3"], "Installing what the server needs");
