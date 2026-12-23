@@ -1,4 +1,4 @@
-import { FolderOpen, Play, RotateCcw, Square, SquareTerminal } from "lucide-react";
+import { ArrowLeft, FolderOpen, Play, RotateCcw, Square, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
@@ -23,6 +23,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
   const [status, error] = state.split("|") as [terminals.TerminalStatus, string];
   const [custom, setCustom] = useState(cfg.preset === "custom" ? cfg.command ?? "" : "");
   const [cwd, setCwd] = useState(cfg.cwd ?? "");
+  const [leaving, setLeaving] = useState(false);
   const desktop = isDesktop();
   // Until the stack is known, or when the server is away, the usual ones are enough.
   const market = useAsync("market", () => api.market());
@@ -48,6 +49,16 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
 
   const showLauncher = status === "idle" || status === "error";
   const running = status === "running" || status === "starting";
+  useEffect(() => {
+    if (!running) setLeaving(false);
+  }, [running]);
+
+  /** Back to the list of what can be started here. Whatever runs is stopped first. */
+  function back() {
+    setLeaving(false);
+    setConfig({ autostart: false });
+    void terminals.reset(panel.id);
+  }
 
   return (
     <div className="relative flex h-full flex-col">
@@ -57,31 +68,40 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
           {running ? (label ?? (cfg.command || "Shell")) : status === "exited" ? "Stopped" : "Not running"}
           {cfg.cwd ? ` · ${cfg.cwd}` : ""}
         </span>
-        {running && (
-          <button onClick={() => void terminals.stop(panel.id)} title="Stop" className="rounded p-1 hover:bg-base-3 hover:text-fg">
+        {leaving ? (
+          <>
+            <span>Stop it and go back?</span>
+            <button type="button" autoFocus onClick={back} className="rounded bg-base-3 px-1.5 py-0.5 text-fg hover:bg-base-4">
+              Stop
+            </button>
+            <button type="button" onClick={() => setLeaving(false)} className="rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg">
+              Keep it running
+            </button>
+          </>
+        ) : (
+          !showLauncher && (
+            <button
+              type="button"
+              onClick={() => (running ? setLeaving(true) : back())}
+              title="Back to the list of agents and commands"
+              className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg"
+            >
+              <ArrowLeft className="h-3 w-3" /> Commands
+            </button>
+          )
+        )}
+        {status === "running" && !leaving && (
+          <button type="button" onClick={() => void terminals.stop(panel.id)} title="Stop" aria-label="Stop" className="rounded p-1 hover:bg-base-3 hover:text-fg">
             <Square className="h-3 w-3" />
           </button>
         )}
         {status === "exited" && (
-          <>
-            <button
-              onClick={() => void terminals.start(panel.id, { command: cfg.command, cwd: cfg.cwd })}
-              className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg"
-            >
-              <RotateCcw className="h-3 w-3" /> Restart
-            </button>
-            <button
-              onClick={() => {
-                setConfig({ autostart: false });
-                void terminals.dispose(panel.id).then(() => {
-                  if (host.current) terminals.attach(panel.id, host.current);
-                });
-              }}
-              className="rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg"
-            >
-              Change
-            </button>
-          </>
+          <button
+            onClick={() => void terminals.start(panel.id, { command: cfg.command, cwd: cfg.cwd })}
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg"
+          >
+            <RotateCcw className="h-3 w-3" /> Restart
+          </button>
         )}
       </div>
       <div className="relative min-h-0 flex-1 overflow-hidden px-4 pb-3">

@@ -33,6 +33,8 @@ interface Session {
   fit: FitAddon;
   host: HTMLDivElement;
   ptyId: number | null;
+  /** Counts the programs started here. What an earlier one still has to say is not about the one on screen. */
+  run: number;
   status: TerminalStatus;
   error: string | null;
   listeners: Set<() => void>;
@@ -83,7 +85,7 @@ function session(panelId: string): Session {
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(host);
-  s = { term, fit, host, ptyId: null, status: "idle", error: null, listeners: new Set(), resizeObserver: null };
+  s = { term, fit, host, ptyId: null, run: 0, status: "idle", error: null, listeners: new Set(), resizeObserver: null };
   const current = s;
   term.onData((data) => {
     if (current.ptyId !== null) void invokePty("pty_write", { id: current.ptyId, data });
@@ -151,12 +153,14 @@ export async function start(panelId: string, opts: { command?: string; cwd?: str
     return;
   }
   if (s.status === "running" || s.status === "starting") return;
+  const run = ++s.run;
   setStatus(s, "starting");
   refit(s);
   try {
     const { Channel } = await import("@tauri-apps/api/core");
     const channel = new Channel<PtyEvent>();
     channel.onmessage = (msg) => {
+      if (run !== s.run) return;
       if (msg.event === "output") s.term.write(msg.data);
       else {
         const finished = s.ptyId;
@@ -174,8 +178,8 @@ export async function start(panelId: string, opts: { command?: string; cwd?: str
       command: opts.command?.trim() || null,
       onEvent: channel,
     });
-    if (sessions.get(panelId) !== s) {
-      // The panel was removed for good while the program was starting.
+    if (sessions.get(panelId) !== s || run !== s.run) {
+      // The panel was removed for good, or went back to the start, while the program was starting.
       void invokePty("pty_kill", { id }).catch(() => undefined);
       return;
     }
@@ -183,6 +187,7 @@ export async function start(panelId: string, opts: { command?: string; cwd?: str
     setStatus(s, "running");
     s.term.focus();
   } catch (e) {
+    if (run !== s.run) return;
     setStatus(s, "error", e instanceof Error ? e.message : String(e));
   }
 }
@@ -191,9 +196,20 @@ export async function stop(panelId: string) {
   const s = sessions.get(panelId);
   if (!s || s.ptyId === null) return;
   const id = s.ptyId;
+  const run = ++s.run;
   s.ptyId = null;
   await invokePty("pty_kill", { id }).catch(() => undefined);
-  setStatus(s, "exited");
+  if (run === s.run) setStatus(s, "exited");
+}
+
+/** Stops the program and empties the terminal, so the panel can offer what to start again. */
+export async function reset(panelId: string) {
+  const s = sessions.get(panelId);
+  if (!s) return;
+  await stop(panelId);
+  s.run++; // also lets go of one that was still starting
+  s.term.reset();
+  setStatus(s, "idle");
 }
 
 /** Stops the program and forgets the panel's terminal for good. */
