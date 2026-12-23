@@ -5,6 +5,14 @@ const INVISIBLE = /[\u00ad\u034f\u200b-\u200d\u2060\ufeff]/g;
 
 const WROTE = /^On .{6,300}wrote:$/;
 
+const isQuoted = (line: string) => /^\s*>/.test(line);
+
+/** Whether something else follows a quoted line. */
+function answeredBelow(lines: string[]): boolean {
+  const first = lines.findIndex(isQuoted);
+  return first >= 0 && lines.slice(first).some((l) => l.trim() && !isQuoted(l));
+}
+
 /** Splits off the earlier messages a reply carries below it. Everything is kept, so nothing is ever lost. */
 export function splitQuoted(body: string): { text: string; quoted: string } {
   const lines = body
@@ -23,7 +31,7 @@ export function splitQuoted(body: string): { text: string; quoted: string } {
   if (at < 0) {
     at = lines.length;
     while (at > 0 && /^\s*(>|$)/.test(lines[at - 1])) at--;
-  } else if (lines.slice(at + 1).some((l, i, rest) => /^\s*>/.test(l) && rest.slice(i).some((x) => x.trim() && !/^\s*>/.test(x)))) {
+  } else if (answeredBelow(lines.slice(at + 1))) {
     // An answer typed between or below the quoted lines has to stay in view.
     at = lines.length;
   }
@@ -33,13 +41,19 @@ export function splitQuoted(body: string): { text: string; quoted: string } {
 
 export type Piece = string | { url: string; host: string };
 
+const END = ".,;:!?']}*";
+
 /** Finds web links, so they can be opened by a click. The full address stays on screen. */
 export function linkPieces(text: string): Piece[] {
   const out: Piece[] = [];
   let last = 0;
   for (const m of text.matchAll(/https?:\/\/[^\s<>"]+/gi)) {
-    let url = m[0].replace(/[.,;:!?'\]}*]+$/, "");
-    while (url.endsWith(")") && url.split(")").length > url.split("(").length) url = url.slice(0, -1);
+    let end = m[0].length;
+    while (END.includes(m[0][end - 1])) end--;
+    let extra = 0; // closing brackets without an opening one belong to the sentence around the link
+    for (let i = 0; i < end; i++) extra += m[0][i] === ")" ? 1 : m[0][i] === "(" ? -1 : 0;
+    for (; extra > 0 && m[0][end - 1] === ")"; extra--) end--;
+    const url = m[0].slice(0, end);
     let host: string;
     try {
       const u = new URL(url);
