@@ -107,21 +107,9 @@ async def _ask(call: Awaitable[Any]) -> tuple[Any, str]:
 
 
 async def _emails(db: AsyncSession, user: User) -> list[dict[str, Any]]:
-    rows = list(
-        (
-            await db.execute(
-                select(Email)
-                .where(
-                    Email.user_id == user.id,
-                    inbox.in_view("open"),
-                    or_(Email.lane.is_(None), Email.lane.in_(["urgent", "reply"])),
-                )
-                .order_by(Email.received_at.desc())
-                .limit(15)
-            )
-        ).scalars()
-    )
-    if not rows and get_settings().demo_mode and not (await db.execute(select(Email.id).where(Email.user_id == user.id).limit(1))).first():
+    any_mail = select(Email.id).where(Email.user_id == user.id).limit(1)
+    # Looked up before the mail itself, since the inbox may be filling at this very moment.
+    if get_settings().demo_mode and not (await db.execute(any_mail)).first():
         # The sample mail isn't in the inbox until the app first opens it.
         from ..integrations.demo import demo_emails
 
@@ -129,6 +117,21 @@ async def _emails(db: AsyncSession, user: User) -> list[dict[str, Any]]:
             Email(id=r.id, from_name=r.from_name, from_email=r.from_email, subject=r.subject, snippet=r.snippet, body=r.body)
             for r in demo_emails()
         ]
+    else:
+        rows = list(
+            (
+                await db.execute(
+                    select(Email)
+                    .where(
+                        Email.user_id == user.id,
+                        inbox.in_view("open"),
+                        or_(Email.lane.is_(None), Email.lane.in_(["urgent", "reply"])),
+                    )
+                    .order_by(Email.received_at.desc())
+                    .limit(15)
+                )
+            ).scalars()
+        )
     out = []
     for e in rows:
         # Mail that is still being sorted gets the simple rules, without saving them.
