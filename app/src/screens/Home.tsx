@@ -51,7 +51,7 @@ const COMPONENTS: Record<string, ComponentType<PanelProps>> = {
   terminal: TerminalPanel,
 };
 
-const FULL_PAGE: Record<string, string> = { inbox: "/inbox", systems: "/systems", investors: "/updates" };
+const FULL_PAGE: Record<string, string> = { inbox: "/inbox", systems: "/systems", investors: "/updates", runway: "/runway" };
 
 function sameLayout(a: WorkspaceLayoutItem[], b: WorkspaceLayoutItem[]) {
   if (a.length !== b.length) return false;

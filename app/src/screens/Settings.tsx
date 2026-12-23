@@ -4,6 +4,7 @@ import { Button, Card, ErrorNote, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import { apiUrl, localServer, openLocal, openRemote, usingLocal, type LocalMode } from "../lib/server";
 import { useApp } from "../lib/app";
+import { useOpenSettingsPart } from "../lib/settings";
 import * as cache from "../lib/cache";
 import { parseAmount, parseEmails } from "../lib/utils";
 import { devToken, firebaseEnabled, setDevToken, useAuth } from "../lib/auth";
@@ -25,6 +26,7 @@ export default function Settings() {
   const local = usingLocal();
   const demo = local && localServer().mode === "demo";
   const { signOut } = useAuth();
+  useOpenSettingsPart();
   const [form, setForm] = useState({
     name: me?.name || "",
     company_name: me?.company_name || "",
@@ -128,7 +130,7 @@ export default function Settings() {
             </label>
             <label className="text-xs text-subtle">
               Cash in the bank (USD)
-              <input className={`${input} mt-1`} value={form.cash_on_hand} onChange={set("cash_on_hand")} inputMode="decimal" />
+              <input id="cash_on_hand" className={`${input} mt-1`} value={form.cash_on_hand} onChange={set("cash_on_hand")} inputMode="decimal" />
             </label>
             <label className="text-xs text-subtle">
               Monthly expenses (USD)

@@ -1,5 +1,6 @@
 import { getToken } from "./auth";
 import { setReachable } from "./online";
+import type { Plan } from "./runway";
 import { apiUrl, revive } from "./server";
 
 export class ApiError extends Error {
@@ -178,7 +179,7 @@ export interface Incident {
 export interface BriefItem {
   title: string;
   detail: string;
-  kind: "email" | "metric" | "system" | "code" | "other";
+  kind: "email" | "metric" | "system" | "code" | "meeting" | "connect" | "other";
   priority: "high" | "medium" | "low";
   ref_id: string | null;
 }
@@ -188,6 +189,7 @@ export interface Brief {
   created_at: string;
   headline: string;
   items: BriefItem[];
+  written_by: "ai" | "rules" | "ai_failed" | null;
 }
 
 export interface InvestorUpdate {
@@ -273,8 +275,11 @@ export const api = {
   incident: (id: number) => request<Incident>("GET", `/systems/incidents/${id}`),
   explainIncident: (id: number) => request<Incident>("POST", `/systems/incidents/${id}/summarize`),
 
-  brief: () => request<{ brief: Brief | null }>("GET", "/brief"),
-  refreshBrief: () => request<{ brief: Brief }>("POST", "/brief/refresh"),
+  /** Today's brief. The server writes it on the first call of the founder's day, and only once. */
+  brief: () => request<{ brief: Brief }>("POST", `/brief/today?tz_offset=${tzOffset()}`),
+  refreshBrief: () => request<{ brief: Brief }>("POST", `/brief/refresh?tz_offset=${tzOffset()}`),
+  runwayPlan: () => request<{ plan: Plan | null }>("GET", "/runway/plan"),
+  saveRunwayPlan: (plan: Plan) => request<{ plan: Plan }>("PUT", "/runway/plan", plan),
   ask: (question: string, history: ChatTurn[]) =>
     request<{ answer: string; sources: string[] }>("POST", "/ask", {
       question,
