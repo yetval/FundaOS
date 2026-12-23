@@ -146,7 +146,7 @@ function Row({
         checked={item.done}
         onChange={(e) => onChange({ done: e.target.checked })}
         aria-label={item.text}
-        className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-[rgb(var(--fg-3))] focus-visible:!outline-2"
+        className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-[rgb(var(--fg-3))] focus-visible:[outline:2px_solid_rgb(var(--ring))] focus-visible:[outline-offset:2px] dark:[color-scheme:dark]"
       />
       {before !== null ? (
         <input

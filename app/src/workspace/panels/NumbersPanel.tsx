@@ -45,7 +45,7 @@ export function NumbersPanel({ panel, setConfig, offerUndo }: PanelProps) {
 
   if (numbers.length === 0) {
     return (
-      <div className="h-full overflow-y-auto px-5 pb-4">
+      <div className="h-full overflow-y-auto px-5 pb-4 pt-px">
         <p className="mb-3 text-[13px] text-muted">Name a number you check every week, like orders, signups or open quotes.</p>
         <SettingsForm submit="Add number" onSubmit={add} />
       </div>
@@ -53,8 +53,8 @@ export function NumbersPanel({ panel, setConfig, offerUndo }: PanelProps) {
   }
 
   return (
-    <div className="h-full overflow-y-auto px-5 pb-4">
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-8 gap-y-6">
+    <div className="h-full overflow-y-auto px-5 pb-4 pt-px">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-6 gap-y-6">
         {numbers.map((n) => (
           <NumberTile
             key={n.id}
@@ -115,23 +115,22 @@ function NumberTile({ number: n, onChange, onRemove }: { number: OwnNumber; onCh
           <Pencil className="h-3 w-3" />
         </button>
       </div>
+      <div className="mt-1 flex items-center gap-3">
+        <span className={cn("tabular shrink-0 text-[24px] font-medium leading-8 tracking-[-0.03em]", last ? "text-fg" : "text-subtle")}>
+          {last ? format(last[1], n.unit) : "—"}
+        </span>
+        {n.points.length > 1 && <Trend number={n} />}
+      </div>
       {last && (
-        <>
-          <div className="mt-1 flex items-center gap-3">
-            <span className="tabular shrink-0 text-[24px] font-medium leading-8 tracking-[-0.03em] text-fg">{format(last[1], n.unit)}</span>
-            {n.points.length > 1 && <Trend number={n} />}
-          </div>
-          <div className="mt-0.5 truncate text-[12px] text-subtle">
-            {moved ? `${moved.text} since ${shortDate(moved.since)}` : `First value, ${shortDate(last[0])}`}
-          </div>
-          {n.goal !== null && <Goal value={last[1]} goal={n.goal} unit={n.unit} />}
-        </>
+        <div className="mt-0.5 truncate text-[12px] text-subtle">
+          {moved ? `${moved.text} since ${shortDate(moved.since)}` : `First value, ${shortDate(last[0])}`}
+        </div>
       )}
-      {mode === "value" || !last ? (
+      {last && n.goal !== null && <Goal value={last[1]} goal={n.goal} unit={n.unit} />}
+      {mode === "value" ? (
         <ValueForm
           name={n.name}
           points={n.points}
-          focus={mode === "value"}
           onSave={(date, value) => {
             onChange({ points: addPoint(n.points, date, value) });
             setMode("show");
@@ -140,12 +139,12 @@ function NumberTile({ number: n, onChange, onRemove }: { number: OwnNumber; onCh
             onChange({ points: n.points.filter(([d]) => d !== date) });
             setMode("show");
           }}
-          onCancel={last && (() => setMode("show"))}
+          onCancel={() => setMode("show")}
         />
       ) : (
         <button onClick={() => setMode("value")} aria-label={`New value for ${n.name}`} className={cn(quiet, "-ml-2 mt-1.5 flex items-center gap-1.5")}>
           {due && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
-          New value
+          {last ? "New value" : "Add the first value"}
           {due && <span className="font-normal">· last one {daysSince(last[0])} days ago</span>}
         </button>
       )}
@@ -157,10 +156,10 @@ function Trend({ number: { name, points, unit } }: { number: OwnNumber }) {
   const line = trend(points);
   const [x, y] = line[line.length - 1];
   const [first, last] = [points[0], points[points.length - 1]];
-  const label = `${name}: ${format(first[1], unit)} on ${shortDate(first[0])}, ${format(last[1], unit)} on ${shortDate(last[0])}`;
+  const label = `${name}: ${format(first[1], unit)} (${shortDate(first[0])}) to ${format(last[1], unit)} (${shortDate(last[0])})`;
   return (
     <div role="img" aria-label={label} title={label} className="relative h-6 min-w-10 max-w-32 flex-1">
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full overflow-visible">
+      <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full overflow-visible">
         <polyline points={line.map((p) => p.join(",")).join(" ")} fill="none" stroke="rgb(var(--fg-3))" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
       </svg>
       <span className="absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-fg" style={{ left: `${x}%`, top: `${y}%` }} />
@@ -186,17 +185,15 @@ function Goal({ value, goal, unit }: { value: number; goal: number; unit: Unit }
 function ValueForm({
   name,
   points,
-  focus,
   onSave,
   onRemove,
   onCancel,
 }: {
   name: string;
   points: Point[];
-  focus: boolean;
   onSave: (date: string, value: number) => void;
   onRemove: (date: string) => void;
-  onCancel?: () => void;
+  onCancel: () => void;
 }) {
   const [text, setText] = useState("");
   const [date, setDate] = useState(today());
@@ -207,7 +204,7 @@ function ValueForm({
     <form
       noValidate
       className="mt-2"
-      onKeyDown={(e) => e.key === "Escape" && onCancel?.()}
+      onKeyDown={(e) => e.key === "Escape" && onCancel()}
       onSubmit={(e) => {
         e.preventDefault();
         try {
@@ -220,9 +217,9 @@ function ValueForm({
         }
       }}
     >
-      <div className="flex gap-1.5">
+      <div className="flex flex-wrap gap-1.5">
         <input
-          autoFocus={focus}
+          autoFocus
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -232,7 +229,7 @@ function ValueForm({
           maxLength={24}
           aria-label={`Value for ${name}`}
           placeholder="Value"
-          className={cn(field, "tabular w-0 flex-1")}
+          className={cn(field, "tabular w-0 min-w-20 flex-1")}
         />
         <input
           type="date"
@@ -240,18 +237,16 @@ function ValueForm({
           max={today()}
           onChange={(e) => setDate(e.target.value)}
           aria-label={`Date for ${name}`}
-          className={cn(field, "tabular w-[116px] text-[12px] text-muted")}
+          className={cn(field, "tabular w-[116px] grow text-[12px] text-muted dark:[color-scheme:dark]")}
         />
       </div>
       <div className="mt-1.5 flex items-center gap-1">
         <button type="submit" className={solid}>
           Save
         </button>
-        {onCancel && (
-          <button type="button" onClick={onCancel} className={quiet}>
-            Cancel
-          </button>
-        )}
+        <button type="button" onClick={onCancel} className={quiet}>
+          Cancel
+        </button>
       </div>
       {error ? (
         <p role="alert" className="mt-1 text-[12px] text-bad">
