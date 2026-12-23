@@ -8,6 +8,7 @@ import { useOpenSettingsPart } from "../lib/settings";
 import * as cache from "../lib/cache";
 import { parseAmount, parseEmails } from "../lib/utils";
 import { devToken, firebaseEnabled, setDevToken, useAuth } from "../lib/auth";
+import { saver } from "../workspace/saver";
 
 const input = "w-full rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none";
 
@@ -86,6 +87,7 @@ export default function Settings() {
   const open = (mode: LocalMode, fresh = false) =>
     void switchTo(async () => {
       await openLocal(mode, fresh);
+      if (fresh && me) saver.forget(me.id);
       window.location.hash = "#/";
     });
 
