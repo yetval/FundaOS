@@ -1,12 +1,13 @@
 import { Undo2 } from "lucide-react";
 import { useState } from "react";
+import AiKeyNote from "../AiKeyNote";
 import { Button, Spinner } from "../ui";
 
 export type RewriteKind = "shorter" | "warmer" | "custom";
 
 const small = "px-2 py-1 text-xs";
 
-/** Rewords the reply in the box. `off` is the one-line reason it can't be used at all. */
+/** Rewords the reply in the box. `off` is true without an AI key. */
 export default function RewriteBar({
   off,
   disabled,
@@ -15,7 +16,7 @@ export default function RewriteBar({
   onStop,
   swap,
 }: {
-  off: string | null;
+  off: boolean;
   disabled: boolean;
   busy: boolean;
   onRun: (how: RewriteKind, instruction?: string) => Promise<boolean>;
@@ -23,7 +24,7 @@ export default function RewriteBar({
   swap: { label: string; run: () => void } | null;
 }) {
   const [instruction, setInstruction] = useState("");
-  const blocked = Boolean(off) || disabled || busy;
+  const blocked = off || disabled || busy;
   const why = off ? "rewrite-off" : undefined;
   return (
     <div className="border-t border-base px-4 py-2">
@@ -36,7 +37,7 @@ export default function RewriteBar({
         </Button>
         {off ? (
           <span id="rewrite-off" className="pl-1.5 text-xs text-subtle">
-            {off}
+            <AiKeyNote what="Rewrites" />
           </span>
         ) : (
           <form

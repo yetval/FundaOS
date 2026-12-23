@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUp, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../lib/app";
+import AiKeyNote from "./AiKeyNote";
 import RichText from "./RichText";
 
 const STARTERS = [
@@ -32,6 +33,9 @@ export default function AskOverlay() {
       window.removeEventListener("keydown", onKey);
     };
   }, [chatOpen, setChatOpen]);
+
+  const aiOn = me?.server?.ai_enabled;
+  const needsKey = <AiKeyNote what="Answers" onLeave={() => setChatOpen(false)} />;
 
   function send() {
     const text = input.trim();
@@ -80,9 +84,7 @@ export default function AskOverlay() {
               {chat.length === 0 && (
                 <div>
                   <p className="text-[13px] text-muted">
-                    {me?.server?.ai_enabled
-                      ? "Try one of these, or type your own question below."
-                      : "Answers need an AI key on your server (ANTHROPIC_API_KEY in its .env file)."}
+                    {aiOn ? "Try one of these, or type your own question below." : needsKey}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {STARTERS.map((s) => (
@@ -106,7 +108,7 @@ export default function AskOverlay() {
                     </div>
                   ) : (
                     <div key={i} className="selectable text-[14px] leading-relaxed text-muted">
-                      <RichText text={msg.content} />
+                      {msg.needsKey ? needsKey : <RichText text={msg.content} />}
                       {msg.sources && msg.sources.length > 0 && (
                         <div className="mt-2 text-[12px] text-subtle">
                           Sources: <span className="text-muted">{msg.sources.join(", ")}</span>

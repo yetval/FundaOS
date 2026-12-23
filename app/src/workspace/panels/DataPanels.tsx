@@ -1,6 +1,7 @@
 import { ChevronRight, Minus, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import AiKeyNote from "../../components/AiKeyNote";
 import Roll from "../../components/Roll";
 import { Bone, Button, ErrorNote, StatusDot } from "../../components/ui";
 import { api, ApiError, isOffline, type AIPrep, type BriefItem, type MeetingPrep, type Metrics } from "../../lib/api";
@@ -592,7 +593,7 @@ export function AskPanel() {
           </button>
         ))}
       </div>
-      {aiOff && <div className="mt-auto pt-2 text-[11px] text-subtle">Answers need an AI key on the server.</div>}
+      {aiOff && <div className="mt-auto pt-2 text-[11px] text-subtle"><AiKeyNote what="Answers" /></div>}
     </div>
   );
 }
