@@ -64,6 +64,8 @@ CONNECT = {
     "company": ("Add cash and expenses", "Then your brief warns you when runway gets short."),
     "github": ("Connect GitHub", "Then your brief says what shipped."),
 }
+# Kinds of business with little code or MRR. Mail and cash come first there, and GitHub isn't suggested.
+NOT_SOFTWARE = {"ecommerce", "hardware", "services", "marketplace", "other"}
 CHECKED = {"gmail": "email", "stripe": "revenue", "company": "cash", "github": "code", "sites": "sites"}
 NAMES = {"gmail": "Gmail", "stripe": "Stripe", "mercury": "Mercury", "calendar": "Google Calendar", "github": "GitHub"}
 
@@ -202,6 +204,7 @@ async def gather(db: AsyncSession, user: User, offset: int, mail: str, now: date
     ahead = [e for e in events or [] if datetime.fromisoformat(e.get("end") or e["start"]) > now]
     moved = changes(before.facts, m, customers) if before and before.facts else []
     return {
+        "business": user.business_type,
         "emails": emails,
         "metrics": m,
         "meetings": [
@@ -233,7 +236,10 @@ async def gather(db: AsyncSession, user: User, offset: int, mail: str, now: date
     }
 
 
-def _connect_items(missing: list[str], room: int) -> list[BriefItem]:
+def _connect_items(data: dict[str, Any], room: int) -> list[BriefItem]:
+    missing = data["missing"]
+    if data.get("business") in NOT_SOFTWARE:
+        missing = [k for k in ("gmail", "calendar", "company", "stripe") if k in missing]
     return [BriefItem(title=CONNECT[k][0], detail=CONNECT[k][1], kind="connect", priority="low", ref_id=k) for k in missing[: max(0, room)]]
 
 
@@ -304,7 +310,7 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
         )
         items = [*items[: MAX_ITEMS - 1], gap]
     items = items[:MAX_ITEMS]
-    items += _connect_items(data["missing"], min(2, MAX_ITEMS - len(items)) if items else MAX_ITEMS)
+    items += _connect_items(data, min(2, MAX_ITEMS - len(items)) if items else MAX_ITEMS)
 
     high = [i for i in items if i.priority == "high"]
     off = {*data["missing"], *data["failed"], *(["company"] if m.get("cash_on_hand") is None else [])}
@@ -340,7 +346,7 @@ async def _write(db: AsyncSession, user: User, offset: int, ai: bool) -> Brief:
                     effort="low",
                 )
             items = [i for i in written.items if i.kind != "connect"][:MAX_ITEMS]
-            result = BriefResult(headline=written.headline, items=items + _connect_items(data["missing"], min(2, MAX_ITEMS - len(items))))
+            result = BriefResult(headline=written.headline, items=items + _connect_items(data, min(2, MAX_ITEMS - len(items))))
             written_by = "ai"
         except Exception as exc:  # whatever went wrong, save the simple brief, so it isn't paid for again
             print(f"[brief] AI brief failed, using rules: {exc.__class__.__name__}")
