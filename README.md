@@ -6,21 +6,48 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 
 | Feature | What it does | Uses |
 | --- | --- | --- |
+| A view for each role | The CEO, the founding engineer and go-to-market each have their own boards, top bar, brief and suggested questions. Switch at the top of the app | Everything |
 | Customizable home | Boards of panels you add, drag, resize, rename, copy and remove, with undo. Make one board or several, and switch in one click. Track your own to-dos and numbers. Pick your kind of business and it starts with the panels that fit (SaaS, dev tools, AI, marketplace, e-commerce, hardware, services) | Everything |
 | Terminal panel | A real terminal inside the app. One click starts Claude Code, Codex, Gemini CLI or a shell in any folder, using the tools and sign-ins already on your computer. Keeps running while you switch screens | Your computer |
 | Morning brief | Ranked list of what needs you today, with your meetings and what changed since the last one. Written for your local day by the time you open the app, and again on demand | Everything |
 | Smart inbox | Triages email into Urgent / Reply / FYI, drafts replies with Stripe and GitHub context, sends on approval (⌘↵). Snooze (S), search all mail (/), see what was sent, and reword a draft in one click | Gmail |
 | Command bar (⌘K) | Ask anything about the business; the agent calls tools and cites sources | Everything |
 | Revenue panel | MRR and weekly change, new customers, churn, runway | Stripe + your cash number |
-| Real runway | Cash across your Mercury accounts and the 90-day average burn, so runway is exact instead of typed in. The runway page plans hires, growth, one-off costs and a raise month by month | Mercury |
+| Automated runway | Cash across your Mercury accounts, what you spend in an average month, and where that is heading over the next six. The runway page plans hires, growth, one-off costs and a raise month by month | Mercury |
+| Raise | Which round you're on, its target, who is likely to invest and where each conversation stands, read from your email. Correct anything, and it stays corrected | Gmail |
+| Issues, leads and AI tokens | Sites that are down, bugs customers reported and open GitHub issues for the engineer. People asking about price or a demo for go-to-market. Tokens left of a monthly budget | Gmail, GitHub, Stripe |
+| AI from several companies | Pick a model for the orchestrator, the agents and the subagents, from Anthropic, OpenAI, Google, xAI or OpenRouter, in any mix | Your AI keys |
+| 20 apps to link | Pick them as tiles in setup or Settings, then sign in or paste a key. Agents read from them to answer questions | See below |
 | Meeting prep | Today's meetings, each with who they are (investor, customer), their open emails, their Stripe plan and related PRs. One click for an AI briefing | Google Calendar, Gmail, Stripe, GitHub |
-| Email to fix | On a bug report, "Fix in terminal" opens Claude Code in your repo with the report, the customer and related PRs as context. Claude Code starts in the mode that asks you before it edits a file or runs a command that could change something. When the fix is done, "Reply with the fix" drafts the answer to the customer from what changed | Gmail, Stripe, GitHub, your computer |
+| Email to fix | On a bug report, "Fix with AI" opens Claude Code in your repo with the report, the customer and related PRs as context. Claude Code starts in the mode that asks you before it edits a file or runs a command that could change something. When the fix is done, "Reply with the fix" drafts the answer to the customer from what changed | Gmail, Stripe, GitHub, your computer |
 | Systems | Uptime checks every minute, incidents explained in plain English | Your website URL |
 | Investor update | Drafts the monthly update from real data and sends it to your list | Stripe, GitHub, Gmail |
 
 Trust rule: nothing leaves the app (an email, an update) without one human click.
 
-"Fix in terminal" hands text a customer wrote to a coding agent on your computer. The report is labelled as data and edits and commands that could change something need your approval, which lowers the risk of a malicious email but does not remove it. Read what you approve. "Reply with the fix" sends the change (up to 12,000 characters of diff) to your FundaOS server, and from there to the AI model when one is set up.
+"Fix with AI" hands text a customer wrote to a coding agent on your computer. The report is labelled as data and edits and commands that could change something need your approval, which lowers the risk of a malicious email but does not remove it. Read what you approve. "Reply with the fix" sends the change (up to 12,000 characters of diff) to your FundaOS server, and from there to the AI model when one is set up.
+
+### Linking apps
+
+| How | Apps |
+| --- | --- |
+| Their own sign-in, in your browser. Nothing to set up first | Notion, Linear, Jira, Sentry, Vercel, Ramp, Attio, Intercom, PostHog, Mixpanel, Granola, Airtable |
+| A token you paste, checked before it is saved | Slack, HubSpot, Brex |
+| A key you paste, or Nango on your own server. These feed the panels | Gmail, Google Calendar, Stripe, Mercury, GitHub |
+
+The first group runs MCP servers where an app can register itself, so FundaOS signs in with OAuth and no client ID. Slack and HubSpot only allow that for apps they approved. Agents only get the tools an app marks as read-only. What they read goes to the AI companies whose models you picked.
+
+### Which AI does what
+
+- **Orchestrator**: answers ⌘K questions. It can hand parts to agents.
+- **Agents**: finance, engineering and growth, each with the tools and apps of its area. They also write drafts, the brief and updates.
+- **Subagents**: sort mail, reword drafts, read investor mail, and look things up for agents.
+
+Each answer says which models worked on it. Without a choice, everything uses `ANTHROPIC_MODEL`, or a default from the first company with a key. The token count is what FundaOS used: AI companies don't tell an app what is left of a plan.
+
+### How runway is worked out
+
+The bank's last 90 days give the average month. The last six full months give the trend: the median change between months, so one large bill doesn't count as a trend, and at most 10% a month. The forecast follows it for six months and then stays flat. Under three full months there is no trend. Other banks aren't supported yet, so there you type in cash and monthly expenses.
 
 ## Layout
 
@@ -50,9 +77,9 @@ The app never talks to Gmail or Stripe directly. It asks the API; the API's agen
 The installers include the server. Open the app and pick one:
 
 - **Look around with a sample company**: made-up data. Nothing to connect, and nothing is sent.
-- **Set up my company**: starts empty. Paste what you have: Gmail, Google Calendar, Stripe, Mercury, GitHub and Anthropic. Each one is checked before it is saved. If the computer is offline, it is saved and the app says it wasn't checked.
+- **Set up my company**: starts empty. Pick your apps, then paste a key or sign in. Each one is checked before it is saved. If the computer is offline, it is saved and the app says it wasn't checked.
 
-The server runs on your computer only while the app is open, and other computers can't reach it. Data, keys and the log are in the app's data folder, under `server` (on a Mac, `~/Library/Application Support/com.fundaos.desktop/server`). Keys are in a plain file that only your account can read. To use your own server instead, go to Settings.
+The server runs on your computer only while the app is open, and other computers can't reach it. Data, keys and the log are in the app's data folder, under `server` (on a Mac, `~/Library/Application Support/com.fundaos.desktop/server`). Keys are in a plain file, and sign-ins and AI keys in the database next to it. Only your account can read either. To use your own server instead, go to Settings.
 
 What to paste for Google. There is no extra server and no Google app review:
 
@@ -90,7 +117,7 @@ pnpm tauri dev
 
 On the first screen, choose "I run my own FundaOS server" and enter `http://localhost:8000` with the token `dev`. Or skip the last command in step 1 and choose the sample company, and the app starts the code in `api/` itself.
 
-Add `ANTHROPIC_API_KEY=...` to the backend's environment to turn on AI triage, drafts, the brief, ⌘K and the investor update. Without it the app still runs on simple rules so you can click through every screen.
+Add an AI key in the app under **AI models**, or `ANTHROPIC_API_KEY=...` to the backend's environment, to turn on AI triage, drafts, the brief, ⌘K and the investor update. Without it the app still runs on simple rules so you can click through every screen.
 
 Run the backend tests with `cd api && python -m pytest`.
 
@@ -102,7 +129,8 @@ Run the backend tests with `cd api && python -m pytest`.
 4. In the Nango dashboard:
    - Copy the secret key from Environment Settings into `NANGO_SECRET_KEY` in `.env`, then `docker compose up -d api`.
    - Add integrations with these unique keys: `google-mail` (your Google Cloud OAuth client, scopes `gmail.readonly` and `gmail.send`), `google-calendar` (same client, scope `calendar.readonly`), `stripe`, `github`, `mercury`.
-5. In the app, open Settings, set the API address, and connect each account. Each opens a browser window for OAuth.
+5. In the app, open Settings, set the API address, and link each app. Each opens a browser window for OAuth.
+6. For the apps with their own sign-in, set `PUBLIC_URL` to the API's HTTPS address. With more than one account on the server, set `CREDENTIALS_KEY` too, which encrypts keys and sign-ins.
 
 Single-founder shortcut: instead of Nango, set `STRIPE_API_KEY` (a restricted read-only key), `GITHUB_TOKEN` and `MERCURY_API_TOKEN` (a read-only token from Mercury's API settings). For Google, set `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` and `CALENDAR_ICS_URL`. A Nango connection is used first when there is one. The Google values only work with `AUTH_MODE=dev`, so one founder's mail never shows up for others.
 
@@ -137,10 +165,10 @@ node demo/setup.mjs --reset   # undoes the fix, ready for the next run
 
 To rehearse again with every email unanswered, open Settings and press **Start the sample over**. If you run the backend yourself, stop it, delete `api/fundaos.db` and start it again. Set `DEV_USER_NAME` to your name, or replies are signed "Founder".
 
-The demo account opens on the B2B SaaS board. Runway is right under Revenue. Install Claude Code, sign in, and open it once in `~/lumen-app` to accept its folder prompt.
+The demo account opens on the B2B SaaS board. Runway is at the top right, beside the brief. Install Claude Code, sign in, and open it once in `~/lumen-app` to accept its folder prompt.
 
 1. **Runway (30 seconds).** Runway is 15.5 months, from the bank balance and burn. Press + to plan a hire and watch it drop to 13.7.
-2. **Bug to reply (2 minutes).** Open Priya's email: Brightpath can't export its data, and pays $799 a month. Press "Fix in terminal", choose `~/lumen-app`, and approve the change. Back in the email, press "Reply with the fix", read the draft, and send.
+2. **Bug to reply (2 minutes).** Open Priya's email: Brightpath can't export its data, and pays $799 a month. Press "Fix with AI", choose `~/lumen-app`, and approve the change. Back in the email, press "Reply with the fix", read the draft, and send.
    - To show the bug first, run `npm run export -- brightpath` in the terminal. It times out after 5 seconds. PR #142 only raised the limit.
 3. **Investor reply (30 seconds).** Dana asks for revenue and runway. The draft has today's numbers from Stripe and Mercury. Send it.
 
@@ -148,10 +176,10 @@ The demo account opens on the B2B SaaS board. Runway is right under Revenue. Ins
 
 See `.env.example` for every setting. Notable ones:
 
-- `ANTHROPIC_MODEL`: model used for every AI call.
+- `ANTHROPIC_MODEL`: model used for every AI call until you pick others in the app.
 - `MCP_SERVERS`: JSON list of extra MCP servers the agent can use, e.g. `[{"name":"linear","url":"https://example.com/mcp"}]`.
 - `UPTIME_INTERVAL_SECONDS`, `INBOX_SYNC_INTERVAL_SECONDS`, `BRIEF_HOUR_UTC`: background job timing. The brief is written from 5 AM where the founder is; the UTC hour only counts until the app has told the server where that is.
 
 ## Next, after the pitch
 
-Shared team workspace and inbox, more panels (cap table, hiring pipeline), a folder picker for terminals, Slack/Linear/HubSpot/cap table connectors, proactive agents with an approval queue, mobile companion, schema migrations (Alembic), and signed installers with auto-update.
+Shared team workspace and inbox (today the views belong to one account), runway from other banks, more panels (cap table, hiring pipeline), a folder picker for terminals, cap table connectors, proactive agents with an approval queue, mobile companion, schema migrations (Alembic), and signed installers with auto-update.

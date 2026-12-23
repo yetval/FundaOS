@@ -125,7 +125,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                     className="min-w-0 flex-1 bg-transparent font-mono text-xs text-fg outline-none placeholder:text-subtle"
                   />
                 </label>
-                <p className="max-w-sm text-center text-[11px] text-subtle">
+                <p className="max-w-sm text-center text-2xs text-subtle">
                   Runs on this computer with your own sign-ins. If a tool isn't found, install it first, for example{" "}
                   <code className="selectable font-mono">{terminals.PRESETS[0].hint}</code>
                 </p>

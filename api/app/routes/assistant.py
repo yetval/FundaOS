@@ -28,7 +28,7 @@ async def brief_out(db: AsyncSession, user: User, b: Brief) -> dict:
 
 @router.get("/brief")
 async def get_brief(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    b = await brief_service.latest(db, user)
+    b = await brief_service.latest(db, user, for_role=True)
     return {"brief": await brief_out(db, user, b) if b else None}
 
 
@@ -69,11 +69,11 @@ class AskRequest(BaseModel):
 @router.post("/ask")
 async def ask(req: AskRequest, user: User = Depends(current_user)):
     if not llm.available():
-        raise HTTPException(status_code=503, detail="AI is off: set ANTHROPIC_API_KEY on the server")
+        raise HTTPException(status_code=503, detail="AI is off. Add a key in Settings, under AI models")
     messages = [{"role": t.role, "content": t.content} for t in req.history]
     messages.append({"role": "user", "content": req.question})
-    result = await run_agent(user, messages, effort="medium")
-    return {"answer": result.text, "sources": result.sources}
+    result = await run_agent(user, messages, effort="medium", team=True)
+    return {"answer": result.text, "sources": result.sources, "team": result.team}
 
 
 def update_out(u: InvestorUpdate) -> dict:

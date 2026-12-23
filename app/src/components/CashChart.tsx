@@ -113,16 +113,16 @@ export default function CashChart({ base, plan, today, summary }: { base: Foreca
           {Array.from({ length: Math.round(yMax / step) + 1 }, (_, i) => i * step).map((v) => (
             <g key={v}>
               <line x1={PAD.left} x2={right} y1={y(v)} y2={y(v)} stroke="rgb(var(--border))" />
-              <text x={PAD.left - 10} y={y(v)} dy="0.32em" textAnchor="end" className="tabular fill-subtle text-[11px]">
+              <text x={PAD.left - 10} y={y(v)} dy="0.32em" textAnchor="end" className="tabular fill-subtle text-2xs">
                 {short(v)}
               </text>
             </g>
           ))}
-          <text x={PAD.left} y={HEIGHT - 6} className="fill-subtle text-[11px]">
+          <text x={PAD.left} y={HEIGHT - 6} className="fill-subtle text-2xs">
             Today
           </text>
           {ticks.map((t) => (
-            <text key={t.at} x={x(t.at)} y={HEIGHT - 6} textAnchor="middle" className="fill-subtle text-[11px]">
+            <text key={t.at} x={x(t.at)} y={HEIGHT - 6} textAnchor="middle" className="fill-subtle text-2xs">
               {t.label}
             </text>
           ))}
@@ -150,7 +150,7 @@ export default function CashChart({ base, plan, today, summary }: { base: Foreca
       {at !== null && stops[at] && (
         <div
           aria-hidden
-          className={cn("pointer-events-none absolute top-2 whitespace-nowrap rounded-lg border border-base bg-base px-3 py-2 text-[12px]")}
+          className={cn("pointer-events-none absolute top-2 whitespace-nowrap rounded-lg border border-base bg-base px-3 py-2 text-xs")}
           style={x(stops[at].at) > width / 2 ? { right: width - x(stops[at].at) + 12 } : { left: x(stops[at].at) + 12 }}
         >
           <div className="mb-1 text-subtle">{stopLabel(at, today)}</div>
@@ -172,7 +172,7 @@ export function CashTable({ base, plan, today }: { base: Forecast; plan: Forecas
   const rows = Math.min(61, Math.max(base.starts.length, plan?.starts.length ?? 0) + 1);
   const cell = "py-1 pr-4 text-right tabular";
   return (
-    <details className="mt-3 text-[12px] text-muted">
+    <details className="mt-3 text-xs text-muted">
       <summary className="w-fit cursor-pointer text-subtle hover:text-fg">Show as a table</summary>
       <div className="mt-2 max-h-64 overflow-y-auto" tabIndex={0} role="region" aria-label="Cash month by month, as a table">
         <table className="w-full">

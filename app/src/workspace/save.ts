@@ -1,4 +1,4 @@
-import type { Workspace } from "../lib/api";
+import type { Role, Workspace } from "../lib/api";
 
 /*
  * Saves the boards shortly after they change. One save runs at a time, so an older one can never land last.
@@ -21,6 +21,7 @@ interface Unsaved {
 interface Owner {
   id: string;
   workspace: Workspace | null;
+  role?: Role | null;
 }
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -68,6 +69,8 @@ export function createSaver(put: (ws: Workspace) => Promise<{ workspace: Workspa
 
   function find(me: Owner): Unsaved | null {
     const found = unsaved?.user === me.id && unsaved.place === place() ? unsaved : stored(me.id);
+    // Each role has its own boards. The ones of another view never open here.
+    if (found?.ws.role && found.ws.role !== (me.role ?? "ceo")) return null;
     return found?.known.includes(me.workspace?.rev ?? null) ? found : null;
   }
 
@@ -114,6 +117,9 @@ export function createSaver(put: (ws: Workspace) => Promise<{ workspace: Workspa
     /** The boards as this computer last had them, saved or not. */
     current: (me: Owner): Workspace | null => find(me)?.ws ?? me.workspace,
 
+    /** True while something here isn't on the server yet. */
+    pending: (me: Owner): boolean => find(me) !== null,
+
     /** Picks up a change from before a reload, and forgets one that no longer fits what the server has. */
     resume(me: Owner, h: Handlers) {
       handlers = h;
@@ -144,7 +150,7 @@ export function createSaver(put: (ws: Workspace) => Promise<{ workspace: Workspa
     schedule(me: Owner, ws: Workspace, h: Handlers) {
       handlers = h;
       remember(me.workspace?.rev ?? null);
-      keep({ place: place(), user: me.id, known, ws: { ...ws, rev: newRev() } });
+      keep({ place: place(), user: me.id, known, ws: { ...ws, role: me.role ?? "ceo", rev: newRev() } });
       clearTimeout(timer);
       timer = setTimeout(() => void flush(), DELAY_MS);
     },

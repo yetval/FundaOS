@@ -47,6 +47,13 @@ class User(Base):
     workspace: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     runway_plan: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     tz_offset: Mapped[int | None] = mapped_column(Integer)  # minutes east of UTC, from the app
+    role: Mapped[str | None] = mapped_column(String(20))  # ceo | engineer | gtm. None is the CEO's view, from before roles
+    # The boards of the views that aren't open. `workspace` always holds the open one.
+    role_workspaces: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    selected_apps: Mapped[list[str] | None] = mapped_column(JSON)
+    ai_models: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # {"orchestrator": {"provider": ..., "model": ...}, ...}
+    ai_monthly_budget: Mapped[int | None] = mapped_column(Integer)  # tokens
+    fundraise: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
@@ -140,3 +147,39 @@ class InvestorUpdate(Base):
     recipients: Mapped[list[str]] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(16), default="draft")  # draft | sent
     sent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class Credential(Base):
+    """A key the founder pasted in the app, for a tool or an AI provider. `value` goes through services/secrets.py."""
+
+    __tablename__ = "credentials"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), primary_key=True)  # "app:hubspot", "ai:openai"
+    value: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+
+
+class OAuthValue(Base):
+    """What the MCP library's OAuth client keeps: tokens, registrations and sign-ins under way."""
+
+    __tablename__ = "oauth_values"
+
+    key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class AiUsage(Base):
+    """Tokens one AI call used."""
+
+    __tablename__ = "ai_usage"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+    tier: Mapped[str] = mapped_column(String(20))
+    provider: Mapped[str] = mapped_column(String(20))
+    model: Mapped[str] = mapped_column(String(120))
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)

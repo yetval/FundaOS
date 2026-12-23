@@ -35,12 +35,19 @@ export interface Now {
   cash: number;
   burn: number; // net, per month. Zero or less means money in covers money out
   mrr: number | null;
+  /** What each coming calendar month is expected to add to today's burn, from the bank's spending. The last one stays. */
+  extra?: number[];
 }
+
+const extraIn = (now: Now, month: number) => (month > 0 && now.extra?.length ? now.extra[Math.min(month, now.extra.length) - 1] : 0);
 
 /** Today's numbers, or null when cash or expenses are missing. */
 export function startingPoint(m: Metrics): Now | null {
   if (m.cash_on_hand === null || m.monthly_expenses === null) return null;
-  return { cash: m.cash_on_hand, burn: m.net_burn ?? m.monthly_expenses - (m.mrr ?? 0), mrr: m.mrr };
+  const start = { cash: m.cash_on_hand, burn: m.net_burn ?? m.monthly_expenses - (m.mrr ?? 0), mrr: m.mrr };
+  const coming = m.spending?.projection;
+  if (!coming?.trend_pct) return start;
+  return { ...start, extra: coming.months.map((x) => x.out - m.monthly_expenses!) };
 }
 
 export const round1 = (n: number) => Math.round(Number((n * 10).toFixed(6))) / 10;
@@ -116,7 +123,7 @@ export function forecast(now: Now, plan: Plan, today: Date): Forecast {
     const step = once.reduce((sum, o) => (o.month === i ? sum + o.amount : sum), 0);
     if (step) line.push({ at, cash });
     cash += step;
-    burn = now.burn + hires.reduce((sum, h) => (h.from <= i ? sum + h.monthly : sum), 0) - (now.mrr ?? 0) * ((1 + growth) ** i - 1);
+    burn = now.burn + extraIn(now, i) + hires.reduce((sum, h) => (h.from <= i ? sum + h.monthly : sum), 0) - (now.mrr ?? 0) * ((1 + growth) ** i - 1);
     if (cash < 0 || (cash === 0 && burn > 0)) return outAt(at);
     profitableFrom = burn > 0 ? null : (profitableFrom ?? i);
     starts.push({ at, cash });
@@ -133,7 +140,7 @@ export function forecast(now: Now, plan: Plan, today: Date): Forecast {
 
 /** Where today's numbers come from, and what is missing from them. */
 export function runwaySource(m: Metrics): string {
-  if (m.cash_source === "mercury") return "Live from Mercury, 90-day average burn";
+  if (m.cash_source === "mercury") return "Live from Mercury, from what you've been spending";
   if (m.bank_error) return "Mercury didn't answer. These are the numbers you entered";
   if (m.error) return "Stripe didn't answer, so revenue counts as zero";
   return "From the numbers you entered";

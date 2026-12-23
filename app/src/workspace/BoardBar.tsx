@@ -63,7 +63,7 @@ export function BoardBar({
                 if (e.key === "Enter") e.currentTarget.blur();
                 if (e.key === "Escape") setEditing(null);
               }}
-              className="w-36 shrink-0 rounded-lg bg-base-3 px-2.5 py-1 text-[13px] text-fg outline-none ring-1 ring-inset ring-[rgb(var(--ring))]"
+              className="w-36 shrink-0 rounded-lg bg-base-3 px-2.5 py-1 text-sm text-fg outline-none ring-1 ring-inset ring-[rgb(var(--ring))]"
             />
           ) : (
             <button
@@ -77,7 +77,7 @@ export function BoardBar({
               onDoubleClick={() => setEditing(b.id)}
               title={b.name}
               className={cn(
-                "max-w-44 shrink-0 truncate -outline-offset-2 rounded-lg px-2.5 py-1 text-[13px] transition-colors duration-150",
+                "max-w-44 shrink-0 truncate -outline-offset-2 rounded-lg px-2.5 py-1 text-sm transition-colors duration-150",
                 b.id === doc.active ? "bg-base-3 text-fg" : "text-subtle hover:text-fg",
               )}
             >
@@ -119,9 +119,9 @@ export function NewBoard({ onCreate, onClose }: { onCreate: (name: string, layou
         onCreate(name, layout || null);
       }}
       onKeyDown={(e) => e.key === "Escape" && onClose()}
-      className="mb-5 flex flex-wrap items-center gap-3 rounded-xl bg-base-2 px-4 py-3 text-[13px]"
+      className="mb-5 flex flex-wrap items-center gap-3 rounded-lg bg-base-2 px-4 py-3 text-sm"
     >
-      <h2 className="text-[14px] font-semibold text-fg">New board</h2>
+      <h2 className="text-sm font-semibold text-fg">New board</h2>
       <input
         autoFocus
         value={name}

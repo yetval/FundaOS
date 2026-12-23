@@ -1,0 +1,217 @@
+import { CheckCircle2, ExternalLink } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { api, type AppInfo, type Apps, type Provider } from "../lib/api";
+import * as cache from "../lib/cache";
+import { localServer, usingLocal } from "../lib/server";
+import { cn, openExternal } from "../lib/utils";
+import { AppMark } from "./AppPicker";
+import Keys, { KEY_APPS } from "./Keys";
+import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
+
+/** Without Nango, this is what a server someone else runs has to have set. */
+const SETTING: Record<string, string> = {
+  gmail: "GMAIL_ADDRESS and GMAIL_APP_PASSWORD",
+  calendar: "CALENDAR_ICS_URL",
+  stripe: "STRIPE_API_KEY",
+  mercury: "MERCURY_API_TOKEN",
+  github: "GITHUB_TOKEN",
+};
+
+const input = fieldClass;
+
+/** The list of apps and how each is linked, loaded once and shared by the picker and the links. */
+export function useApps() {
+  const [data, setData] = useState<Apps | null>(() => cache.peek<Apps>("apps"));
+  const [error, setError] = useState<Error | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const next = await cache.load("apps", () => api.apps(), true);
+      setData(next);
+      setError(null);
+      return next;
+    } catch (e) {
+      setError(e as Error);
+      return null;
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+  return { data, error, load };
+}
+
+/** One row per app: signs in where the app has its own sign-in, and asks for a key where it doesn't. */
+export default function LinkApps({
+  data,
+  ids,
+  load,
+  onLinked,
+  onTyped,
+}: {
+  data: Apps;
+  ids: string[];
+  load: () => Promise<Apps | null>;
+  onLinked?: () => Promise<unknown>;
+  /** Whether something is typed that isn't saved yet. */
+  onTyped?: (typed: boolean) => void;
+}) {
+  const [waiting, setWaiting] = useState<string | null>(null);
+  const [error, setError] = useState<{ id: string; error: Error } | null>(null);
+  const [typed, setTyped] = useState<Record<string, boolean>>({});
+  const local = usingLocal();
+  const anyTyped = Object.values(typed).some(Boolean);
+  useEffect(() => onTyped?.(anyTyped), [anyTyped, onTyped]);
+  const markTyped = useCallback((id: string, now: boolean) => setTyped((t) => (Boolean(t[id]) === now ? t : { ...t, [id]: now })), []);
+  const keysTyped = useCallback((now: boolean) => markTyped("keys", now), [markTyped]);
+
+  const linked = useCallback(async () => {
+    cache.clear(); // panels that said "connect" can load now
+    await load();
+    await onLinked?.();
+  }, [load, onLinked]);
+
+  // While the sign-in happens in the browser, look every few seconds until it's done.
+  useEffect(() => {
+    if (!waiting) return;
+    const look = window.setInterval(async () => {
+      const next = await load();
+      if (next?.apps.find((a) => a.id === waiting)?.state !== "linked") return;
+      setWaiting(null);
+      void linked();
+    }, 2500);
+    const stop = window.setTimeout(() => setWaiting(null), 10 * 60 * 1000);
+    return () => {
+      window.clearInterval(look);
+      window.clearTimeout(stop);
+    };
+  }, [waiting, load, linked]);
+
+  async function signIn(app: AppInfo) {
+    setError(null);
+    try {
+      const url = app.how === "core" ? (await api.connectSession(app.id as Provider)).connect_link : (await api.signIn(app.id)).url;
+      if (!url) throw new Error("The server did not return a link");
+      await openExternal(url);
+      setWaiting(app.id);
+    } catch (e) {
+      setError({ id: app.id, error: e as Error });
+    }
+  }
+
+  async function unlink(app: AppInfo) {
+    setError(null);
+    try {
+      await api.unlinkApp(app.id);
+      await linked();
+    } catch (e) {
+      setError({ id: app.id, error: e as Error });
+    }
+  }
+
+  const apps = data.apps.filter((a) => ids.includes(a.id));
+  // On this computer, the apps FundaOS reads itself take keys, saved together in one form.
+  const pasted = local && !data.nango_enabled && !data.demo ? apps.filter((a) => a.id in KEY_APPS) : [];
+  const rows = apps.filter((a) => !pasted.includes(a));
+
+  if (data.demo) {
+    return <p className="text-sm leading-relaxed text-muted">The sample company comes with made-up accounts, so there is nothing to link. Open your own company in Settings, under Server, to link the apps you picked.</p>;
+  }
+  if (apps.length === 0) return <p className="text-sm text-muted">No apps picked yet.</p>;
+
+  return (
+    <div>
+      {rows.length > 0 && (
+        <div className="divide-y divide-[rgb(var(--border))]">
+          {rows.map((a) => (
+            <div key={a.id} id={`settings-${a.id}`} tabIndex={-1} className="py-3 first:pt-0">
+              <div className="flex items-center gap-3">
+                <AppMark app={a} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium text-fg">{a.name}</div>
+                  <div className="truncate text-xs text-subtle">{a.why}</div>
+                </div>
+                {a.state === "linked" ? (
+                  <span className="flex items-center gap-3 text-xs text-subtle">
+                    <span className="flex items-center gap-1.5">
+                      <CheckCircle2 className="h-4 w-4" /> Linked
+                    </span>
+                    {a.how !== "core" && (
+                      <button type="button" onClick={() => void unlink(a)} className="hover:text-fg" aria-label={`Unlink ${a.name}`}>
+                        Unlink
+                      </button>
+                    )}
+                  </span>
+                ) : waiting === a.id ? (
+                  <span className="flex items-center gap-2 text-xs text-subtle" role="status">
+                    <Spinner /> Finish in your browser…
+                    <button type="button" onClick={() => setWaiting(null)} className="hover:text-fg">
+                      Cancel
+                    </button>
+                  </span>
+                ) : a.how === "oauth" || (a.how === "core" && data.nango_enabled) ? (
+                  <Button onClick={() => void signIn(a)} disabled={waiting !== null}>
+                    {a.state === "expired" ? "Sign in again" : "Sign in"} <ExternalLink className="h-3.5 w-3.5" />
+                  </Button>
+                ) : a.how === "core" ? (
+                  <span className="max-w-56 text-right text-xs text-subtle">
+                    Set <code className="font-mono">{SETTING[a.id]}</code> on the server
+                  </span>
+                ) : null}
+              </div>
+              {a.how === "key" && a.state !== "linked" && <TokenField app={a} onTyped={markTyped} onSaved={linked} />}
+              <ErrorNote error={error?.id === a.id ? error.error : null} className="mt-2" />
+            </div>
+          ))}
+        </div>
+      )}
+      {pasted.length > 0 && (
+        <div className={cn(rows.length > 0 && "mt-5 border-t border-base pt-5")}>
+          <Keys apps={pasted} saved={localServer().keys} onTyped={keysTyped} onSaved={linked} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TokenField({ app, onSaved, onTyped }: { app: AppInfo; onSaved: () => Promise<unknown>; onTyped: (id: string, typed: boolean) => void }) {
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  useEffect(() => {
+    onTyped(app.id, Boolean(token.trim()));
+    return () => onTyped(app.id, false);
+  }, [app.id, token, onTyped]);
+
+  return (
+    <form
+      className="mt-2 pl-11 text-xs text-subtle"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError(null);
+        try {
+          await api.saveToken(app.id, token);
+          setToken("");
+          await onSaved();
+        } catch (err) {
+          setError(err as Error);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <label htmlFor={`token-${app.id}`}>{app.key_label}</label>
+      <div className="mt-1 flex gap-2">
+        <input id={`token-${app.id}`} type="password" autoComplete="off" spellCheck={false} className={input} value={token} onChange={(e) => setToken(e.target.value)} aria-describedby={`token-${app.id}-hint`} />
+        <Button type="submit" loading={busy} disabled={token.trim().length < 8}>
+          Save
+        </Button>
+      </div>
+      <p id={`token-${app.id}-hint`} className="mt-1 leading-relaxed">
+        {app.key_hint}{" "}
+        <button type="button" onClick={() => void openExternal(app.key_url)} className="text-muted underline underline-offset-2 hover:text-fg">
+          Open {app.name}
+        </button>
+      </p>
+      <ErrorNote error={error} className="mt-2" />
+    </form>
+  );
+}

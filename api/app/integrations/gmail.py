@@ -11,7 +11,7 @@ from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 from typing import Any
 
 from ..config import get_settings
-from .client import client_or_pasted, get_client
+from .client import ProviderClient, client_or_pasted, get_client
 
 API = "/gmail/v1/users/me"
 
@@ -133,10 +133,25 @@ async def list_recent(user_id: str, days: int = 7, limit: int = 40) -> list[RawE
         from . import gmail_imap
 
         return await gmail_imap.list_recent(gmail_imap.saved_account(), days, limit)
-    listing = await client.get(
-        f"{API}/messages",
-        params={"q": f"newer_than:{days}d in:inbox -category:promotions -category:social", "maxResults": limit},
-    )
+    return await _find(client, f"newer_than:{days}d in:inbox -category:promotions -category:social", limit)
+
+
+async def search(user_id: str, query: str, limit: int = 60) -> list[RawEmail]:
+    """Mail anywhere in the account that matches a Gmail search, newest first. Nothing is added to the inbox."""
+    if get_settings().demo_mode:
+        from .demo import demo_investor_mail
+
+        return demo_investor_mail()
+    client = await client_or_pasted(user_id, "gmail")
+    if client is None:
+        from . import gmail_imap
+
+        return await gmail_imap.search(gmail_imap.saved_account(), query, limit)
+    return await _find(client, query, limit)
+
+
+async def _find(client: ProviderClient, query: str, limit: int) -> list[RawEmail]:
+    listing = await client.get(f"{API}/messages", params={"q": query, "maxResults": limit})
     out: list[RawEmail] = []
     for item in (listing or {}).get("messages", []):
         msg = await client.get(f"{API}/messages/{item['id']}", params={"format": "full"})

@@ -1,0 +1,150 @@
+import { RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import FixButton from "../../components/inbox/FixButton";
+import { Bone, Button, ErrorNote } from "../../components/ui";
+import { api, isOffline, type BriefItem } from "../../lib/api";
+import { useApp } from "../../lib/app";
+import { headline, looksLikeBug, planDay, type Decision } from "../../lib/day";
+import { useInbox, warmEmail } from "../../lib/inbox";
+import { settingsLink, type SettingsPart } from "../../lib/settings";
+import { useAsync } from "../../lib/useAsync";
+import { clock, cn } from "../../lib/utils";
+
+function target(item: BriefItem): { to: string; label: string } | null {
+  if (item.kind === "email" && item.ref_id) return { to: `/inbox?id=${encodeURIComponent(item.ref_id)}`, label: "Open" };
+  if (item.kind === "connect" && item.ref_id) return { to: settingsLink(item.ref_id as SettingsPart), label: "Connect" };
+  if (item.kind === "metric" && item.ref_id === "runway") return { to: "/runway", label: "Open" };
+  if (item.kind === "system") return { to: `/systems${item.ref_id ? `?incident=${item.ref_id}` : ""}`, label: "Open" };
+  return null;
+}
+
+const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
+
+function Row({ d }: { d: Decision }) {
+  const navigate = useNavigate();
+  const go = target(d.item);
+  // The facts other tools hold about this person, in one quiet line.
+  const about = d.email ? [d.from, ...d.facts.map((f) => (f.kind === "runway" ? `${f.value} of runway` : f.value))] : [d.detail];
+  return (
+    <li className="flex flex-wrap items-center gap-x-5 gap-y-2.5 rounded-xl px-3 py-3.5 transition-colors duration-150 hover:bg-base-3">
+      <button onClick={go ? () => navigate(go.to) : undefined} onMouseEnter={() => d.email && warmEmail(d.email.id)} className="min-w-56 flex-1 rounded-md text-left">
+        <span className="block truncate text-base font-medium text-fg">{d.title}</span>
+        <span className="tabular mt-0.5 block truncate text-sm text-subtle" title={d.facts.map((f) => `${f.value}: ${f.note}`).join("\n")}>
+          {about.filter(Boolean).join("  ·  ")}
+        </span>
+      </button>
+      <span className="flex shrink-0 gap-1.5">
+        {d.email && looksLikeBug(d.email) && <FixButton email={d.email} />}
+        {go && <Button onClick={() => navigate(go.to)}>{d.email ? "Reply" : go.label}</Button>}
+      </span>
+    </li>
+  );
+}
+
+/** What needs the founder today. */
+export function BriefPanel() {
+  const { me } = useApp();
+  const navigate = useNavigate();
+  const emails = useInbox();
+  const brief = useAsync("brief", () => api.brief().then((r) => r.brief));
+  const meetings = useAsync("meetings", () => api.meetingsToday());
+  const metrics = useAsync("metrics", () => api.metrics());
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const today = brief.data && isToday(brief.data.created_at) ? brief.data : null;
+  const offline = isOffline(brief.error);
+  const waiting = !today && (brief.loading || refreshing);
+
+  // Left open overnight: ask for the new day's brief when the founder is back, once.
+  const asked = useRef(new Date().toDateString());
+  const { reload } = brief;
+  useEffect(() => {
+    const check = () => {
+      const day = new Date().toDateString();
+      if (document.hidden || asked.current === day) return;
+      asked.current = day;
+      void reload();
+    };
+    const timer = window.setInterval(check, 60_000);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, [reload]);
+
+  async function refresh() {
+    setRefreshing(true);
+    setError(null);
+    try {
+      brief.setData((await api.refreshBrief()).brief);
+    } catch (e) {
+      setError(e as Error);
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  const day = today && planDay(today, { emails, meetings: meetings.data?.events ?? [], metrics: metrics.data ?? null, investors: me?.investor_emails ?? [], now: new Date() });
+  const open = day?.decisions.length ?? 0;
+  const written = today?.items.filter((i) => i.priority === "high").length ?? 0;
+
+  return (
+    <div className="h-full overflow-y-auto px-3 pb-4">
+      <div className="flex items-start justify-between gap-3 px-3 pb-3">
+        <p aria-live="polite" className="text-2xl font-medium tracking-[-0.025em] text-fg">
+          {day ? headline(open, written) : waiting ? "Putting your day together" : offline ? "Back when the server is" : "No brief yet today"}
+        </p>
+        {today && (
+          <button
+            onClick={refresh}
+            disabled={refreshing}
+            title={`Written at ${clock(today.created_at)}. Write it again`}
+            aria-label="Write the brief again"
+            className="rounded-lg p-1.5 text-subtle opacity-0 transition-opacity duration-150 hover:bg-base-3 hover:text-fg focus-visible:opacity-100 group-hover/panel:opacity-100"
+          >
+            <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
+          </button>
+        )}
+      </div>
+      <ErrorNote error={error || (offline ? null : brief.error)} className="mx-3 mb-3" />
+      {today?.written_by === "ai_failed" && <p className="px-3 pb-2 text-sm text-subtle">Fixed wording, because the AI didn't answer.</p>}
+      {waiting && (
+        <div className="appear-late space-y-6 px-3 pt-2" aria-busy="true" aria-label="Loading">
+          {[52, 64].map((w) => (
+            <div key={w} className="space-y-2.5">
+              <Bone style={{ width: `${w}%` }} />
+              <Bone className="h-2.5" style={{ width: `${w - 20}%` }} />
+            </div>
+          ))}
+        </div>
+      )}
+      {!today && !waiting && !offline && (
+        <div className="px-3">
+          <p className="mb-4 max-w-[52ch] text-sm text-subtle">It reads your email, revenue, uptime and code, and lists what needs you first.</p>
+          <Button onClick={refresh}>Write today's brief</Button>
+        </div>
+      )}
+      {day && (
+        <ul>
+          {day.decisions.map((d) => (
+            <Row key={d.key} d={d} />
+          ))}
+          {[...day.rest, ...(day.since ? [day.since] : [])].map((item, i) => {
+            const go = target(item);
+            const Line = go ? "button" : "div";
+            return (
+              <li key={`rest-${i}`}>
+                <Line onClick={go ? () => navigate(go.to) : undefined} title={item.detail} className={cn("flex w-full min-w-0 items-baseline gap-2.5 rounded-xl px-3 py-1.5 text-left text-sm transition-colors duration-150", go && "hover:bg-base-3")}>
+                  <span className="shrink-0 text-muted">{item.title}</span>
+                  <span className="min-w-0 truncate text-subtle">{item.detail}</span>
+                </Line>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

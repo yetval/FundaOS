@@ -17,11 +17,11 @@ export function Button({
       {...rest}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-medium transition-[color,background-color,opacity,scale] duration-150 enabled:active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed",
-        variant === "primary" && "bg-fg text-bg hover:opacity-90",
+        "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-[color,background-color,opacity,scale] duration-150 enabled:active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed",
+        variant === "primary" && "bg-fg text-bg enabled:hover:opacity-90 disabled:bg-base-3 disabled:text-subtle disabled:opacity-100",
         variant === "secondary" && "bg-base-3 text-fg hover:bg-base-4",
         variant === "ghost" && "text-muted hover:text-fg hover:bg-base-3",
-        variant === "danger" && "bg-bad text-white hover:brightness-110",
+        variant === "danger" && "bg-bad text-bg hover:brightness-110",
         className,
       )}
     >
@@ -33,14 +33,27 @@ export function Button({
 
 export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <kbd className={cn("inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-base px-1 text-[10px] leading-none text-subtle", className)}>
+    <kbd className={cn("inline-flex h-5 min-w-5 items-center justify-center rounded bg-base-3 px-1 text-2xs leading-none text-subtle", className)}>
       {children}
     </kbd>
   );
 }
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("rounded-xl bg-base-2", className)}>{children}</div>;
+  return <div className={cn("rounded-2xl bg-base-2", className)}>{children}</div>;
+}
+
+/** One look for every box a founder types in. */
+export const fieldClass =
+  "w-full rounded-lg border border-transparent bg-base-3 px-3 py-2 text-sm text-fg placeholder:text-subtle disabled:opacity-70";
+
+export function Brand({ className }: { className?: string }) {
+  return (
+    <span className={cn("block h-7 w-fit shrink-0", className)}>
+      <img src="/fundaos-on-dark.svg" alt="FundaOS" className="hidden h-full w-auto dark:block" />
+      <img src="/fundaos-on-light.svg" alt="FundaOS" className="h-full w-auto dark:hidden" />
+    </span>
+  );
 }
 
 export function Spinner({ className }: { className?: string }) {
@@ -51,7 +64,7 @@ export function ErrorNote({ error, className }: { error: Error | string | null |
   if (!error) return null;
   const msg = typeof error === "string" ? error : error.message;
   return (
-    <div className={cn("flex items-start gap-2 rounded-xl border border-base bg-base-2 px-3 py-2.5 text-sm text-bad", className)}>
+    <div role="alert" className={cn("flex items-start gap-2 rounded-lg border border-base bg-base-2 px-3 py-2.5 text-sm text-bad", className)}>
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
       <span className="selectable">{msg}</span>
     </div>
@@ -62,7 +75,7 @@ export function Chip({ children, tone = "default" }: { children: ReactNode; tone
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium",
+        "inline-flex items-center gap-1 rounded-md border border-transparent bg-base-3 px-2 py-0.5 text-xs font-medium",
         tone === "default" && "border-base text-subtle",
         tone === "accent" && "border-base text-muted",
         tone === "good" && "border-transparent text-good bg-[rgb(var(--good)/0.12)]",
@@ -88,7 +101,7 @@ export function StatusDot({ status }: { status: "up" | "down" | "unknown" }) {
           "relative inline-flex h-2.5 w-2.5 rounded-full",
           status === "up" && "bg-good",
           status === "down" && "bg-bad",
-          status === "unknown" && "bg-base-3",
+          status === "unknown" && "bg-subtle",
         )}
       />
     </span>
@@ -99,7 +112,7 @@ export function PageHeader({ title, subtitle, beside, actions }: { title: ReactN
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 px-8 pb-5 pt-6">
       <div className="flex min-h-8 min-w-0 items-center gap-5">
-        <h1 className="text-[20px] font-medium tracking-[-0.02em] text-fg">{title}</h1>
+        <h1 className="text-2xl font-medium tracking-[-0.025em] text-fg">{title}</h1>
         {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
         {beside}
       </div>

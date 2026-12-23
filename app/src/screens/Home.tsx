@@ -1,16 +1,18 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUpRight, Check, Copy, LayoutGrid, PanelsTopLeft, Plus, X } from "lucide-react";
+import { Check, LayoutGrid, Plus, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import ReactGridLayout, { useContainerWidth, verticalCompactor, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, ErrorNote } from "../components/ui";
 import UndoToast from "../components/UndoToast";
-import { api, isOffline, type BusinessType, type WorkspacePanel } from "../lib/api";
+import { api, isOffline, type BusinessType, type Role, type WorkspacePanel } from "../lib/api";
 import { useApp } from "../lib/app";
 import { useKeys } from "../lib/keys";
 import { useReconnect } from "../lib/online";
-import { greeting } from "../lib/utils";
+import { cn, greeting } from "../lib/utils";
+import CardMenu from "../workspace/CardMenu";
+import { readingOrder, resized, tintOf, titleHidden } from "../workspace/look";
 import { BoardBar, NewBoard } from "../workspace/BoardBar";
 import {
   MAX_PANELS,
@@ -35,18 +37,18 @@ import {
   type Config,
 } from "../workspace/boards";
 import {
-  BUSINESS_BY_ID,
   BUSINESS_TYPES,
   GRID_COLS,
   PANEL_BY_TYPE,
   PANELS,
   buildWorkspace,
   newPanelId,
+  pack,
+  suggestedPanels,
   type PanelDef,
 } from "../workspace/catalog";
 import {
   AskPanel,
-  BriefPanel,
   GithubPanel,
   InboxPanel,
   MeetingsPanel,
@@ -55,12 +57,15 @@ import {
   RunwayPanel,
   SystemsPanel,
 } from "../workspace/panels/DataPanels";
+import { AiUsagePanel, IssuesPanel, LeadsPanel, RaisePanel } from "../workspace/panels/RolePanels";
+import { BriefPanel } from "../workspace/panels/BriefPanel";
 import { LinksPanel } from "../workspace/panels/LinksPanel";
 import { NotesPanel } from "../workspace/panels/NotesPanel";
 import { NumbersPanel } from "../workspace/panels/NumbersPanel";
 import { TerminalPanel } from "../workspace/panels/TerminalPanel";
 import { TodoPanel } from "../workspace/panels/TodoPanel";
 import type { PanelProps } from "../workspace/panels/types";
+import { roleOf } from "../workspace/roles";
 import { saver } from "../workspace/saver";
 import * as terminals from "../workspace/terminals";
 import * as undo from "../workspace/undo";
@@ -75,6 +80,10 @@ const COMPONENTS: Record<string, ComponentType<PanelProps>> = {
   github: GithubPanel,
   investors: InvestorsPanel,
   ask: AskPanel,
+  raise: RaisePanel,
+  leads: LeadsPanel,
+  issues: IssuesPanel,
+  ai_usage: AiUsagePanel,
   todo: TodoPanel,
   numbers: NumbersPanel,
   notes: NotesPanel,
@@ -84,22 +93,28 @@ const COMPONENTS: Record<string, ComponentType<PanelProps>> = {
 
 const TYPE_FIRST = new Set(["todo", "numbers", "notes", "ask"]);
 
-const FULL_PAGE: Record<string, string> = { inbox: "/inbox", systems: "/systems", investors: "/updates", runway: "/runway" };
+const FULL_PAGE: Record<string, string> = { inbox: "/inbox", systems: "/systems", investors: "/updates", runway: "/runway", raise: "/raise", ai_usage: "/models" };
 
 // ---- Panel chrome ----
 
 function PanelFrame({
   panel,
+  width,
+  customizing,
   onRemove,
   onDuplicate,
   onRename,
+  onWidth,
   setConfig,
   offerUndo,
 }: PanelProps & {
+  width: number;
+  customizing: boolean;
   onRemove: () => void;
   /** Left out when there can't be another copy. */
   onDuplicate?: () => void;
   onRename: (title: string) => void;
+  onWidth: (w: number) => void;
 }) {
   const navigate = useNavigate();
   const def = PANEL_BY_TYPE[panel.type];
@@ -107,15 +122,38 @@ function PanelFrame({
   const [editing, setEditing] = useState(false);
   const title = panel.title || def?.name || panel.type;
   const full = FULL_PAGE[panel.type];
+  const bare = titleHidden(panel) && !editing;
+  const shy = "opacity-0 focus-visible:opacity-100 group-hover/panel:opacity-100";
+
+  const menu = (
+    <CardMenu
+      title={title}
+      width={width}
+      minWidth={def?.minW ?? 2}
+      tint={tintOf(panel)}
+      bare={titleHidden(panel)}
+      onWidth={onWidth}
+      onTint={(tint) => setConfig({ tint })}
+      onBare={() => setConfig({ bare: !titleHidden(panel) })}
+      onRename={() => setEditing(true)}
+      onRemove={onRemove}
+      onDuplicate={onDuplicate}
+      onOpen={full ? () => navigate(full) : undefined}
+      className={customizing ? "" : shy}
+    />
+  );
 
   return (
-    <div className="group/panel flex h-full flex-col overflow-hidden rounded-xl bg-base-2">
-      <div className="panel-drag flex h-11 shrink-0 cursor-grab items-center gap-2 px-5 pt-1 active:cursor-grabbing">
+    <div data-tint={tintOf(panel)} className="card group/panel relative flex h-full flex-col overflow-hidden rounded-2xl">
+      {/* The whole card moves while customizing. Otherwise its top does. */}
+      <div className={cn("panel-drag flex shrink-0 cursor-grab items-center gap-2 pl-6 pr-3 active:cursor-grabbing", bare ? "h-6" : "h-13 pt-1")}>
         {editing ? (
           <input
             autoFocus
             defaultValue={title}
             maxLength={80}
+            aria-label="Card name"
+            onFocus={(e) => e.target.select()}
             onMouseDown={(e) => e.stopPropagation()}
             onBlur={(e) => {
               setEditing(false);
@@ -125,36 +163,19 @@ function PanelFrame({
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
               if (e.key === "Escape") setEditing(false);
             }}
-            className="panel-no-drag min-w-0 flex-1 rounded border border-base bg-base px-1 text-[12px] text-fg outline-none"
+            className="panel-no-drag relative z-20 -ml-2 min-w-0 flex-1 rounded-md bg-base-4 px-2 py-0.5 text-sm text-fg"
           />
         ) : (
-          <span
-            onDoubleClick={() => setEditing(true)}
-            title="Double-click to rename"
-            className="min-w-0 flex-1 truncate text-[12px] text-subtle"
-          >
+          <h2 onDoubleClick={() => setEditing(true)} className={cn("min-w-0 flex-1 truncate text-sm text-subtle", bare && "sr-only")}>
             {title}
-          </span>
+          </h2>
         )}
-        <div className="panel-no-drag flex items-center gap-0.5 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/panel:opacity-100">
-          {full && (
-            <button onClick={() => navigate(full)} title="Open full page" className="rounded p-1 text-subtle hover:bg-base-3 hover:text-fg">
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
-          )}
-          {onDuplicate && (
-            <button onClick={onDuplicate} title="Duplicate panel" className="rounded p-1 text-subtle hover:bg-base-3 hover:text-fg">
-              <Copy className="h-3.5 w-3.5" />
-            </button>
-          )}
-          <button onClick={onRemove} title="Remove panel" className="rounded p-1 text-subtle hover:bg-base-3 hover:text-fg">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <div className={cn("panel-no-drag z-20", bare ? "absolute right-3 top-3" : "relative")}>{menu}</div>
       </div>
       <div className="panel-no-drag min-h-0 flex-1">
-        {Body ? <Body panel={panel} setConfig={setConfig} offerUndo={offerUndo} /> : <div className="px-4 text-sm text-subtle">This panel isn't available in this version.</div>}
+        {Body ? <Body panel={panel} setConfig={setConfig} offerUndo={offerUndo} /> : <div className="px-6 text-sm text-subtle">This card isn't available in this version.</div>}
       </div>
+      {customizing && <div aria-hidden className="panel-drag absolute inset-0 z-10 cursor-grab active:cursor-grabbing" />}
     </div>
   );
 }
@@ -164,6 +185,7 @@ function PanelFrame({
 function PanelLibrary({
   board,
   business,
+  role,
   onBusiness,
   onAdd,
   onReset,
@@ -171,6 +193,7 @@ function PanelLibrary({
 }: {
   board: Board;
   business: BusinessType;
+  role: Role;
   onBusiness: (b: BusinessType) => void;
   onAdd: (def: PanelDef) => void;
   onReset: () => void;
@@ -178,9 +201,11 @@ function PanelLibrary({
 }) {
   const full = isFull(board);
   const present = new Set(board.panels.map((p) => p.type));
-  const suggestedTypes = new Set(BUSINESS_BY_ID[business].panels.map((p) => p.type));
-  const ordered = [...PANELS.filter((p) => suggestedTypes.has(p.type)), ...PANELS.filter((p) => !suggestedTypes.has(p.type))];
+  const suggestedTypes = suggestedPanels(business, role);
   const isAdded = (d: PanelDef) => !d.multiple && present.has(d.type);
+  // What can be added comes first, suggestions before the rest.
+  const rank = (d: PanelDef) => (isAdded(d) ? 2 : suggestedTypes.has(d.type) ? 0 : 1);
+  const ordered = [...PANELS].sort((x, y) => rank(x) - rank(y));
 
   return (
     <motion.section
@@ -189,17 +214,17 @@ function PanelLibrary({
       exit={{ opacity: 0, height: 0 }}
       transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
       className="overflow-hidden"
-      aria-label="Add a panel"
+      aria-label="Add a card"
     >
-      <div className="mb-8 rounded-xl bg-base-2">
-        <div className="flex flex-wrap items-center gap-3 border-b border-base px-4 py-3">
-          <h2 className="text-[14px] font-semibold text-fg">Add a panel</h2>
-          <label className="ml-2 flex items-center gap-2 text-[13px] text-subtle">
+      <div className="mb-8 rounded-2xl bg-base-2 p-2">
+        <div className="flex flex-wrap items-center gap-3 px-4 pb-2 pt-3">
+          <h2 className="text-sm font-semibold text-fg">Add a card</h2>
+          <label className="ml-2 flex items-center gap-2 text-sm text-subtle">
             Suggestions for
             <select
               value={business}
               onChange={(e) => onBusiness(e.target.value as BusinessType)}
-              className="rounded-md border border-base bg-base px-2 py-1 text-[13px] text-fg outline-none focus:border-[rgb(var(--accent))]"
+              className="rounded-md border border-base bg-base px-2 py-1 text-sm text-fg outline-none focus:border-[rgb(var(--accent))]"
             >
               {BUSINESS_TYPES.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -209,7 +234,7 @@ function PanelLibrary({
             </select>
           </label>
           <div className="ml-auto flex items-center gap-2">
-            {full && <span className="text-[13px] text-muted">This board has {MAX_PANELS} panels, the most it can hold.</span>}
+            {full && <span className="text-sm text-muted">This board has {MAX_PANELS} cards, the most it can hold.</span>}
             <Button variant="ghost" onClick={onReset}>
               Start over with this layout
             </Button>
@@ -218,7 +243,7 @@ function PanelLibrary({
             </button>
           </div>
         </div>
-        <ul className="grid grid-cols-1 divide-y divide-[rgb(var(--border))] md:grid-cols-2 md:divide-y-0 xl:grid-cols-3">
+        <ul className="grid grid-cols-2 gap-1 xl:grid-cols-3">
           {ordered.map((d) => {
             const Icon = d.icon;
             const added = isAdded(d);
@@ -228,17 +253,17 @@ function PanelLibrary({
                 <button
                   onClick={() => onAdd(d)}
                   disabled={added || full}
-                  className="group flex h-full w-full items-start gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-base-3 disabled:cursor-default disabled:hover:bg-transparent"
+                  className="group flex h-full w-full items-start gap-3 rounded-xl px-4 py-3 text-left transition-colors duration-150 hover:bg-base-3 disabled:cursor-default disabled:hover:bg-transparent"
                 >
                   <Icon className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2 text-[13px] font-medium text-fg">
+                    <span className="flex items-center gap-2 text-sm font-medium text-fg">
                       {d.name}
-                      {suggested && !added && <span className="text-[11px] font-normal text-subtle">Suggested</span>}
+                      {suggested && !added && <span className="text-2xs font-normal text-subtle">Suggested</span>}
                     </span>
-                    <span className="mt-0.5 block text-[12px] leading-snug text-subtle">{d.description}</span>
+                    <span className="mt-0.5 block text-xs leading-snug text-subtle">{d.description}</span>
                   </span>
-                  <span className="mt-0.5 shrink-0 text-[12px] text-subtle group-enabled:group-hover:text-fg">
+                  <span className="mt-0.5 shrink-0 text-xs text-subtle group-enabled:group-hover:text-fg">
                     {added ? (
                       <span className="flex items-center gap-1">
                         <Check className="h-3.5 w-3.5" /> On board
@@ -262,11 +287,13 @@ function PanelLibrary({
 export default function Home() {
   const { me, setMe, chatOpen, commandOpen } = useApp();
   const [params, setParams] = useSearchParams();
-  const [doc, setDoc] = useState<Boards>(() => toBoards((me && saver.current(me)) ?? buildWorkspace(me?.business_type)));
+  const [doc, setDoc] = useState<Boards>(() => toBoards((me && saver.current(me)) ?? buildWorkspace(me?.business_type, roleOf(me))));
   const [business, setBusiness] = useState<BusinessType>(me?.business_type ?? "other");
+  const role = roleOf(me);
   const [sheet, setSheet] = useState<"panels" | "board" | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const { width, containerRef, mounted } = useContainerWidth();
+  const [customizing, setCustomizing] = useState(false);
   const removal = useSyncExternalStore(undo.subscribe, undo.latest);
   const board = activeBoard(doc);
 
@@ -356,6 +383,15 @@ export default function Home() {
 
   const setConfig = (id: string, patch: Config) => patchPanel(id, (p) => ({ ...p, config: { ...p.config, ...patch } }));
 
+  const widen = (id: string, w: number) => update((d) => changeBoard(d, d.active, (b) => ({ ...b, layout: resized(b.layout, id, w) })));
+
+  /** Closes every gap, with a way back to how it was. */
+  function tidy() {
+    const { id, layout: before } = activeBoard(docRef.current);
+    undo.offer({ label: "Cards tidied up", panels: [], putBack: (d) => changeBoard(setActive(d, id), id, (b) => applyLayout(b, before)) });
+    update((d) => changeBoard(d, id, (b) => applyLayout(b, pack(readingOrder(b.layout)))));
+  }
+
   function onLayoutChange(boardId: string, next: Layout) {
     update((d) => changeBoard(d, boardId, (b) => applyLayout(b, next)));
   }
@@ -369,7 +405,7 @@ export default function Home() {
     if (!before.panels.some((p) => p.id === panel.id)) return;
     undo.offer(
       {
-        label: `${panel.title || PANEL_BY_TYPE[panel.type]?.name || "Panel"} removed`,
+        label: `${panel.title || PANEL_BY_TYPE[panel.type]?.name || "Card"} removed`,
         panels: before.panels.filter((p) => p.id === panel.id),
         putBack: (d, panels) => changeBoard(setActive(d, before.id), before.id, (b) => putBackPanels(b, before, panels)),
       },
@@ -380,7 +416,7 @@ export default function Home() {
 
   function startOver() {
     const before = activeBoard(docRef.current);
-    const { panels, layout: fresh } = buildWorkspace(business);
+    const { panels, layout: fresh } = buildWorkspace(business, role);
     const added = new Set(panels.map((p) => p.id));
     undo.offer(
       {
@@ -452,29 +488,35 @@ export default function Home() {
   const toggle = (which: "panels" | "board") => setSheet((now) => (now === which ? null : which));
 
   return (
-    <div className="px-8 pb-16 pt-6">
-      <div className="mb-5 flex min-h-8 items-center justify-between gap-4">
-        <h1 className="text-[20px] font-medium tracking-[-0.02em] text-fg">
-          {greeting()}
-          {firstName ? `, ${firstName}` : ""}
-          <span className="ml-3 text-[13px] font-normal tracking-normal text-subtle">
-            {new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}
-          </span>
+    <div className={cn("px-8 pb-20 pt-8", customizing && "customizing")}>
+      <div className="mb-7 flex min-h-9 items-center justify-between gap-4">
+        <h1 className="text-2xl font-medium tracking-[-0.025em] text-fg">
+          {customizing ? "Make it yours" : `${greeting()}${firstName ? `, ${firstName}` : ""}`}
+          {customizing && <span className="ml-3 text-sm font-normal tracking-normal text-subtle">Drag any card. Pull an edge to resize. Use the dots for color and more.</span>}
         </h1>
-        <div className="-mr-3 flex shrink-0 items-center">
-          {!several && (
-            <button
-              onClick={() => toggle("board")}
-              aria-expanded={sheet === "board"}
-              title="New board"
-              aria-label="New board"
-              className="rounded-lg p-2 text-subtle transition-colors duration-150 hover:bg-base-3 hover:text-fg"
-            >
-              <PanelsTopLeft className="h-4 w-4" />
-            </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {customizing && (
+            <>
+              <Button variant="ghost" onClick={tidy}>
+                Tidy up
+              </Button>
+              <Button variant="ghost" onClick={() => toggle("board")} aria-expanded={sheet === "board"}>
+                New board
+              </Button>
+            </>
           )}
-          <Button variant="ghost" onClick={() => toggle("panels")} aria-expanded={sheet === "panels"}>
-            <Plus className="h-4 w-4" /> Add panel
+          <Button variant={customizing ? "secondary" : "ghost"} onClick={() => toggle("panels")} aria-expanded={sheet === "panels"}>
+            <Plus className="h-4 w-4" /> Add card
+          </Button>
+          <Button
+            variant={customizing ? "primary" : "ghost"}
+            aria-pressed={customizing}
+            onClick={() => {
+              setCustomizing(!customizing);
+              setSheet(null);
+            }}
+          >
+            {customizing ? "Done" : <><SlidersHorizontal className="h-4 w-4" /> Customize</>}
           </Button>
         </div>
       </div>
@@ -494,6 +536,7 @@ export default function Home() {
           <PanelLibrary
             board={board}
             business={business}
+            role={role}
             onBusiness={(b) => void changeBusiness(b)}
             onAdd={add}
             onReset={startOver}
@@ -508,10 +551,10 @@ export default function Home() {
         {board.panels.length === 0 && (
           <button
             onClick={() => setSheet("panels")}
-            className="flex h-60 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-base text-[13px] text-subtle transition-colors duration-150 hover:text-fg"
+            className="flex h-60 w-full flex-col items-center justify-center gap-2 rounded-2xl bg-base-2 text-sm text-subtle transition-colors duration-150 hover:text-fg"
           >
             <LayoutGrid className="h-5 w-5" />
-            This board is empty. Add the panels you check every day, like to-dos, your numbers or your inbox.
+            This board is empty. Add the cards you check every day, like to-dos, your numbers or your inbox.
           </button>
         )}
         {mounted && board.panels.length > 0 && (
@@ -521,7 +564,7 @@ export default function Home() {
             layout={layout}
             gridConfig={{ cols: GRID_COLS, rowHeight: 36, margin: [16, 16], containerPadding: [0, 0] }}
             dragConfig={{ enabled: true, handle: ".panel-drag", cancel: ".panel-no-drag", enableUserSelectHack: false }}
-            resizeConfig={{ enabled: true, handles: ["se"], enableUserSelectHack: false }}
+            resizeConfig={{ enabled: true, handles: ["e", "s", "se"], enableUserSelectHack: false }}
             compactor={verticalCompactor}
             onLayoutChange={(next) => onLayoutChange(board.id, next)}
           >
@@ -529,6 +572,9 @@ export default function Home() {
               <div key={p.id} id={`panel-${p.id}`} tabIndex={-1} className="scroll-mb-20 outline-none">
                 <PanelFrame
                   panel={p}
+                  width={board.layout.find((l) => l.i === p.id)?.w ?? 4}
+                  customizing={customizing}
+                  onWidth={(w) => widen(p.id, w)}
                   onRemove={() => remove(p)}
                   onDuplicate={PANEL_BY_TYPE[p.type]?.multiple && !isFull(board) ? () => duplicate(p) : undefined}
                   onRename={(title) => patchPanel(p.id, (now) => ({ ...now, title: title || null }))}

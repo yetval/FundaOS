@@ -54,6 +54,7 @@ run(
     "--hidden-import", "aiosqlite",
     "--hidden-import", "sqlalchemy.dialects.sqlite.aiosqlite",
     "--collect-data", "tzdata",
+    "--collect-data", "app.logos",
     "--exclude-module", "tkinter",
     "--distpath", join(work, "dist"), "--workpath", join(work, "work"), "--specpath", work,
     join(api, "app/local.py"),

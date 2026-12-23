@@ -1,17 +1,19 @@
 import { Search, Settings } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { api, type Monitor } from "../lib/api";
+import { api, type Monitor, type Role } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { loadInbox, useInbox } from "../lib/inbox";
 import { useAsync } from "../lib/useAsync";
-import { NAV, shortcutTarget } from "../lib/nav";
+import { navFor, shortcutTarget } from "../lib/nav";
 import { useReachable, useReconnect } from "../lib/online";
 import { savePlan } from "../lib/runwayPlan";
 import { cn, isMac, modKey } from "../lib/utils";
+import { ROLES, roleOf } from "../workspace/roles";
 import AskOverlay from "./AskOverlay";
 import CommandBar from "./CommandBar";
+import { Brand } from "./ui";
 
 /**
  * The top bar's bottom edge is the business's horizon line: a hairline while
@@ -29,9 +31,25 @@ function useHealth(pathname: string): Monitor[] {
 }
 
 export default function Shell({ children }: { children: ReactNode }) {
-  const { me, commandOpen, setCommandOpen, setChatOpen } = useApp();
+  const { me, switchRole, commandOpen, setCommandOpen, setChatOpen } = useApp();
   const location = useLocation();
   const navigate = useNavigate();
+  const role = roleOf(me);
+  const [switching, setSwitching] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  async function openView(next: Role) {
+    setSwitching(true);
+    setProblem("");
+    try {
+      await switchRole(next);
+      navigate("/");
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setSwitching(false);
+    }
+  }
   const down = useHealth(location.pathname);
   const urgent = useInbox()?.filter((e) => e.lane === "urgent").length ?? 0;
 
@@ -65,7 +83,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       }
       // On Windows and Linux, Ctrl belongs to the program running in the terminal.
       if (!isMac && (e.target as HTMLElement).closest?.(".xterm")) return;
-      const to = shortcutTarget(e.key);
+      const to = shortcutTarget(e.key, role);
       if (!to) return;
       e.preventDefault();
       setCommandOpen(false);
@@ -74,30 +92,40 @@ export default function Shell({ children }: { children: ReactNode }) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [commandOpen, setCommandOpen, setChatOpen, navigate]);
+  }, [commandOpen, setCommandOpen, setChatOpen, navigate, role]);
 
   const outage = down.length > 0;
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-base">
       <header className="relative z-20 shrink-0 bg-base">
-        <div className="flex h-14 items-center gap-8 px-8">
-          <button onClick={() => navigate("/")} title={me?.company_name || "FundaOS"} className="shrink-0">
-            <span className="flex h-6 w-6 items-center justify-center rounded-[7px] bg-fg text-[12px] font-bold text-bg">F</span>
+        <div className="flex h-14 items-center gap-5 px-6 xl:gap-7 xl:px-8">
+          <button
+            onClick={() => navigate("/")}
+            aria-label="FundaOS home"
+            title={me?.company_name || "FundaOS"}
+            className="flex h-9 shrink-0 items-center rounded-md transition-opacity hover:opacity-80"
+          >
+            <Brand className="h-[22px]" />
           </button>
 
-          <nav className="flex h-full items-stretch gap-5" aria-label="Main">
-            {NAV.map(({ to, label }, i) => (
-              <NavLink key={to} to={to} end={to === "/"} title={`${label} (${modKey}${i + 1})`} className="group relative flex items-center">
+          <nav className="flex h-full items-stretch gap-4 whitespace-nowrap xl:gap-6" aria-label="Main">
+            {navFor(role).map(({ to, label }, i) => (
+              <NavLink key={to} to={to} end={to === "/"} title={`${label} (${modKey}${i + 1})`} className="group relative flex items-center -outline-offset-4">
                 {({ isActive }) => (
                   <span
                     className={cn(
-                      "flex items-center gap-1.5 text-[13px] transition-colors duration-150",
+                      "flex items-center gap-1.5 text-sm transition-colors duration-150",
                       isActive ? "text-fg" : "text-subtle group-hover:text-fg",
                     )}
                   >
                     {label}
-                    {to === "/inbox" && urgent > 0 && <span className="h-1.5 w-1.5 rounded-full bg-accent" title={`${urgent} urgent`} />}
+                    {to === "/inbox" && urgent > 0 && (
+                      <span className="tabular text-xs font-medium text-accent">
+                        {urgent}
+                        <span className="sr-only"> urgent</span>
+                      </span>
+                    )}
                   </span>
                 )}
               </NavLink>
@@ -108,21 +136,41 @@ export default function Shell({ children }: { children: ReactNode }) {
             {outage && (
               <button
                 onClick={() => navigate("/systems")}
-                className="mr-2 flex items-center gap-2 text-[12px] text-bad"
+                className="mr-2 flex items-center gap-2 rounded-md text-sm font-medium text-bad"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-bad" />
                 {down.map((m) => m.name).join(", ")} down
               </button>
             )}
             {!reachable && (
-              <span role="status" className="appear mr-2 text-[12px] text-muted" title="Your FundaOS server can't be reached. What you see is from the last time it could.">
+              <span role="status" className="appear mr-2 text-xs text-muted" title="Your FundaOS server can't be reached. What you see is from the last time it could.">
                 Reconnecting…
               </span>
             )}
-            {me?.server?.demo_mode && <span className="mr-2 text-[12px] text-subtle">Demo</span>}
+            {problem && (
+              <span role="alert" className="mr-2 max-w-72 truncate text-xs text-bad" title={problem}>
+                {problem}
+              </span>
+            )}
+            <select
+              value={role}
+              disabled={switching}
+              onChange={(e) => void openView(e.target.value as Role)}
+              aria-label="View"
+              title="Whose view to show"
+              className="mr-1 cursor-pointer text-right [field-sizing:content] rounded-lg bg-transparent px-2 py-1.5 text-sm text-muted outline-none transition-colors duration-150 hover:bg-base-3 hover:text-fg focus-visible:ring-1 focus-visible:ring-[rgb(var(--ring))]"
+            >
+              {ROLES.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+            {me?.server?.demo_mode && <span className="mr-2 text-xs text-subtle">Demo</span>}
             <button
               onClick={() => setCommandOpen(true)}
               title={`Ask or jump (${modKey}K)`}
+              aria-label="Ask or jump"
               className="rounded-lg p-2 text-subtle transition-colors duration-150 hover:bg-base-3 hover:text-fg"
             >
               <Search className="h-4 w-4" />
@@ -130,6 +178,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             <NavLink
               to="/settings"
               title={`Settings (${modKey},)`}
+              aria-label="Settings"
               className={({ isActive }) =>
                 cn("rounded-lg p-2 transition-colors duration-150 hover:bg-base-3 hover:text-fg", isActive ? "text-fg" : "text-subtle")
               }
@@ -138,7 +187,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             </NavLink>
           </div>
         </div>
-        <div className={cn("h-px w-full transition-colors duration-300", outage ? "h-[2px] bg-bad" : "bg-transparent")} />
+        {outage && <div className="absolute inset-x-0 -bottom-px h-0.5 bg-bad" />}
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>

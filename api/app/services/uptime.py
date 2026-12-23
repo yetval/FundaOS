@@ -7,7 +7,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..agent import llm
+from ..agent import llm, setup
 from ..agent.agent import run_agent
 from ..config import get_settings
 from ..models import Check, Incident, Monitor, User
@@ -119,6 +119,7 @@ async def run_all_checks(db: AsyncSession) -> None:
             if resolved:
                 user = await db.get(User, m.user_id)
                 if user:
+                    await setup.use(db, user)
                     await summarize_recovery(db, user, resolved)
         except Exception as exc:
             print(f"[uptime] monitor {m.id} check failed: {exc.__class__.__name__}: {exc}")

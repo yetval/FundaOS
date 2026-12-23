@@ -1,11 +1,10 @@
 import { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
-import type { Provider } from "./api";
 
 /** The parts of Settings another screen can open directly. "company" holds cash and monthly expenses. */
-export type SettingsPart = Provider | "company" | "ai";
+export type SettingsPart = "gmail" | "stripe" | "github" | "mercury" | "calendar" | "company" | "ai" | "apps";
 
-export const settingsLink = (part: SettingsPart) => `/settings?open=${part}`;
+export const settingsLink = (part: SettingsPart) => (part === "ai" ? "/models" : `/settings?open=${part}`);
 
 // On the founder's own computer the key's field is the place to be. Elsewhere it's the account's row.
 const KEY_FIELD: Partial<Record<SettingsPart, string>> = {
@@ -15,7 +14,6 @@ const KEY_FIELD: Partial<Record<SettingsPart, string>> = {
   mercury: "MERCURY_API_TOKEN",
   github: "GITHUB_TOKEN",
   company: "cash_on_hand",
-  ai: "ANTHROPIC_API_KEY",
 };
 
 /** Scrolls Settings to the part named in the address, and puts the focus there. */

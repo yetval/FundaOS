@@ -92,3 +92,22 @@ test("months count across years", () => {
   assert.equal(monthKey(dateAfter(10 / 31, today)), "2027-01");
   assert.equal(monthKey(new Date(2027, 0, 31), 1), "2027-02");
 });
+
+test("spending that rises month by month shortens runway, and steady spending changes nothing", () => {
+  const steady = { cash: 2000, burn: 100, mrr: null };
+  const rising = { ...steady, extra: [6, 12, 18, 24, 30, 36] };
+  assert.equal(months({ ...steady, extra: [] }), 20);
+  assert.ok(months(rising) < 17 && months(rising) > 15);
+  // The same months the server gets: see test_views.py.
+  const day = new Date(2026, 11, 22);
+  assert.ok(Math.abs(forecast(rising, EMPTY_PLAN, day).months! - 15.45303605313093) < 1e-9);
+  // Not burning today, but spending is on its way up.
+  assert.notEqual(forecast({ cash: 1000, burn: 0, mrr: null, extra: [50] }, EMPTY_PLAN, day).months, null);
+});
+
+test("the projection only counts when there is a trend", () => {
+  const m = { mrr: 0, cash_on_hand: 100, monthly_expenses: 50, net_burn: 50 } as Metrics;
+  const spending = (trend_pct: number) => ({ history: [], window_days: 90, projection: { trend_pct, months: [{ month: "2027-01", out: 55 }] } });
+  assert.equal(startingPoint({ ...m, spending: spending(0) })!.extra, undefined);
+  assert.deepEqual(startingPoint({ ...m, spending: spending(10) })!.extra, [5]);
+});

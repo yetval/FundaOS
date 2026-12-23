@@ -32,7 +32,7 @@ export default function EmailBody({ body, className }: { body: string; className
   const { text, quoted } = useMemo(() => splitQuoted(body), [body]);
   const [open, setOpen] = useState(false);
   return (
-    <div className={cn("selectable whitespace-pre-wrap rounded-xl border border-base bg-base-2 px-5 py-4 text-sm leading-relaxed text-fg [overflow-wrap:anywhere]", className)}>
+    <div className={cn("selectable max-w-[72ch] whitespace-pre-wrap text-base leading-relaxed text-fg [overflow-wrap:anywhere]", className)}>
       <MailText text={text} />
       {quoted && (
         <div className="mt-3">
@@ -40,7 +40,7 @@ export default function EmailBody({ body, className }: { body: string; className
             {open ? "Hide earlier messages" : "Show earlier messages"}
           </button>
           {open && (
-            <div className="mt-2 text-[13px] text-muted">
+            <div className="mt-2 text-sm text-muted">
               <MailText text={quoted} />
             </div>
           )}

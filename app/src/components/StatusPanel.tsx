@@ -1,6 +1,6 @@
-import { motion } from "framer-motion";
 import { Loader2 } from "lucide-react";
 import type { ReactNode } from "react";
+import { Brand, Button } from "./ui";
 
 type Action = { label: string; onClick: () => void };
 
@@ -24,47 +24,25 @@ export default function StatusPanel({
   secondaryAction,
 }: StatusPanelProps) {
   return (
-    <div className="relative overflow-hidden rounded-3xl border border-base bg-base-2 p-8 md:p-10 shadow-[0_20px_80px_rgba(0,0,0,0.06)]">
-      <div className="pointer-events-none absolute inset-0">
-        <div className="absolute -top-16 -right-16 h-48 w-48 rounded-full bg-[rgb(var(--accent)/0.10)] blur-3xl" />
-        <div className="absolute -bottom-20 -left-20 h-56 w-56 rounded-full bg-[rgb(var(--accent)/0.06)] blur-3xl" />
-      </div>
-      <div className="relative flex flex-col items-center text-center">
-        <motion.div
-          initial={{ scale: 0.96, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          className="mb-5 flex h-16 w-16 items-center justify-center rounded-xl border border-base bg-base text-subtle"
-        >
-          {loading ? <Loader2 className="h-7 w-7 animate-spin" /> : icon}
-        </motion.div>
-        <h2 className="text-xl font-semibold text-fg md:text-2xl">{title}</h2>
-        <p className="mt-2 max-w-lg text-sm leading-relaxed text-muted md:text-fg">{description}</p>
-        {detail && (
-          <div className="selectable mt-4 rounded-xl border border-base bg-base px-4 py-3 text-xs leading-relaxed text-subtle">
-            {detail}
-          </div>
-        )}
-        {(primaryAction || secondaryAction) && (
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            {primaryAction && (
-              <button
-                onClick={primaryAction.onClick}
-                className="rounded-lg bg-fg px-4 py-2 text-[13px] font-medium text-bg hover:opacity-90"
-              >
-                {primaryAction.label}
-              </button>
-            )}
-            {secondaryAction && (
-              <button
-                onClick={secondaryAction.onClick}
-                className="rounded-xl border border-base bg-base px-4 py-2.5 text-sm font-semibold text-muted hover:bg-base-3 hover:text-fg"
-              >
-                {secondaryAction.label}
-              </button>
-            )}
-          </div>
-        )}
+    <div role={loading ? "status" : "alert"}>
+      <Brand className="mb-8" />
+      <div className="flex items-start gap-4 rounded-2xl bg-base-2 p-6">
+        <span className="mt-1 text-subtle">{loading ? <Loader2 className="h-5 w-5 animate-spin" /> : icon}</span>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">{title}</h1>
+          <p className="mt-1.5 max-w-[60ch] text-sm leading-relaxed text-muted">{description}</p>
+          {detail && <p className="selectable mt-3 max-w-[60ch] rounded-lg bg-base-3 px-3.5 py-2.5 text-sm leading-relaxed text-muted [overflow-wrap:anywhere]">{detail}</p>}
+          {(primaryAction || secondaryAction) && (
+            <div className="mt-5 flex flex-wrap gap-2">
+              {primaryAction && (
+                <Button variant="primary" onClick={primaryAction.onClick}>
+                  {primaryAction.label}
+                </Button>
+              )}
+              {secondaryAction && <Button onClick={secondaryAction.onClick}>{secondaryAction.label}</Button>}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

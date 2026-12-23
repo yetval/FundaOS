@@ -13,7 +13,7 @@ import { useKeys } from "../lib/keys";
 import { useReconnect } from "../lib/online";
 import { settingsLink } from "../lib/settings";
 import { whenLabel } from "../lib/snooze";
-import { cn, timeAgo } from "../lib/utils";
+import { cn, timeAgo, modKey } from "../lib/utils";
 
 const PLACES: { id: Place; label: string; hint: string; empty: string }[] = [
   { id: "urgent", label: "Urgent", hint: "Needs you today", empty: "Nothing here. Nice." },
@@ -30,6 +30,7 @@ const senderOf = (e: EmailSummary) => e.from_name || e.from_email || "Email";
 
 export default function Inbox() {
   const { me, chatOpen, commandOpen } = useApp();
+  const aiEnabled = Boolean(me?.server?.ai_enabled);
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const emails = useInbox();
@@ -248,7 +249,7 @@ export default function Inbox() {
       <div>
         <PageHeader title="Inbox" />
         <div className="mx-8 max-w-md">
-          <p className="mb-4 text-[13px] leading-relaxed text-muted">Connect Gmail to see who needs a reply first, with a draft for each. Nothing sends until you press Send.</p>
+          <p className="mb-4 text-sm leading-relaxed text-muted">Connect Gmail to see who needs a reply first, with a draft for each. Nothing sends until you press Send.</p>
           <Button variant="primary" onClick={connect}>
             Connect Gmail
           </Button>
@@ -274,13 +275,13 @@ export default function Inbox() {
                     aria-selected={on}
                     onClick={() => changePlace(p.id)}
                     className={cn(
-                      "flex items-center gap-2 rounded-lg px-2.5 py-1 text-[13px] transition-colors duration-150",
+                      "flex items-center gap-2 rounded-lg px-2.5 py-1 text-sm font-medium transition-colors duration-150",
                       on ? "bg-base-3 text-fg" : "text-subtle hover:text-fg",
                     )}
                     title={p.hint}
                   >
                     {p.label}
-                    {count !== null && <span className="tabular text-xs opacity-70">{count}</span>}
+                    {count !== null && <span className={cn("tabular text-xs", p.id === "urgent" && count > 0 && "font-medium text-accent")}>{count}</span>}
                   </button>
                 </Fragment>
               );
@@ -297,7 +298,7 @@ export default function Inbox() {
         <div className="flex items-center gap-4 px-8 pb-3">
           {unconnected ? (
             <>
-              <p className="text-[13px] text-muted">Gmail isn't connected, so no new mail arrives.</p>
+              <p className="text-sm text-muted">Gmail isn't connected, so no new mail arrives.</p>
               <Button onClick={connect}>Connect Gmail</Button>
             </>
           ) : (
@@ -306,9 +307,9 @@ export default function Inbox() {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 border-t border-base">
-        <div className="flex w-[360px] shrink-0 flex-col border-r border-base">
-          <div className="flex items-center gap-2.5 border-b border-base pl-8 pr-3 text-subtle">
+      <div className="flex min-h-0 flex-1 gap-4 px-8 pb-6">
+        <div className="flex w-[360px] shrink-0 flex-col">
+          <div className="mb-2 flex items-center gap-2.5 rounded-xl bg-base-2 pl-3.5 pr-3 text-subtle focus-within:text-fg">
             <Search className="h-3.5 w-3.5 shrink-0" />
             <input
               ref={field}
@@ -335,7 +336,7 @@ export default function Inbox() {
               autoComplete="off"
               spellCheck={false}
               placeholder="Search all mail"
-              className="h-10 min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-subtle"
+              className="h-10 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
             />
             {query ? (
               <button onClick={endSearch} aria-label="Clear search" className="rounded-md p-1 hover:bg-base-3 hover:text-fg">
@@ -366,7 +367,7 @@ export default function Inbox() {
                 {!searchError &&
                   visible.map((e) => (
                     <div key={e.id} id={`email-${e.id}`}>
-                      <Row e={e} on={selectedId === e.id} onOpen={() => select(e.id)} showPlace />
+                      <Row e={e} on={selectedId === e.id} onOpen={() => select(e.id)} aiEnabled={aiEnabled} showPlace />
                     </div>
                   ))}
                 {!searchError && results?.more && <div className="px-8 py-4 text-xs text-subtle">These are the newest 50. Add a word to narrow it down.</div>}
@@ -390,7 +391,7 @@ export default function Inbox() {
                       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                       className="overflow-hidden"
                     >
-                      <Row e={e} on={selectedId === e.id} onOpen={() => select(e.id)} />
+                      <Row e={e} on={selectedId === e.id} onOpen={() => select(e.id)} aiEnabled={aiEnabled} />
                     </motion.div>
                   ))}
                 </AnimatePresence>
@@ -399,12 +400,12 @@ export default function Inbox() {
           </div>
         </div>
         {/* A new scroll area for each email, or the next one would open halfway down. */}
-        <div key={selectedId ?? ""} className="min-w-0 flex-1 overflow-y-auto">
+        <div key={selectedId ?? ""} className="min-w-0 flex-1 overflow-y-auto rounded-2xl bg-base-2">
           {selectedId ? (
             <EmailDetail
               key={`${selectedId}:${handled}`}
               id={selectedId}
-              aiEnabled={Boolean(me?.server?.ai_enabled)}
+              aiEnabled={aiEnabled}
               snoozing={snoozing === selectedId}
               setSnoozing={(open) => setSnoozing(open ? selectedId : null)}
               onDone={archive}
@@ -414,7 +415,13 @@ export default function Inbox() {
               onSendFailed={setError}
             />
           ) : (
-            visible.length > 0 && <Hints />
+            !searching &&
+            loaded !== null &&
+            (visible.length > 0 ? (
+              <Start next={visible[0]} count={visible.length} place={place} onOpen={() => move(1)} />
+            ) : (
+              !side && <Clear waiting={place === "reply" ? 0 : counts.reply} onReply={() => changePlace("reply")} />
+            ))
           )}
         </div>
       </div>
@@ -424,7 +431,7 @@ export default function Inbox() {
   );
 }
 
-function Row({ e, on, onOpen, showPlace = false }: { e: EmailSummary; on: boolean; onOpen: () => void; showPlace?: boolean }) {
+function Row({ e, on, onOpen, aiEnabled, showPlace = false }: { e: EmailSummary; on: boolean; onOpen: () => void; aiEnabled: boolean; showPlace?: boolean }) {
   const sent = e.status === "sent";
   const back = isOpen(e) && e.snoozed_until && !e.snoozed;
   return (
@@ -432,16 +439,16 @@ function Row({ e, on, onOpen, showPlace = false }: { e: EmailSummary; on: boolea
       onClick={onOpen}
       onMouseEnter={() => warmEmail(e.id)}
       aria-current={on}
-      className={cn("block w-full border-b border-base py-3.5 pl-8 pr-5 text-left -outline-offset-2", on ? "bg-base-3" : "hover:bg-base-2")}
+      className={cn("block w-full rounded-xl px-3.5 py-3 text-left -outline-offset-2 transition-colors duration-150", on ? "bg-base-3" : "hover:bg-base-2")}
     >
       <div className="flex items-center gap-2">
-        <span className="flex-1 truncate text-[13px] font-semibold text-fg">{e.from_name || e.from_email}</span>
-        <span className="shrink-0 text-[11px] text-subtle">{timeAgo(sent ? e.sent_at : e.received_at)}</span>
+        <span className="flex-1 truncate text-sm font-medium text-fg">{e.from_name || e.from_email}</span>
+        <span className="shrink-0 text-2xs text-subtle">{timeAgo(sent ? e.sent_at : e.received_at)}</span>
       </div>
-      <div className="mt-0.5 truncate text-[13px] text-muted">{e.subject || "(no subject)"}</div>
-      <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-subtle [overflow-wrap:anywhere]">{sent ? `You: ${e.sent_preview}` : e.summary || e.snippet}</div>
+      <div className="mt-0.5 truncate text-sm text-muted">{e.subject || "(no subject)"}</div>
+      <div className="mt-0.5 truncate text-sm text-subtle [overflow-wrap:anywhere]">{sent ? `You: ${e.sent_preview}` : e.summary || e.snippet}</div>
       {(showPlace || back || e.snoozed || (e.has_draft && isOpen(e))) && (
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted">
           {showPlace && !e.snoozed && <span>{labelOf(placeOf(e))}</span>}
           {(back || e.snoozed) && (
             <span className="flex items-center gap-1">
@@ -450,7 +457,7 @@ function Row({ e, on, onOpen, showPlace = false }: { e: EmailSummary; on: boolea
           )}
           {e.has_draft && isOpen(e) && (
             <span className="flex items-center gap-1">
-              <PenLine className="h-3 w-3" /> Draft ready
+              <PenLine className="h-3 w-3" /> {aiEnabled ? "Draft ready" : "Reply saved"}
             </span>
           )}
         </div>
@@ -459,31 +466,64 @@ function Row({ e, on, onOpen, showPlace = false }: { e: EmailSummary; on: boolea
   );
 }
 
-const HINTS: [string[], string][] = [
-  [["↑", "↓"], "Move between emails"],
-  [["←", "→"], "Switch lanes"],
+const SHORTCUTS: [string[], string][] = [
+  [["↑", "↓"], "Move"],
+  [["←", "→"], "Lanes"],
   [["R"], "Reply"],
-  [["E"], "Mark done"],
+  [[`${modKey}↵`], "Send"],
+  [["E"], "Done"],
   [["S"], "Snooze"],
-  [["U"], "Move back to the inbox"],
+  [["U"], "Back to inbox"],
   [["/"], "Search"],
 ];
 
-function Hints() {
+const WAITING: Partial<Record<Place, (n: number) => string>> = {
+  urgent: (n) => `${n} urgent ${n === 1 ? "email" : "emails"}`,
+  reply: (n) => `${n} ${n === 1 ? "person is" : "people are"} waiting on a reply`,
+  fyi: (n) => `${n} to skim, no reply needed`,
+};
+
+/** Before anything is open: how much is here, the way in, and the keys that make it quick. */
+function Start({ next, count, place, onOpen }: { next: EmailSummary; count: number; place: Place; onOpen: () => void }) {
+  const title = WAITING[place]?.(count);
   return (
-    <div className="flex h-full items-center justify-center">
-      <dl className="grid grid-cols-[auto_auto] items-center gap-x-4 gap-y-2.5 text-[13px] text-subtle">
-        {HINTS.map(([keys, what]) => (
-          <Fragment key={what}>
-            <dt className="flex justify-end gap-1">
+    <div className="flex h-full flex-col items-center justify-center p-8 text-center">
+      {title && (
+        <>
+          <h2 className="text-2xl font-medium tracking-[-0.025em] text-fg">{title}</h2>
+          <p className="mt-1.5 text-sm text-subtle">{senderOf(next)} is first</p>
+          <Button className="mt-5" onClick={onOpen}>
+            Open
+          </Button>
+        </>
+      )}
+      <dl aria-label="Shortcuts" className="mt-12 flex max-w-md flex-wrap justify-center gap-x-5 gap-y-2.5 text-xs text-subtle">
+        {SHORTCUTS.map(([keys, what]) => (
+          <div key={what} className="flex items-center gap-1.5">
+            <dt className="flex gap-0.5">
               {keys.map((k) => (
                 <Kbd key={k}>{k}</Kbd>
               ))}
             </dt>
             <dd>{what}</dd>
-          </Fragment>
+          </div>
         ))}
       </dl>
+    </div>
+  );
+}
+
+/** An empty lane: either someone is still waiting in the next one, or the founder is done. */
+function Clear({ waiting, onReply }: { waiting: number; onReply: () => void }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center p-8 text-center">
+      <h2 className="text-2xl font-medium tracking-[-0.025em] text-fg">{waiting ? "Nothing urgent" : "All clear"}</h2>
+      <p className="mt-1.5 text-sm text-subtle">{waiting ? `${waiting} ${waiting === 1 ? "person is" : "people are"} still waiting on a reply` : "Everyone here has an answer"}</p>
+      {waiting > 0 && (
+        <Button className="mt-5" onClick={onReply}>
+          Show them
+        </Button>
+      )}
     </div>
   );
 }
@@ -492,7 +532,7 @@ function ListSkeleton() {
   return (
     <div className="appear-late" aria-busy="true" aria-label="Loading your mail">
       {[52, 40, 60].map((w) => (
-        <div key={w} className="space-y-2.5 border-b border-base py-4 pl-8 pr-5">
+        <div key={w} className="space-y-2.5 px-3.5 py-4">
           <Bone style={{ width: `${w}%` }} />
           <Bone style={{ width: `${w + 25}%` }} />
           <Bone className="w-full" />

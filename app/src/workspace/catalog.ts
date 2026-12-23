@@ -1,9 +1,11 @@
 import {
   Activity,
+  Bug,
   CalendarDays,
   ChartSpline,
   Gauge,
   GitPullRequest,
+  Handshake,
   Inbox,
   Link2,
   ListTodo,
@@ -14,8 +16,10 @@ import {
   Sparkles,
   SquareTerminal,
   TrendingUp,
+  UserPlus,
+  Zap,
 } from "lucide-react";
-import type { BusinessType, Workspace, WorkspaceLayoutItem, WorkspacePanel } from "../lib/api";
+import type { BusinessType, Role, Workspace, WorkspaceLayoutItem, WorkspacePanel } from "../lib/api";
 import type { OwnNumber } from "./numbers";
 
 export const GRID_COLS = 12;
@@ -39,10 +43,14 @@ export const PANELS: PanelDef[] = [
   { type: "metrics", name: "Revenue", description: "MRR, new customers, churn and runway from Stripe.", icon: TrendingUp, w: 12, h: 3, minW: 4, minH: 3 },
   { type: "runway", name: "Runway", description: "Months of cash left, from your bank balance and burn.", icon: Gauge, w: 4, h: 5, minW: 3, minH: 5 },
   { type: "meetings", name: "Meetings", description: "Today's calendar, with prep from email, Stripe and GitHub for each one.", icon: CalendarDays, w: 5, h: 8, minW: 3, minH: 4 },
-  { type: "inbox", name: "Needs a reply", description: "Urgent and reply-needed email, ready to answer.", icon: Inbox, w: 5, h: 8, minW: 3, minH: 4 },
+  { type: "inbox", name: "Inbox", description: "Who needs a reply, urgent first. Bug reports can go straight to AI.", icon: Inbox, w: 5, h: 8, minW: 3, minH: 4 },
   { type: "systems", name: "Systems", description: "Uptime for your site and API, plus open incidents.", icon: Activity, w: 4, h: 5, minW: 3, minH: 3 },
   { type: "github", name: "Shipping", description: "Merged pull requests and commits from your repos.", icon: GitPullRequest, w: 5, h: 7, minW: 3, minH: 4 },
   { type: "investors", name: "Investor update", description: "This month's update, drafted from real numbers.", icon: Send, w: 4, h: 4, minW: 3, minH: 3 },
+  { type: "raise", name: "Raising", description: "Your round, and who is likely to invest, read from your email.", icon: Handshake, w: 5, h: 8, minW: 3, minH: 5 },
+  { type: "leads", name: "Leads", description: "People asking about price, a demo or a bigger plan, and who still needs an answer.", icon: UserPlus, w: 7, h: 8, minW: 3, minH: 4 },
+  { type: "issues", name: "Issues", description: "Sites that are down, bugs customers reported, and open GitHub issues.", icon: Bug, w: 7, h: 9, minW: 3, minH: 4 },
+  { type: "ai_usage", name: "AI tokens", description: "Tokens left this month, and which models used them.", icon: Zap, w: 5, h: 9, minW: 3, minH: 5 },
   { type: "terminal", name: "Terminal", description: "A real terminal. Launch Claude Code, Codex or any CLI in one click.", icon: SquareTerminal, w: 7, h: 10, minW: 4, minH: 5, multiple: true, desktopOnly: true },
   { type: "ask", name: "Ask", description: "Ask anything about the business, answered with sources.", icon: MessageSquare, w: 5, h: 4, minW: 3, minH: 3 },
   { type: "todo", name: "To-do", description: "What you want done, in your order. Check it off as you go.", icon: ListTodo, w: 4, h: 6, minW: 3, minH: 4, multiple: true },
@@ -74,14 +82,14 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     name: "B2B SaaS",
     blurb: "Subscriptions, customers who email you, an app that has to stay up.",
     panels: [
-      { type: "metrics" },
-      { type: "runway", w: 4, h: 6 },
+      { type: "brief", w: 8, h: 8 },
+      { type: "runway", w: 4, h: 8 },
       { type: "inbox", w: 4, h: 6 },
-      { type: "brief", w: 4, h: 6 },
       { type: "meetings", w: 4, h: 6 },
-      { type: "github", w: 4, h: 6 },
-      { type: "systems", w: 4, h: 3 },
-      { type: "investors", w: 4, h: 3 },
+      { type: "systems", w: 4, h: 6 },
+      { type: "metrics" },
+      { type: "github", w: 8, h: 6 },
+      { type: "investors", w: 4, h: 6 },
     ],
   },
   {
@@ -177,6 +185,39 @@ export const BUSINESS_TYPES: BusinessDef[] = [
   },
 ];
 
+/** The first board of each role. The CEO's comes from the kind of business. */
+const ROLE_PANELS: Record<Exclude<Role, "ceo">, Seed[]> = {
+  engineer: [
+    { type: "issues", w: 7, h: 10 },
+    { type: "ai_usage", w: 5, h: 10 },
+    { type: "terminal", w: 7, h: 10 },
+    { type: "brief", w: 5, h: 10 },
+    { type: "github", w: 4, h: 7 },
+    { type: "systems", w: 4, h: 7 },
+    { type: "inbox", w: 4, h: 7 },
+  ],
+  gtm: [
+    { type: "leads", w: 7, h: 8 },
+    { type: "raise", w: 5, h: 8 },
+    { type: "numbers", w: 12, h: 5, title: "Marketing", config: NUMBERS([["Site visitors"], ["Signups"], ["Demos booked"], ["Ad spend", "$"]]) },
+    { type: "metrics" },
+    { type: "inbox", w: 4, h: 7 },
+    { type: "brief", w: 4, h: 7 },
+    { type: "investors", w: 4, h: 3 },
+    { type: "todo", w: 4, h: 4, title: "Campaigns" },
+  ],
+};
+
+function seedsFor(business: BusinessType | null | undefined, role: Role | null | undefined): Seed[] {
+  if (role === "engineer" || role === "gtm") return ROLE_PANELS[role];
+  const { panels } = BUSINESS_BY_ID[business ?? "other"] ?? BUSINESS_BY_ID.other;
+  // What shipped is on the engineer's board. The CEO's has the raise in its place.
+  return role === "ceo" ? panels.map((p) => (p.type === "github" ? { ...p, type: "raise" } : p)) : panels;
+}
+
+/** The panels worth suggesting to someone in this role. */
+export const suggestedPanels = (business: BusinessType, role: Role): Set<string> => new Set([...seedsFor(business, role), ...(role === "ceo" ? BUSINESS_BY_ID[business].panels : [])].map((p) => p.type));
+
 export const BUSINESS_BY_ID = Object.fromEntries(BUSINESS_TYPES.map((b) => [b.id, b])) as Record<BusinessType, BusinessDef>;
 
 export function newPanelId(type: string): string {
@@ -184,7 +225,7 @@ export function newPanelId(type: string): string {
 }
 
 /** Packs items left to right, wrapping rows, the way a person would lay them out. */
-function pack(sizes: { i: string; w: number; h: number }[]): WorkspaceLayoutItem[] {
+export function pack(sizes: { i: string; w: number; h: number }[]): WorkspaceLayoutItem[] {
   const heights = new Array(GRID_COLS).fill(0);
   return sizes.map(({ i, w, h }) => {
     const width = Math.min(w, GRID_COLS);
@@ -202,11 +243,10 @@ function pack(sizes: { i: string; w: number; h: number }[]): WorkspaceLayoutItem
   });
 }
 
-export function buildWorkspace(business: BusinessType | null | undefined): Workspace {
-  const def = BUSINESS_BY_ID[business ?? "other"] ?? BUSINESS_BY_ID.other;
+export function buildWorkspace(business: BusinessType | null | undefined, role?: Role | null): Workspace {
   const panels: WorkspacePanel[] = [];
   const sizes: { i: string; w: number; h: number }[] = [];
-  for (const seed of def.panels) {
+  for (const seed of seedsFor(business, role)) {
     const panelDef = PANEL_BY_TYPE[seed.type];
     if (!panelDef) continue;
     const id = newPanelId(seed.type);

@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     # AI
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-opus-5-5"
+    openai_api_key: str | None = None
+    gemini_api_key: str | None = None
+    xai_api_key: str | None = None
+    openrouter_api_key: str | None = None
     # Extra MCP servers the agent can use, as JSON: [{"name": "linear", "url": "https://.../mcp", "headers": {...}}]
     mcp_servers: str = "[]"
 
@@ -56,6 +60,11 @@ class Settings(BaseSettings):
     gmail_address: str | None = None
     gmail_app_password: str | None = None
     calendar_ics_url: str | None = None  # a secret too: anyone who has it can read the calendar
+
+    # Keys and sign-ins added in the app are encrypted with this. Required with AUTH_MODE=firebase.
+    credentials_key: str | None = None
+    # Where browsers reach this API, for the page a sign-in returns to. Empty: the address the app used.
+    public_url: str | None = None
 
     # Background jobs
     uptime_interval_seconds: int = 60

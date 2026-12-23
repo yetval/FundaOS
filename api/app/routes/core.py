@@ -12,6 +12,7 @@ from ..auth import current_user
 from ..config import get_settings
 from ..db import get_db
 from ..integrations import github, gmail, key_check, nango
+from ..integrations.apps import BY_ID
 from ..integrations.client import _integration_key, connection_status
 from ..models import User
 from ..services import meetings
@@ -20,6 +21,7 @@ from ..integrations.client import NotConnected, ProviderError
 
 router = APIRouter()
 
+Role = Literal["ceo", "engineer", "gtm"]
 BusinessType = Literal["saas", "devtools", "ai", "marketplace", "ecommerce", "hardware", "services", "other"]
 
 
@@ -37,6 +39,8 @@ def user_out(u: User) -> dict:
         "onboarded": u.onboarded,
         "business_type": u.business_type,
         "workspace": u.workspace,
+        "role": u.role,
+        "selected_apps": u.selected_apps,
     }
 
 
@@ -59,6 +63,18 @@ class ProfilePatch(BaseModel):
     github_repos: list[str] | None = None
     onboarded: bool | None = None
     business_type: BusinessType | None = None
+    role: Role | None = None
+    selected_apps: list[str] | None = Field(None, max_length=50)
+
+
+def open_view(user: User, role: str) -> None:
+    """Each role has its own boards. The ones that aren't open are kept for when the founder comes back to them."""
+    now = user.role or "ceo"
+    if role != now:
+        kept = {**(user.role_workspaces or {}), now: user.workspace}
+        user.workspace = kept.pop(role, None)  # none yet: the app builds the role's first board
+        user.role_workspaces = kept
+    user.role = role
 
 
 @router.patch("/me")
@@ -68,6 +84,10 @@ async def update_me(patch: ProfilePatch, user: User = Depends(current_user), db:
         data["investor_emails"] = gmail.valid_addresses(data["investor_emails"] or [])
     if "github_repos" in data:
         data["github_repos"] = [r.strip() for r in data["github_repos"] or [] if r.strip().count("/") == 1][:5]
+    if data.get("selected_apps"):
+        data["selected_apps"] = [a for a in BY_ID if a in data["selected_apps"]]
+    if "role" in data:
+        open_view(user, data.pop("role") or "ceo")
     for key, value in data.items():
         setattr(user, key, value)
     db.add(user)
@@ -151,6 +171,7 @@ class Workspace(BoardContent):
     name: str | None = Field(None, max_length=40)
     boards: list[Board] = Field(default_factory=list, max_length=MAX_BOARDS - 1)
     active: str | None = Field(None, max_length=64)
+    role: Role | None = None  # whose boards these are. Older versions of the app leave it out
 
 
 def _chars(value: Any) -> int:
@@ -169,7 +190,9 @@ async def save_workspace(ws: Workspace, user: User = Depends(current_user), db: 
     for p in panels:
         if _chars(p.config) > MAX_PANEL_CONFIG_CHARS:
             raise HTTPException(status_code=422, detail=f'The panel "{p.title or p.type}" has too much in it to save. Shorten it.')
-    data = ws.model_dump()
+    if ws.role and ws.role != (user.role or "ceo"):
+        raise HTTPException(status_code=409, detail="Another view is open now, so these boards weren't saved. Reload the app.")
+    data = ws.model_dump(exclude={"role"})
     for board in (data, *data["boards"]):
         known = {p["id"] for p in board["panels"]}
         board["layout"] = [item for item in board["layout"] if item["i"] in known]
@@ -205,7 +228,7 @@ async def calendar_today(tz_offset: int = 0, user: User = Depends(current_user),
 async def calendar_prep(event_id: str, tz_offset: int = 0, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """A short AI briefing for one of today's meetings."""
     if not llm.available():
-        raise HTTPException(status_code=409, detail="Add ANTHROPIC_API_KEY on the server to get AI briefings")
+        raise HTTPException(status_code=409, detail="Add an AI key in Settings to get AI briefings")
     try:
         events = await meetings.today(db, user, _offset(tz_offset))
     except NotConnected as exc:

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { api, type KeyResult } from "../lib/api";
+import { api, type AppInfo, type KeyResult } from "../lib/api";
 import * as cache from "../lib/cache";
-import { localServer, saveKeys, type ServerKey } from "../lib/server";
+import { saveKeys, type ServerKey } from "../lib/server";
 import { cn, openExternal } from "../lib/utils";
-import { Button, ErrorNote } from "./ui";
+import { AppMark } from "./AppPicker";
+import { Button, ErrorNote, fieldClass } from "./ui";
 
-const input = "w-full rounded-lg border bg-base px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none";
+const input = fieldClass;
 
 type Values = Partial<Record<ServerKey, string>>;
 interface Field {
@@ -36,19 +37,27 @@ const FIELDS: Field[] = [
   { name: "STRIPE_API_KEY", label: "Stripe key", hint: "Use a restricted, read-only key.", link: { text: "Get one", url: "https://dashboard.stripe.com/apikeys" } },
   { name: "MERCURY_API_TOKEN", label: "Mercury token", hint: "Use a read-only token.", link: { text: "Get one", url: "https://app.mercury.com/settings/tokens" } },
   { name: "GITHUB_TOKEN", label: "GitHub token", hint: "Read access to the repos you want to watch.", link: { text: "Get one", url: "https://github.com/settings/personal-access-tokens" } },
-  { name: "ANTHROPIC_API_KEY", label: "Anthropic API key", hint: "Writes replies, the brief and answers. Billed by Anthropic.", link: { text: "Get one", url: "https://platform.claude.com/settings/keys" } },
 ];
 const GMAIL: ServerKey[] = ["GMAIL_ADDRESS", "GMAIL_APP_PASSWORD"];
 
-/** Keys for the server on this computer. The sample company only uses the AI key. */
-export default function Keys({ onSaved, onTyped }: { onSaved: () => Promise<unknown>; onTyped?: (typed: boolean) => void }) {
-  const { mode, keys } = localServer();
+/** The apps FundaOS reads itself, and the keys each one takes. */
+export const KEY_APPS: Record<string, ServerKey[]> = {
+  gmail: GMAIL,
+  calendar: ["CALENDAR_ICS_URL"],
+  stripe: ["STRIPE_API_KEY"],
+  mercury: ["MERCURY_API_TOKEN"],
+  github: ["GITHUB_TOKEN"],
+};
+
+/** Keys for the server on this computer, for the apps given. `keys` are the names of those already saved. */
+export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: AppInfo[]; saved: ServerKey[]; onSaved: () => Promise<unknown>; onTyped?: (typed: boolean) => void }) {
   const [values, setValues] = useState<Values>({});
   const [results, setResults] = useState<Partial<Record<ServerKey, KeyResult>>>({});
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState<Error | null>(null);
-  const fields = mode === "demo" ? FIELDS.filter((f) => f.name === "ANTHROPIC_API_KEY") : FIELDS;
+  const appOf = (name: ServerKey) => apps.find((a) => KEY_APPS[a.id]?.includes(name));
+  const fields = FIELDS.filter((f) => appOf(f.name));
 
   const typed: Values = Object.fromEntries(Object.entries(values).filter(([, v]) => v?.trim()));
   const any = Object.keys(typed).length > 0;
@@ -71,7 +80,7 @@ export default function Keys({ onSaved, onTyped }: { onSaved: () => Promise<unkn
       await saveKeys(change);
       cache.clear();
       const unchecked = [...new Set(Object.values(checked).flatMap((r) => (r.status === "unchecked" ? [r.detail] : [])))];
-      setNote(!check ? "Removed." : unchecked.length && mode !== "demo" ? `Saved, but not checked. ${unchecked.join(" ")}` : "Saved.");
+      setNote(!check ? "Removed." : unchecked.length ? `Saved, but not checked. ${unchecked.join(" ")}` : "Saved.");
       setValues({});
       setResults({});
       await onSaved();
@@ -100,8 +109,11 @@ export default function Keys({ onSaved, onTyped }: { onSaved: () => Promise<unkn
           const wrong = results[name]?.status === "rejected" ? results[name]?.detail : "";
           return [
             <div key={name} className={cn("text-xs text-subtle", wide && "col-span-2")}>
-              <div className="flex justify-between">
-                <label htmlFor={name}>{label}</label>
+              <div className="flex items-center gap-2">
+                <AppMark app={appOf(name)!} className="h-5 w-5 rounded-[5px]" />
+                <label htmlFor={name} className="flex-1">
+                  {label}
+                </label>
                 {set && (
                   <button type="button" disabled={busy} onClick={() => remove(name)} className="hover:text-fg" aria-label={`Remove ${GMAIL.includes(name) ? "Gmail" : label}`}>
                     Remove

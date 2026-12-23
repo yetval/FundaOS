@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Button, ErrorNote } from "../components/ui";
+import { Brand, Button, ErrorNote, fieldClass } from "../components/ui";
 import { useAuth } from "../lib/auth";
 
-const input = "w-full rounded-xl border border-base bg-base px-4 py-2.5 text-sm text-fg focus:border-accent focus:outline-none";
+const input = fieldClass;
 
 export default function SignIn() {
   const { signIn } = useAuth();
@@ -28,13 +28,16 @@ export default function SignIn() {
   return (
     <div className="flex h-full items-center justify-center bg-base px-6">
       <form onSubmit={submit} className="w-full max-w-sm space-y-4">
-        <div className="mb-6 flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-fg text-xs font-black text-bg">F</div>
-          <span className="font-bold text-fg">FundaOS</span>
-        </div>
-        <h1 className="text-2xl font-semibold text-fg">{create ? "Create your account" : "Sign in"}</h1>
-        <input className={input} type="email" placeholder="you@startup.com" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
-        <input className={input} type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
+        <Brand className="mb-10" />
+        <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">{create ? "Create your account" : "Sign in"}</h1>
+        <label className="block text-xs font-medium text-subtle">
+          Email
+          <input className={`${input} mt-1.5`} type="email" placeholder="you@startup.com" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+        </label>
+        <label className="block text-xs font-medium text-subtle">
+          Password
+          <input className={`${input} mt-1.5`} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
+        </label>
         <ErrorNote error={error} />
         <Button variant="primary" type="submit" loading={busy} className="w-full">
           {create ? "Create account" : "Sign in"}

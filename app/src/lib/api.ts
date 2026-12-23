@@ -62,9 +62,15 @@ export interface Me {
   github_repos: string[];
   onboarded: boolean;
   business_type: BusinessType | null;
+  /** Whose view is open. Null is the CEO's, from before there were several. */
+  role: Role | null;
+  /** The apps picked in setup, or null when nobody has picked yet. */
+  selected_apps: string[] | null;
   workspace: Workspace | null;
   server?: { demo_mode: boolean; ai_enabled: boolean; nango_enabled: boolean };
 }
+
+export type Role = "ceo" | "engineer" | "gtm";
 
 export type BusinessType = "saas" | "devtools" | "ai" | "marketplace" | "ecommerce" | "hardware" | "services" | "other";
 
@@ -95,6 +101,8 @@ export interface Workspace {
   boards?: { id: string; name: string; panels: WorkspacePanel[]; layout: WorkspaceLayoutItem[] }[];
   /** The board that was open last. */
   active?: string | null;
+  /** Whose boards these are, so a late save never lands in another view. */
+  role?: Role;
 }
 
 export interface GithubActivity {
@@ -163,6 +171,122 @@ export interface Metrics {
   cash_source?: "mercury" | "manual";
   cash_as_of?: string;
   bank_error?: string;
+  /** From the bank: the last full months, and where spending is heading. */
+  spending?: Spending;
+}
+
+export interface Spending {
+  history: { month: string; in: number; out: number }[];
+  projection: { trend_pct: number; months: { month: string; out: number }[] } | null;
+  window_days: number | null;
+}
+
+// ---- Apps ----
+
+export interface AppInfo {
+  id: string;
+  name: string;
+  /** The app's real logo, as a data URI. */
+  logo: string;
+  category: string;
+  why: string;
+  /** "core" apps feed FundaOS's panels, "oauth" ones have their own sign-in, "key" ones take a token. */
+  how: "core" | "oauth" | "key";
+  state: "linked" | "expired" | "off";
+  key_label: string;
+  key_hint: string;
+  key_url: string;
+}
+
+export interface Apps {
+  apps: AppInfo[];
+  selected: string[] | null;
+  nango_enabled: boolean;
+  demo: boolean;
+}
+
+// ---- AI models ----
+
+export type Tier = "orchestrator" | "agent" | "subagent";
+export type AiProvider = "anthropic" | "openai" | "google" | "xai" | "openrouter";
+
+export interface AiUsage {
+  used: number;
+  budget: number | null;
+  left: number | null;
+  month_end_estimate: number;
+  days_left: number;
+  by_model: { tier: Tier; provider: AiProvider; model: string; input: number; output: number; calls: number }[];
+}
+
+export interface AiState {
+  providers: { id: AiProvider; name: string; logo: string; keys_url: string; setting: string; key: "app" | "server" | null; suggested: Partial<Record<Tier, string>> }[];
+  tiers: Record<Tier, { provider: AiProvider | null; model: string | null; picked: boolean; missing_key: string | null }>;
+  usage: AiUsage;
+}
+
+export interface TeamMember {
+  tier: Tier;
+  name: string;
+  provider: AiProvider;
+  model: string;
+}
+
+// ---- Raising, issues and leads ----
+
+export type Stage = "contacted" | "meeting" | "diligence" | "term_sheet" | "committed" | "passed";
+export type Round = "Pre-seed" | "Seed" | "Series A" | "Series B" | "Series C" | "Bridge";
+
+interface Found<T> {
+  value: T | null;
+  /** The email it was read from. */
+  from: { who: string | null; subject: string | null; at: string | null } | null;
+  by: "you" | "email" | null;
+}
+
+export interface Investor {
+  email: string;
+  name: string | null;
+  firm: string;
+  stage: Stage;
+  amount?: number | null;
+  next_step: string | null;
+  emails: number;
+  last: { id: string; subject: string | null; snippet: string; at: string | null } | null;
+  days_quiet: number | null;
+  score: number;
+  likelihood: string;
+}
+
+export interface Raise {
+  round: Found<Round>;
+  target: Found<number>;
+  committed: number;
+  investors: Investor[];
+  scanned_at: string | null;
+  read_by: "ai" | "rules" | null;
+  stale: boolean;
+}
+
+export interface Issues {
+  down: { id: number; name: string; since: string; cause: string | null }[];
+  reports: { email_id: string; from: string; subject: string | null; at: string | null }[];
+  github: {
+    connected: boolean;
+    error: string | null;
+    issues: { repo: string; number: number; title: string; labels: string[]; assignee: string | null; comments: number; created_at: string; url: string }[];
+  };
+}
+
+export interface Lead {
+  email_id: string;
+  name: string;
+  email: string;
+  wants: string[];
+  subject: string | null;
+  at: string | null;
+  answered: boolean;
+  plan: string | null;
 }
 
 export interface Monitor {
@@ -235,6 +359,8 @@ export interface ChatTurn {
   role: "user" | "assistant";
   content: string;
   sources?: string[];
+  /** Which models worked on the answer. */
+  team?: TeamMember[];
   /** Not an answer: the server has no AI key. */
   needsKey?: boolean;
 }
@@ -313,10 +439,31 @@ export const api = {
   runwayPlan: () => request<{ plan: Plan | null }>("GET", "/runway/plan"),
   saveRunwayPlan: (plan: Plan) => request<{ plan: Plan }>("PUT", "/runway/plan", plan),
   ask: (question: string, history: ChatTurn[]) =>
-    request<{ answer: string; sources: string[] }>("POST", "/ask", {
+    request<{ answer: string; sources: string[]; team: TeamMember[] }>("POST", "/ask", {
       question,
       history: history.slice(-20).map(({ role, content }) => ({ role, content })),
     }),
+
+  apps: () => request<Apps>("GET", "/apps"),
+  /** A link that opens the app's own sign-in in the browser. It works once. */
+  signIn: (id: string) => request<{ url: string }>("POST", `/apps/${id}/signin`),
+  saveToken: (id: string, token: string) => request<{ checked: boolean }>("PUT", `/apps/${id}/token`, { token }),
+  unlinkApp: (id: string) => request<{ ok: boolean }>("DELETE", `/apps/${id}`),
+
+  ai: () => request<AiState>("GET", "/ai"),
+  aiModels: (provider: AiProvider) => request<{ models: { id: string; name: string }[] }>("GET", `/ai/models/${provider}`),
+  saveAiKey: (provider: AiProvider, key: string) => request<AiState & { checked: boolean }>("PUT", `/ai/keys/${provider}`, { key }),
+  removeAiKey: (provider: AiProvider) => request<AiState>("DELETE", `/ai/keys/${provider}`),
+  changeAi: (patch: Partial<Record<Tier, { provider: AiProvider; model: string } | null>> & { monthly_budget?: number | null }) =>
+    request<AiState>("PATCH", "/ai", patch),
+
+  raise: () => request<Raise>("GET", "/raise"),
+  scanRaise: () => request<Raise>("POST", "/raise/scan"),
+  changeRaise: (patch: { round?: Round | null; target?: number | null }) => request<Raise>("PATCH", "/raise", patch),
+  changeInvestor: (patch: { email: string; name?: string; firm?: string; stage?: Stage; amount?: number | null; hidden?: boolean }) =>
+    request<Raise>("PUT", "/raise/investors", patch),
+  issues: () => request<Issues>("GET", "/issues"),
+  leads: () => request<{ mail: boolean; leads: Lead[] }>("GET", "/leads"),
 
   updates: () => request<{ updates: InvestorUpdate[] }>("GET", "/updates"),
   generateUpdate: () => request<InvestorUpdate>("POST", "/updates/generate"),

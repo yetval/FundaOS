@@ -1,0 +1,118 @@
+import type { Brief, BriefItem, EmailSummary, MeetingPrep, Metrics } from "./api";
+
+/*
+ * Turns the brief into what Home leads with: the decisions waiting on the founder, each with the facts
+ * other tools hold about the same person. A fact is only joined when a tool says so itself: today's
+ * calendar names the customer's plan and the pull requests about their bug. Nothing is guessed from wording.
+ */
+
+export interface Fact {
+  kind: "customer" | "code" | "meeting" | "revenue" | "runway";
+  value: string;
+  note: string;
+}
+
+export interface Decision {
+  key: string;
+  /** What it's about, in the sender's own words when there is an email. */
+  title: string;
+  from: string;
+  detail: string;
+  facts: Fact[];
+  item: BriefItem;
+  email: EmailSummary | null;
+}
+
+export interface Day {
+  decisions: Decision[];
+  /** The brief's other lines. */
+  rest: BriefItem[];
+  /** What moved since the last brief, such as "Since yesterday". */
+  since: BriefItem | null;
+}
+
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+const amount = (v: unknown) => (typeof v === "number" && v > 0 ? v : null);
+const usd = (n: number, currency = "usd") =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase(), maximumFractionDigits: 0 }).format(n);
+const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const same = (a: string | null | undefined, b: string | null | undefined) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
+
+/** The next meeting today with whoever wrote the email, or the last one when all are over. */
+export function meetingWith(email: Pick<EmailSummary, "id" | "from_email">, meetings: MeetingPrep[], now: Date): MeetingPrep | null {
+  const theirs = meetings.filter((m) => m.context.emails.some((e) => e.id === email.id) || m.attendees.some((a) => same(a.email, email.from_email)));
+  return theirs.find((m) => new Date(m.end ?? m.start) > now) ?? theirs[theirs.length - 1] ?? null;
+}
+
+export function factsFor(
+  email: Pick<EmailSummary, "id" | "from_email">,
+  { meetings, metrics, investors, now }: { meetings: MeetingPrep[]; metrics: Metrics | null; investors: string[]; now: Date },
+): Fact[] {
+  const facts: Fact[] = [];
+  const meeting = meetingWith(email, meetings, now);
+
+  const customer = meeting?.context.customers.find((c) => same(text(c.email), email.from_email)) ?? null;
+  const pays = amount(customer?.mrr);
+  if (customer) {
+    const plan = Array.isArray(customer.plans) ? text(customer.plans[0]) : "";
+    const name = text(customer.name);
+    facts.push({
+      kind: "customer",
+      value: pays ? `${usd(pays)} a month` : name || "Customer",
+      note: [pays ? name : "", plan].filter(Boolean).join(", ") || "Customer",
+    });
+  }
+
+  const pr = meeting?.context.pull_requests[0];
+  if (pr) facts.push({ kind: "code", value: `PR #${pr.number}${pr.merged ? " merged" : pr.state === "open" ? " open" : ""}`, note: pr.title });
+
+  // An investor asks about the business, so its two numbers stand in for a plan and a pull request.
+  if (investors.some((a) => same(a, email.from_email)) || meeting?.kind === "investor") {
+    if (metrics?.mrr != null) {
+      const change = metrics.mrr_change_pct;
+      facts.push({ kind: "revenue", value: `${usd(metrics.mrr, metrics.currency)} MRR`, note: change == null ? "From Stripe" : `${change >= 0 ? "Up" : "Down"} ${Math.abs(change)}% this week` });
+    }
+    if (metrics?.runway_months != null) facts.push({ kind: "runway", value: `${metrics.runway_months} months`, note: "Runway" });
+  }
+
+  if (meeting) facts.push({ kind: "meeting", value: time(meeting.start), note: `${meeting.title}${new Date(meeting.end ?? meeting.start) <= now ? ", over" : ""}` });
+  return facts;
+}
+
+export function planDay(
+  brief: Brief,
+  known: { emails: EmailSummary[] | null; meetings: MeetingPrep[]; metrics: Metrics | null; investors: string[]; now: Date },
+): Day {
+  const decisions: Decision[] = [];
+  const rest: BriefItem[] = [];
+  let since: BriefItem | null = null;
+  brief.items.forEach((item, i) => {
+    if (item.priority === "high") {
+      const email = item.kind === "email" ? (known.emails?.find((e) => e.id === item.ref_id) ?? null) : null;
+      // Answered, snoozed or marked done since the brief was written.
+      if (item.kind === "email" && item.ref_id && known.emails && !email) return;
+      decisions.push({
+        key: `${brief.id}-${i}`,
+        title: email?.subject || item.title,
+        from: email ? email.from_name || email.from_email || "" : "",
+        detail: email ? "" : item.detail,
+        facts: email ? factsFor(email, known) : [],
+        item,
+        email,
+      });
+    } else if (!since && item.kind === "metric" && /^since /i.test(item.title)) since = item;
+    else rest.push(item);
+  });
+  return { decisions, rest, since };
+}
+
+/** The first line of the day. It counts what is still open, so it goes down as the founder works. */
+export function headline(open: number, written: number): string {
+  if (open > 0) return `${open} ${open === 1 ? "thing needs" : "things need"} you today`;
+  return written > 0 ? "That's everything for today" : "Nothing needs you right now";
+}
+
+const BUG = /\b(bugs?|errors?|fail(s|ed|ing|ure)?|broken?|crash(es|ed|ing)?|tim(ed|es|ing) ?out|time-?outs?|not working|does(n't| not) (work|load|open)|can(no|')t (log ?in|sign ?in|open|load|export|import|save|access)|stuck|blank (page|screen)|50[0-4]|outage|down)\b/i;
+
+/** Whether an email reads like something is broken, which is when the fix button leads. */
+export const looksLikeBug = (e: Pick<EmailSummary, "subject"> & { body?: string | null; snippet?: string | null }) => BUG.test(`${e.subject ?? ""}\n${(e.body || e.snippet || "").slice(0, 2000)}`);

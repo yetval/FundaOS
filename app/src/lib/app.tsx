@@ -1,10 +1,15 @@
 import { createContext, useCallback, useContext, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { api, type ChatTurn, type Me } from "./api";
+import { api, type ChatTurn, type Me, type Role } from "./api";
+import * as cache from "./cache";
+import { saver } from "../workspace/saver";
+import { roleOf } from "../workspace/roles";
 
 interface AppState {
   me: Me | null;
   setMe: Dispatch<SetStateAction<Me | null>>;
   refreshMe: () => Promise<Me>;
+  /** Opens another role's view. Throws when the boards on screen couldn't be saved first. */
+  switchRole: (role: Role) => Promise<void>;
   chatOpen: boolean;
   setChatOpen: (open: boolean) => void;
   chat: ChatTurn[];
@@ -30,6 +35,18 @@ export function AppProvider({ initialMe, children }: { initialMe: Me; children: 
     return next;
   }, []);
 
+  const switchRole = useCallback(
+    async (role: Role) => {
+      if (!me || role === roleOf(me)) return;
+      await saver.flush();
+      if (saver.pending(me)) throw new Error("Your boards aren't saved yet, so the view stayed as it is. Try again in a moment.");
+      const updated = await api.updateMe({ role });
+      cache.clear(); // the brief is written for the role
+      setMe((now) => ({ ...updated, server: now?.server }));
+    },
+    [me],
+  );
+
   const ask = useCallback(
     async (question: string) => {
       const q = question.trim();
@@ -39,8 +56,8 @@ export function AppProvider({ initialMe, children }: { initialMe: Me; children: 
       setChatOpen(true);
       setAsking(true);
       try {
-        const { answer, sources } = await api.ask(q, history);
-        setChat((c) => [...c, { role: "assistant", content: answer || "I couldn't find an answer.", sources }]);
+        const { answer, sources, team } = await api.ask(q, history);
+        setChat((c) => [...c, { role: "assistant", content: answer || "I couldn't find an answer.", sources, team }]);
       } catch (e) {
         setChat((c) => [...c, { role: "assistant", content: `Sorry, that failed: ${(e as Error).message}`, needsKey: me?.server?.ai_enabled === false }]);
       } finally {
@@ -56,6 +73,7 @@ export function AppProvider({ initialMe, children }: { initialMe: Me; children: 
         me,
         setMe,
         refreshMe,
+        switchRole,
         chatOpen,
         setChatOpen,
         chat,

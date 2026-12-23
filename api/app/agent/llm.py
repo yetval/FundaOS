@@ -1,13 +1,18 @@
+"""Every AI call goes through here. Claude uses Anthropic's SDK, the other companies' models use providers.py."""
+
 from __future__ import annotations
 
-import os
 from functools import lru_cache
-from typing import TypeVar
+from typing import Any, TypeVar
 
-from anthropic import APIError, APITimeoutError, AsyncAnthropic, AuthenticationError, PermissionDeniedError, RateLimitError
-from pydantic import BaseModel, ValidationError
+from anthropic import APIError, APITimeoutError, AsyncAnthropic, AuthenticationError, NotFoundError, PermissionDeniedError, RateLimitError
+from pydantic import BaseModel
 
 from ..config import get_settings
+from ..services import ai_usage
+from . import providers, setup
+from .providers import AIError
+from .setup import Choice, Tier
 
 # Server-side fallback: if the model declines a request for policy reasons, the API
 # retries it on the model's default fallback inside the same call.
@@ -29,7 +34,7 @@ class NoAnswer(RuntimeError):
 
 
 # Everything that can go wrong with an AI call once a key is set.
-ERRORS = (APIError, Refused, NoAnswer)
+ERRORS = (APIError, AIError, Refused, NoAnswer)
 
 # The SDK's default is ten minutes, far longer than anyone watches a spinner. One retry can double this.
 TIMEOUT_SECONDS = 60.0
@@ -37,10 +42,24 @@ TIMEOUT_SECONDS = 60.0
 DEMO_TIMEOUT_SECONDS = 20.0
 
 
+EXPLAIN = {
+    "key": "{0} didn't accept the key. Add a new one in Settings, under AI models.",
+    "limit": "{0} is over its usage limit, or out of credit. Try again later, or pick another model.",
+    "timeout": "{0} took too long to answer. Try again.",
+    "offline": "Couldn't reach {0}. Check your internet connection.",
+    "model": "{0} doesn't have this model any more, or your key can't use it. Pick another one in Settings, under AI models.",
+    "refused": "The AI declined this request.",
+}
+
+
 def explain(exc: Exception) -> str:
     """What went wrong, for the founder. Never includes the provider's raw response."""
+    if isinstance(exc, AIError):
+        return EXPLAIN.get(exc.kind, "{0} didn't answer. Try again in a moment.").format(exc.provider)
+    if isinstance(exc, NotFoundError):
+        return EXPLAIN["model"].format("Anthropic")
     if isinstance(exc, (AuthenticationError, PermissionDeniedError)):
-        return "The AI key on your server was rejected. Check ANTHROPIC_API_KEY."
+        return "Anthropic didn't accept the AI key. Add a new one in Settings, or check ANTHROPIC_API_KEY on your server."
     if isinstance(exc, RateLimitError):
         return "The AI is over its usage limit right now. Try again in a minute."
     if isinstance(exc, APITimeoutError):
@@ -51,40 +70,85 @@ def explain(exc: Exception) -> str:
 
 
 def available() -> bool:
-    return bool(get_settings().anthropic_api_key or os.getenv("ANTHROPIC_API_KEY"))
+    return setup.current().choice("agent") is not None
 
 
-@lru_cache
-def client() -> AsyncAnthropic:
-    if not available():
-        raise LLMUnavailable("ANTHROPIC_API_KEY is not set on the server")
-    demo = get_settings().demo_mode
-    return AsyncAnthropic(
-        api_key=get_settings().anthropic_api_key or None,
-        timeout=DEMO_TIMEOUT_SECONDS if demo else TIMEOUT_SECONDS,
-        max_retries=0 if demo else 1,
-    )
+def pick(tier: Tier) -> tuple[Choice, str]:
+    """The model and key for a job."""
+    now = setup.current()
+    choice = now.choice(tier)
+    if not choice:
+        raise LLMUnavailable("Add an AI key in Settings, or set ANTHROPIC_API_KEY on the server")
+    return choice, now.key(choice.provider) or ""
 
 
-def model() -> str:
-    return get_settings().anthropic_model
+def timeout() -> float:
+    return DEMO_TIMEOUT_SECONDS if get_settings().demo_mode else TIMEOUT_SECONDS
 
 
-async def parse(system: str, prompt: str, schema: type[T], *, effort: str = "low") -> T:
+@lru_cache(maxsize=32)
+def _client(key: str, seconds: float, retries: int) -> AsyncAnthropic:
+    return AsyncAnthropic(api_key=key, timeout=seconds, max_retries=retries)
+
+
+def client(key: str) -> AsyncAnthropic:
+    return _client(key, timeout(), 0 if get_settings().demo_mode else 1)
+
+
+# Older models, which the founder can also pick, answer a setting they don't know with an error.
+_NO_EFFORT = ("claude-haiku-4", "claude-sonnet-4-5", "claude-sonnet-4-0", "claude-opus-4-0", "claude-opus-4-1", "claude-3")
+_HAS_FALLBACK = ("claude-fable-5", "claude-opus-5", "claude-sonnet-5-5", "claude-sonnet-5-6")
+
+
+def claude_options(model: str, effort: str) -> dict[str, Any]:
+    """The settings this Claude model takes."""
+    out: dict[str, Any] = {}
+    if not model.startswith(_NO_EFFORT):
+        out["output_config"] = {"effort": effort}
+    if model.startswith(_HAS_FALLBACK):
+        out |= {"betas": [FALLBACK_BETA], "fallbacks": "default"}
+    return out
+
+
+def counter(tier: Tier, choice: Choice) -> providers.OnUsage:
+    """Counts the tokens of each reply against this founder's month."""
+    user_id = setup.current().user_id
+
+    async def count(used: providers.Usage) -> None:
+        await ai_usage.record(user_id, tier, choice.provider, choice.model, used.input_tokens, used.output_tokens)
+
+    return count
+
+
+def claude_usage(message: Any) -> providers.Usage:
+    u = message.usage
+    cached = (getattr(u, "cache_read_input_tokens", None) or 0) + (getattr(u, "cache_creation_input_tokens", None) or 0)
+    return providers.Usage((u.input_tokens or 0) + cached, u.output_tokens or 0)
+
+
+async def parse(system: str, prompt: str, schema: type[T], *, effort: str = "low", tier: Tier = "agent") -> T:
     """One structured-output call that returns a validated instance of `schema`."""
+    choice, key = pick(tier)
+    count = counter(tier, choice)
     try:
-        response = await client().beta.messages.parse(
-            model=model(),
+        if choice.provider != "anthropic":
+            text = await providers.structured(choice, key, system, prompt, schema, effort=effort, timeout=timeout(), on_usage=count)
+            return schema.model_validate_json(text)
+        response = await client(key).beta.messages.parse(
+            model=choice.model,
             max_tokens=16000,
             system=system,
             messages=[{"role": "user", "content": prompt}],
             output_format=schema,
-            output_config={"effort": effort},
-            betas=[FALLBACK_BETA],
-            fallbacks="default",
+            **claude_options(choice.model, effort),
         )
-    except ValidationError as exc:  # cut off or malformed
+    except AIError as exc:
+        if exc.kind == "refused":
+            raise Refused("The model declined this request") from exc
+        raise
+    except ValueError as exc:  # cut off or malformed
         raise NoAnswer("Unreadable structured output") from exc
+    await count(claude_usage(response))
     if response.stop_reason == "refusal":
         raise Refused("The model declined this request")
     parsed = response.parsed_output
