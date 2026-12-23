@@ -67,7 +67,7 @@ def test_snoozed_mail_is_hidden_everywhere_until_it_is_due(client, add):
         async def run():
             async with SessionLocal() as db:
                 user = await db.get(User, client.get("/me", headers=AUTH).json()["id"])
-                return i in [e["id"] for e in (await brief.gather(db, user))["emails"]]
+                return i in [e["id"] for e in (await brief.gather(db, user, 0, "ok", datetime.now(timezone.utc)))["emails"]]
 
         return asyncio.run(run())
 
@@ -293,3 +293,20 @@ def test_brief_leaves_out_mail_that_was_handled_since(client, add):
     assert i in refs()
     patch(client, i, snoozed_until=later(days=1))
     assert i not in refs() and client.get("/brief", headers=AUTH).json()["brief"]["headline"] != before
+
+
+def test_brief_line_for_several_emails_shrinks_as_they_are_handled(client, add):
+    client.post("/inbox/sync", headers=AUTH)
+    client.post("/brief/refresh", headers=AUTH)
+
+    def line():
+        items = client.get("/brief", headers=AUTH).json()["brief"]["items"]
+        return next((i for i in items if "waiting on a reply" in i["title"]), None)
+
+    first = line()
+    assert len(first["refs"]) > 1 and first["ref_id"] == first["refs"][0]
+    for n in range(len(first["refs"]) - 1, -1, -1):
+        gone = line()["ref_id"]
+        client.patch(f"/inbox/{gone}", json={"status": "archived"}, headers=AUTH)
+        now = line()
+        assert now is None if n == 0 else len(now["refs"]) == n and gone not in now["refs"] and now["title"].startswith(str(n))

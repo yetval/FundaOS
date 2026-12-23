@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
@@ -15,6 +15,9 @@ from .models import Email, User
 from .services import brief, inbox, uptime
 
 
+LOCAL_BRIEF_HOUR = 5
+
+
 async def _uptime_loop() -> None:
     interval = max(15, get_settings().uptime_interval_seconds)
     while True:
@@ -24,6 +27,14 @@ async def _uptime_loop() -> None:
         except Exception as exc:
             print(f"[worker] uptime loop error: {exc.__class__.__name__}: {exc}")
         await asyncio.sleep(interval)
+
+
+def _brief_is_due(user: User, hour_utc: int, now: datetime | None = None) -> bool:
+    """From 5 AM where the founder is. Until the app has said where that is, from the configured UTC hour."""
+    now = now or datetime.now(timezone.utc)
+    if user.tz_offset is None:
+        return now.hour >= hour_utc
+    return (now + timedelta(minutes=user.tz_offset)).hour >= LOCAL_BRIEF_HOUR
 
 
 async def _inbox_and_brief_loop() -> None:
@@ -44,15 +55,12 @@ async def _inbox_and_brief_loop() -> None:
                         except Exception as exc:
                             print(f"[worker] inbox sync failed for a user: {exc.__class__.__name__}")
                             await db.rollback()
-                    now = datetime.now(timezone.utc)
-                    if now.hour >= settings.brief_hour_utc:
-                        last = await brief.latest(db, user)
-                        if last is None or last.created_at.date() < now.date():
-                            try:
-                                await brief.generate(db, user)
-                            except Exception as exc:
-                                print(f"[worker] brief failed for a user: {exc.__class__.__name__}")
-                                await db.rollback()
+                    if user.onboarded and _brief_is_due(user, settings.brief_hour_utc):
+                        try:
+                            await brief.today(db, user, user.tz_offset or 0)
+                        except Exception as exc:
+                            print(f"[worker] brief failed for a user: {exc.__class__.__name__}")
+                            await db.rollback()
         except Exception as exc:
             print(f"[worker] inbox loop error: {exc.__class__.__name__}: {exc}")
         await asyncio.sleep(interval)

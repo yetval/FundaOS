@@ -75,7 +75,7 @@ export default function Connections({ onKeys, onTyped }: { onKeys?: () => Promis
       {PROVIDERS.map(({ id, label, why, icon: Icon, env }) => {
         const s = status[id] ?? { connected: false, via: null };
         return (
-          <div key={id} className="flex items-center gap-4 py-3">
+          <div key={id} id={`settings-${id}`} tabIndex={-1} className="flex items-center gap-4 py-3">
             <Icon className="h-5 w-5 text-muted" />
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-fg">{label}</div>

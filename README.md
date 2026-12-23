@@ -8,11 +8,11 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | --- | --- | --- |
 | Customizable home | Boards of panels you add, drag, resize, rename, copy and remove, with undo. Make one board or several, and switch in one click. Track your own to-dos and numbers. Pick your kind of business and it starts with the panels that fit (SaaS, dev tools, AI, marketplace, e-commerce, hardware, services) | Everything |
 | Terminal panel | A real terminal inside the app. One click starts Claude Code, Codex, Gemini CLI or a shell in any folder, using the tools and sign-ins already on your computer. Keeps running while you switch screens | Your computer |
-| Morning brief | Ranked list of what needs you today, refreshed every morning and on demand | Everything |
+| Morning brief | Ranked list of what needs you today, with your meetings and what changed since the last one. Written for your local day by the time you open the app, and again on demand | Everything |
 | Smart inbox | Triages email into Urgent / Reply / FYI, drafts replies with Stripe and GitHub context, sends on approval (⌘↵). Snooze (S), search all mail (/), see what was sent, and reword a draft in one click | Gmail |
 | Command bar (⌘K) | Ask anything about the business; the agent calls tools and cites sources | Everything |
 | Revenue panel | MRR and weekly change, new customers, churn, runway | Stripe + your cash number |
-| Real runway | Cash across your Mercury accounts and the 90-day average burn, so runway is exact instead of typed in. Add planned hires to see what they do to it | Mercury |
+| Real runway | Cash across your Mercury accounts and the 90-day average burn, so runway is exact instead of typed in. The runway page plans hires, growth, one-off costs and a raise month by month | Mercury |
 | Meeting prep | Today's meetings, each with who they are (investor, customer), their open emails, their Stripe plan and related PRs. One click for an AI briefing | Google Calendar, Gmail, Stripe, GitHub |
 | Email to fix | On a bug report, "Fix in terminal" opens Claude Code in your repo with the report, the customer and related PRs as context. Claude Code starts in the mode that asks you before it edits a file or runs a command that could change something. When the fix is done, "Reply with the fix" drafts the answer to the customer from what changed | Gmail, Stripe, GitHub, your computer |
 | Systems | Uptime checks every minute, incidents explained in plain English | Your website URL |
@@ -150,7 +150,7 @@ See `.env.example` for every setting. Notable ones:
 
 - `ANTHROPIC_MODEL`: model used for every AI call.
 - `MCP_SERVERS`: JSON list of extra MCP servers the agent can use, e.g. `[{"name":"linear","url":"https://example.com/mcp"}]`.
-- `UPTIME_INTERVAL_SECONDS`, `INBOX_SYNC_INTERVAL_SECONDS`, `BRIEF_HOUR_UTC`: background job timing.
+- `UPTIME_INTERVAL_SECONDS`, `INBOX_SYNC_INTERVAL_SECONDS`, `BRIEF_HOUR_UTC`: background job timing. The brief is written from 5 AM where the founder is; the UTC hour only counts until the app has told the server where that is.
 
 ## Next, after the pitch
 

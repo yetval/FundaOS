@@ -11,6 +11,7 @@ import { AuthProvider, devToken, firebaseEnabled, setDevToken, useAuth } from ".
 import { apiUrl, findServer, forgetServer, localServer, openRemote, usingLocal } from "./lib/server";
 import Inbox from "./screens/Inbox";
 import Onboarding from "./screens/Onboarding";
+import Runway from "./screens/Runway";
 import Settings from "./screens/Settings";
 import SignIn from "./screens/SignIn";
 import Systems from "./screens/Systems";
@@ -43,6 +44,7 @@ function Workspace() {
         <Route path="/inbox" element={<Inbox />} />
         <Route path="/systems" element={<Systems />} />
         <Route path="/updates" element={<Updates />} />
+        <Route path="/runway" element={<Runway />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

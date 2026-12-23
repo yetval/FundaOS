@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, Inbox, LayoutDashboard, PanelsTopLeft, PenLine, Plus, Search, Send, Settings, Sparkles } from "lucide-react";
+import { Activity, Gauge, Inbox, LayoutDashboard, PanelsTopLeft, PenLine, Plus, Search, Send, Settings, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "../lib/app";
@@ -13,6 +13,7 @@ const COMMANDS: { label: string; to: string; icon: typeof Plus; keys?: string }[
   { label: "Go to Inbox", to: "/inbox", icon: Inbox, keys: "2" },
   { label: "Go to Systems", to: "/systems", icon: Activity, keys: "3" },
   { label: "Go to Investor update", to: "/updates", icon: Send, keys: "4" },
+  { label: "Plan runway", to: "/runway", icon: Gauge },
   { label: "Draft this month's investor update", to: "/updates?new=1", icon: PenLine },
   { label: "Add a panel to Home", to: "/?add=1", icon: Plus },
   { label: "New board", to: "/?newboard=1", icon: PanelsTopLeft },
