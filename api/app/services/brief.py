@@ -134,7 +134,7 @@ async def _emails(db: AsyncSession, user: User) -> list[dict[str, Any]]:
             continue
         # The rules use the first words of the email as its summary. The subject says more.
         summary = None if not e.summary or (e.snippet or "").startswith(e.summary) else e.summary
-        out.append({"id": e.id, "from": e.from_name or e.from_email, "from_email": e.from_email, "subject": e.subject, "lane": lane, "summary": summary})
+        out.append({"id": e.id, "from": e.from_name or e.from_email or "Someone", "from_email": e.from_email, "subject": e.subject, "lane": lane, "summary": summary})
     return out
 
 
@@ -349,6 +349,7 @@ async def _write(db: AsyncSession, user: User, offset: int, ai: bool) -> Brief:
     m = data["metrics"]
     brief = Brief(
         user_id=user.id,
+        created_at=now,  # when the facts were read, so one that took past midnight isn't the new day's brief
         headline=result.headline,
         items=[i.model_dump() for i in result.items],
         facts={
