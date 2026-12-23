@@ -7,16 +7,16 @@ import { openExternal } from "../lib/utils";
 import Keys from "./Keys";
 import { Button, ErrorNote, Spinner } from "./ui";
 
-// `env` is the server setting that works without Nango, if there is one.
-const PROVIDERS: { id: Provider; label: string; why: string; icon: typeof Mail; env?: string }[] = [
-  { id: "gmail", label: "Gmail", why: "Triage email and draft replies", icon: Mail },
-  { id: "calendar", label: "Google Calendar", why: "Prep for every meeting today", icon: CalendarDays },
+// `env` is the server setting that works without Nango.
+const PROVIDERS: { id: Provider; label: string; why: string; icon: typeof Mail; env: string }[] = [
+  { id: "gmail", label: "Gmail", why: "Triage email and draft replies", icon: Mail, env: "GMAIL_ADDRESS and GMAIL_APP_PASSWORD" },
+  { id: "calendar", label: "Google Calendar", why: "Prep for every meeting today", icon: CalendarDays, env: "CALENDAR_ICS_URL" },
   { id: "stripe", label: "Stripe", why: "MRR, customers, churn", icon: CreditCard, env: "STRIPE_API_KEY" },
   { id: "mercury", label: "Mercury", why: "Real cash and burn, so runway is exact", icon: Landmark, env: "MERCURY_API_TOKEN" },
   { id: "github", label: "GitHub", why: "What shipped, and fixes for customer bugs", icon: GitBranch, env: "GITHUB_TOKEN" },
 ];
 
-export default function Connections({ onKeys }: { onKeys?: () => Promise<unknown> }) {
+export default function Connections({ onKeys, onTyped }: { onKeys?: () => Promise<unknown>; onTyped?: (typed: boolean) => void }) {
   const [status, setStatus] = useState<ConnectionsT | null>(null);
   const [nango, setNango] = useState(false);
   const [waiting, setWaiting] = useState<Provider | null>(null);
@@ -83,7 +83,7 @@ export default function Connections({ onKeys }: { onKeys?: () => Promise<unknown
             </div>
             {s.connected ? (
               <span className="flex items-center gap-1.5 text-xs text-subtle">
-                <CheckCircle2 className="h-4 w-4" /> {local ? "Key saved" : `Connected${s.via && s.via !== "nango" ? ` (${s.via})` : ""}`}
+                <CheckCircle2 className="h-4 w-4" /> {local && s.via !== "nango" ? "Saved" : `Connected${s.via && s.via !== "nango" ? ` (${s.via})` : ""}`}
               </span>
             ) : waiting === id ? (
               <span className="flex items-center gap-2 text-xs text-subtle">
@@ -96,13 +96,11 @@ export default function Connections({ onKeys }: { onKeys?: () => Promise<unknown
             ) : (
               <span className="text-xs text-subtle">
                 {local ? (
-                  env ? "Add its key below" : "Needs your own server for now"
-                ) : env ? (
+                  "Add it below"
+                ) : (
                   <>
                     Set <code className="font-mono">{env}</code> on the server
                   </>
-                ) : (
-                  "Server needs Nango set up"
                 )}
               </span>
             )}
@@ -115,8 +113,9 @@ export default function Connections({ onKeys }: { onKeys?: () => Promise<unknown
   if (!local) return list;
   return (
     <>
-      {localServer().mode === "company" && <div className="mb-4">{list}</div>}
-      <Keys onSaved={() => Promise.all([load(), onKeys?.()])} />
+      {/* Without Nango, the fields below already say what is saved. */}
+      {localServer().mode === "company" && nango && <div className="mb-4">{list}</div>}
+      <Keys onTyped={onTyped} onSaved={() => Promise.all([load(), onKeys?.()])} />
     </>
   );
 }

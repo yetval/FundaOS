@@ -1,6 +1,6 @@
 import { getToken } from "./auth";
 import { setReachable } from "./online";
-import { apiUrl, revive } from "./server";
+import { apiUrl, revive, type ServerKey } from "./server";
 
 export class ApiError extends Error {
   status: number;
@@ -203,6 +203,12 @@ export interface InvestorUpdate {
 }
 
 export type Provider = "gmail" | "stripe" | "github" | "mercury" | "calendar";
+/** What happened when a key was tried. "unchecked" means nobody answered, so it may still be right. */
+export interface KeyResult {
+  status: "ok" | "rejected" | "unchecked";
+  detail: string;
+}
+
 export type Connections = Record<Provider, { connected: boolean; via: string | null }>;
 
 export interface ChatTurn {
@@ -245,6 +251,9 @@ export const api = {
   connections: () => request<{ providers: Connections; nango_enabled: boolean }>("GET", "/connections"),
   connectSession: (provider: Provider) =>
     request<{ connect_link: string; token: string }>("POST", "/connections/session", { provider }),
+  /** Tries keys on the server without saving them. */
+  checkKeys: async (values: Partial<Record<ServerKey, string>>) =>
+    (await request<{ results: Partial<Record<ServerKey, KeyResult>> }>("POST", "/connections/check", { values })).results,
   metrics: () => request<Metrics>("GET", "/metrics"),
   saveWorkspace: (ws: Workspace) => request<{ workspace: Workspace }>("PUT", "/me/workspace", ws),
   githubActivity: (days = 7) => request<GithubActivity>("GET", `/github/activity?days=${days}`),

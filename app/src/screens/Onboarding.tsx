@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import Connections from "../components/Connections";
 import { Button, ErrorNote } from "../components/ui";
 import { usingLocal } from "../lib/server";
@@ -33,8 +33,14 @@ export default function Onboarding() {
   const [cash, setCash] = useState(me?.cash_on_hand?.toString() || "");
   const [expenses, setExpenses] = useState(me?.monthly_expenses?.toString() || "");
   const [investors, setInvestors] = useState((me?.investor_emails || []).join(", "));
+  const [unsavedKeys, setUnsavedKeys] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+
+  const onTyped = useCallback((typed: boolean) => {
+    setUnsavedKeys(typed);
+    setError(null);
+  }, []);
 
   async function next() {
     setBusy(true);
@@ -45,6 +51,7 @@ export default function Onboarding() {
         if (!business) throw new Error("Pick the closest match. You can change it any time.");
         setMe({ ...(await api.updateMe({ business_type: business })), server: me?.server });
       }
+      if (step === 2 && unsavedKeys) throw new Error("Save your keys first, or clear the fields to skip them.");
       if (step === 3 && siteUrl.trim()) await api.addMonitor("Website", siteUrl.trim());
       if (step === 4)
         setMe({
@@ -127,10 +134,10 @@ export default function Onboarding() {
                 <h1 className="text-2xl font-semibold text-fg">Connect your accounts.</h1>
                 <p className="text-sm text-muted">
                   {usingLocal()
-                    ? "Paste a key for anything you want to see here. All of them are optional, and you can do this later in Settings."
+                    ? "Paste what you have. Gmail and Calendar fill most of your home board. All of it is optional, and you can do this later in Settings."
                     : "Gmail and Stripe are enough to start. GitHub is optional. You can do this later in Settings."}
                 </p>
-                <Connections onKeys={refreshMe} />
+                <Connections onKeys={refreshMe} onTyped={onTyped} />
               </>
             )}
             {step === 3 && (

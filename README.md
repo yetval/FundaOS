@@ -50,9 +50,16 @@ The app never talks to Gmail or Stripe directly. It asks the API; the API's agen
 The installers include the server. Open the app and pick one:
 
 - **Look around with a sample company**: made-up data. Nothing to connect, and nothing is sent.
-- **Set up my company**: starts empty. Paste keys for Stripe, Mercury, GitHub and Anthropic in the app. Gmail and Google Calendar still need your own server (below).
+- **Set up my company**: starts empty. Paste what you have: Gmail, Google Calendar, Stripe, Mercury, GitHub and Anthropic. Each one is checked before it is saved. If the computer is offline, it is saved and the app says it wasn't checked.
 
 The server runs on your computer only while the app is open, and other computers can't reach it. Data, keys and the log are in the app's data folder, under `server` (on a Mac, `~/Library/Application Support/com.fundaos.desktop/server`). Keys are in a plain file that only your account can read. To use your own server instead, go to Settings.
+
+What to paste for Google. There is no extra server and no Google app review:
+
+- **Gmail**: your address and an [app password](https://myaccount.google.com/apppasswords) (16 letters). The app reads your inbox without marking anything as read, and sends only when you press Send.
+  - Your account needs 2-Step Verification. App passwords may be missing for work accounts, with Advanced Protection, or when 2-Step Verification uses only security keys. A Workspace admin can also turn IMAP off.
+  - Google [recommends](https://support.google.com/accounts/answer/185833) its own sign-in over app passwords. An app password can read and send your mail until you remove it, so treat it like a password. Changing your Google password cancels it.
+- **Google Calendar**: in [Calendar settings](https://calendar.google.com/calendar/r/settings), pick your calendar, then **Integrate calendar**, then copy the **Secret address in iCal format**. It is read-only. Anyone who has it can read your calendar, and **Reset** makes a new one. If you can't see it, your Workspace admin may not allow it.
 
 To build that app on this computer (Python 3.12+, Node 20+, pnpm and Rust):
 
@@ -97,7 +104,7 @@ Run the backend tests with `cd api && python -m pytest`.
    - Add integrations with these unique keys: `google-mail` (your Google Cloud OAuth client, scopes `gmail.readonly` and `gmail.send`), `google-calendar` (same client, scope `calendar.readonly`), `stripe`, `github`, `mercury`.
 5. In the app, open Settings, set the API address, and connect each account. Each opens a browser window for OAuth.
 
-Single-founder shortcut: instead of Nango, set `STRIPE_API_KEY` (a restricted read-only key), `GITHUB_TOKEN` and `MERCURY_API_TOKEN` (a read-only token from Mercury's API settings). Gmail and Google Calendar always go through Nango.
+Single-founder shortcut: instead of Nango, set `STRIPE_API_KEY` (a restricted read-only key), `GITHUB_TOKEN` and `MERCURY_API_TOKEN` (a read-only token from Mercury's API settings). For Google, set `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` and `CALENDAR_ICS_URL`. A Nango connection is used first when there is one. The Google values only work with `AUTH_MODE=dev`, so one founder's mail never shows up for others.
 
 ### Sign-in
 

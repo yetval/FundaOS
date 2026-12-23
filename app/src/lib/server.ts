@@ -6,7 +6,14 @@
 const API_URL_KEY = "fundaos.apiUrl";
 
 export type LocalMode = "demo" | "company";
-export type ServerKey = "ANTHROPIC_API_KEY" | "STRIPE_API_KEY" | "MERCURY_API_TOKEN" | "GITHUB_TOKEN";
+export type ServerKey =
+  | "ANTHROPIC_API_KEY"
+  | "STRIPE_API_KEY"
+  | "MERCURY_API_TOKEN"
+  | "GITHUB_TOKEN"
+  | "GMAIL_ADDRESS"
+  | "GMAIL_APP_PASSWORD"
+  | "CALENDAR_ICS_URL";
 
 export interface LocalServer {
   /** False in a browser, and in a build that doesn't include the server. */

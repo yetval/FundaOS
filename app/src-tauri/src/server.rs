@@ -16,7 +16,15 @@ use tauri::{AppHandle, Manager, State};
 
 /// The first start after a download can be slow, because the system checks every file.
 const START_TIMEOUT: Duration = Duration::from_secs(90);
-const KEYS: [&str; 4] = ["ANTHROPIC_API_KEY", "STRIPE_API_KEY", "MERCURY_API_TOKEN", "GITHUB_TOKEN"];
+const KEYS: [&str; 7] = [
+  "ANTHROPIC_API_KEY",
+  "STRIPE_API_KEY",
+  "MERCURY_API_TOKEN",
+  "GITHUB_TOKEN",
+  "GMAIL_ADDRESS",
+  "GMAIL_APP_PASSWORD",
+  "CALENDAR_ICS_URL",
+];
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -179,7 +187,8 @@ fn with_keys(text: &str, values: &BTreeMap<String, String>) -> Result<String, St
     if !KEYS.contains(&name.as_str()) {
       return Err(format!("{name} is not a key FundaOS uses"));
     }
-    let value = value.trim();
+    // Google shows app passwords in groups of four letters, with spaces between.
+    let value: String = if name == "GMAIL_APP_PASSWORD" { value.split_whitespace().collect() } else { value.trim().into() };
     if !value.chars().all(|c| c.is_ascii_graphic() && !matches!(c, '"' | '\'' | '`' | '\\' | '#')) {
       return Err("That doesn't look like a key. Copy it again, without spaces or quotes.".into());
     }
@@ -291,6 +300,16 @@ mod tests {
     assert!(with_keys("", &values(&[("STRIPE_API_KEY", "a\nDEMO_MODE=true")])).is_err());
     assert!(with_keys("", &values(&[("STRIPE_API_KEY", "a b")])).is_err());
     assert!(with_keys("", &values(&[("DATABASE_URL", "x")])).is_err());
+    assert!(with_keys("", &values(&[("GMAIL_ADDRESS", "a@b.co\nDEMO_MODE=true")])).is_err());
+  }
+
+  #[test]
+  fn google_values_are_saved_as_they_are_used() {
+    let url = "https://calendar.google.com/calendar/ical/ada%40b.co/private-a=b/basic.ics";
+    let pasted = values(&[("GMAIL_APP_PASSWORD", " abcd efgh\u{a0}ijkl mnop\n"), ("CALENDAR_ICS_URL", url)]);
+    let text = with_keys("", &pasted).unwrap();
+    assert_eq!(text, format!("CALENDAR_ICS_URL={url}\nGMAIL_APP_PASSWORD=abcdefghijklmnop\n"));
+    assert_eq!(text.lines().filter_map(key_name).collect::<Vec<_>>(), ["CALENDAR_ICS_URL", "GMAIL_APP_PASSWORD"]);
   }
 
   #[cfg(unix)]
