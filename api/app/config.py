@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     stripe_api_key: str | None = None
     github_token: str | None = None
     mercury_api_token: str | None = None
+    gmail_address: str | None = None
+    gmail_app_password: str | None = None
+    calendar_ics_url: str | None = None  # a secret too: anyone who has it can read the calendar
 
     # Background jobs
     uptime_interval_seconds: int = 60

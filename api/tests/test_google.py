@@ -1,0 +1,499 @@
+"""Gmail and Google Calendar from pasted values, against stand-in servers. Never the real Google."""
+
+import asyncio
+import logging
+import time
+from datetime import datetime, timedelta, timezone
+from email import message_from_bytes, policy
+
+import pytest
+
+from app.config import get_settings
+from app.integrations import calendar, calendar_ics, gmail, gmail_imap, key_check
+from app.integrations.client import NotConnected, ProviderClient, ProviderError, Rejected, Unreachable, connection_status
+from tests import fakes
+from tests.conftest import AUTH
+from tests.fakes import ADDRESS, PASSWORD, Google, Mail
+
+
+@pytest.fixture(scope="session")
+def cert(tmp_path_factory):
+    return fakes.certificate(tmp_path_factory.mktemp("cert"))
+
+
+@pytest.fixture
+def google(client, cert, monkeypatch):
+    account = Google()
+    servers = fakes.start(cert, account)
+    monkeypatch.setenv("SSL_CERT_FILE", str(cert))
+    monkeypatch.setattr(gmail_imap, "IMAP", ("localhost", servers["imap"].port))
+    monkeypatch.setattr(gmail_imap, "SMTP", ("localhost", servers["smtp"].port))
+    monkeypatch.setattr(gmail_imap, "SENT_CHECKS", (0, 0))
+    monkeypatch.setattr(calendar_ics, "HOST", f"localhost:{servers['calendar'].port}")
+    for cache in (gmail_imap._CACHE, gmail_imap._SENT, calendar_ics._cache):
+        cache.clear()
+    account.url = f"https://localhost:{servers['calendar'].port}/calendar/ical/ada%40lumenlabs.dev/private-s3cret/basic.ics"
+    settings = get_settings()
+    monkeypatch.setattr(settings, "demo_mode", False)
+    monkeypatch.setattr(settings, "gmail_address", ADDRESS)
+    monkeypatch.setattr(settings, "gmail_app_password", "abcd efgh ijkl mnop")
+    monkeypatch.setattr(settings, "calendar_ics_url", account.url)
+    yield account
+    for server in servers.values():
+        server.shutdown()
+        server.server_close()
+
+
+def mail(body: bytes, **headers: str) -> bytes:
+    named = {"From": "Priya <priya@x.io>", "To": ADDRESS, "Subject": "Hi", "Message-ID": "<m1@x.io>"} | {k.replace("_", "-"): v for k, v in headers.items()}
+    return "".join(f"{k}: {v}\r\n" for k, v in named.items()).encode() + b"\r\n" + body
+
+
+# ---- Reading mail ----
+
+
+async def test_reads_mail_without_changing_it(google):
+    google.inbox = [
+        Mail(mail(b"Old one"), 5),
+        Mail(mail(b"It broke.\r\nHelp", From="=?utf-8?q?Priya_R=C3=A1man?= <Priya@X.io>", Subject="=?utf-8?b?RXhwb3J0IOKAkyBkb3du?=\r\n again"), 0x18F0A, 0x18F00),
+    ]
+    first, second = await gmail.list_recent("founder")
+    assert first.id == "imap-18f0a" and first.thread_id == "18f00" and first.message_id_header == "<m1@x.io>"
+    assert (first.from_name, first.from_email) == ("Priya Ráman", "priya@x.io")
+    assert first.subject == "Export – down again"
+    assert first.body == "It broke.\nHelp" and first.snippet == "It broke. Help"
+    assert first.received_at == datetime(2026, 12, 21, 9, 30, tzinfo=timezone.utc)
+    assert second.id == "imap-5"
+    asked = " ".join(google.log)
+    assert "EXAMINE INBOX" in asked and "SELECT" not in asked and "STORE" not in asked and "BODY[" not in asked
+
+    before = len([c for c in google.log if "BODY.PEEK" in c])
+    await gmail.list_recent("founder")
+    assert len([c for c in google.log if "BODY.PEEK" in c]) == before  # downloaded once
+
+
+HTML = b"<html><head><title>T</title><style>p{color:red}</style></head><body><!-- hidden > --><p>Caf\xe9 &amp; co</p><script>x()</script></body></html>"
+
+
+@pytest.mark.parametrize(
+    ("raw", "body"),
+    [
+        (mail(HTML, Content_Type="text/html; charset=iso-8859-1"), "Café & co"),
+        (mail("Привет".encode("koi8-r"), Content_Type="text/plain; charset=koi8-r"), "Привет"),
+        (mail("你好".encode("gb18030"), Content_Type="text/plain; charset=gb2312"), "你好"),
+        (mail("naïve".encode(), Content_Type="text/plain; charset=made-up"), "naïve"),
+        (mail(b"\x93quoted\x94", Content_Type="text/plain; charset=us-ascii"), "“quoted”"),
+        (mail(b"bytes", Content_Type="text/plain; charset=hex"), "bytes"),
+        (mail(b"SGVsbG8gd29ybGQgdGhpcyBpcyBjdX", Content_Type="text/plain", Content_Transfer_Encoding="base64"), None),
+        (mail(b"--b\r\nContent-Type: text/plain\r\n\r\nReal\r\n--b\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=a.txt\r\n\r\nAttached\r\n--b--", Content_Type="multipart/mixed; boundary=b"), "Real"),
+        (mail(b"--b\r\nContent-Type: text/plain\r\n\r\n \r\n--b\r\nContent-Type: text/html\r\n\r\n<b>Only html</b>\r\n--b--", Content_Type="multipart/alternative; boundary=b"), "Only html"),
+        (b"\xff\xfe garbage \x00 with no headers", None),
+        (b"", ""),
+    ],
+)
+def test_odd_mail(raw, body):
+    parsed = gmail_imap.parse(raw, 1, None, None)
+    assert body is None or parsed.body == body
+
+
+def test_hostile_html_is_quick():
+    started = time.monotonic()
+    for piece in ("<script", "<style>", "<!--", "<", "</p", "<br ", "\n ", "&"):
+        gmail._strip_html(piece * (256 * 1024 // len(piece)))
+    assert time.monotonic() - started < 3
+
+
+async def test_big_mail_is_cut(google):
+    google.inbox = [Mail(mail(b"x" * 5_000_000), 9)]
+    (only,) = await gmail.list_recent("founder")
+    assert len(only.body) == 20000
+
+
+async def test_mail_i_sent_myself_is_left_out(google):
+    google.inbox = [Mail(mail(b"update", From=ADDRESS), 3)]
+    assert await gmail.list_recent("founder") == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "kind", "words"),
+    [
+        (None, Rejected, "didn't accept this address"),
+        ("[ALERT] IMAP access is disabled for your domain. Please contact your domain administrator", Rejected, "Workspace admin"),
+        ("[ALERT] Please log in via your web browser: https://support.google.com", Rejected, "browser"),
+        ("[UNAVAILABLE] Temporary System Error", Unreachable, "few minutes"),
+    ],
+)
+async def test_refused_sign_in_says_why(google, answer, kind, words):
+    google.refuse_login = answer
+    with pytest.raises(kind, match=words) as caught:
+        await gmail_imap.check(gmail_imap.account(ADDRESS, PASSWORD if answer else "wrongwrongwrongw"))
+    assert "wrongwrong" not in str(caught.value)
+
+
+async def test_certificate_is_checked(google, monkeypatch):
+    monkeypatch.delenv("SSL_CERT_FILE")
+    with pytest.raises(Unreachable):
+        await gmail.list_recent("founder")
+    with pytest.raises(Unreachable):
+        await gmail.send_new("founder", to=["a@vc.com"], subject="s", body="b")
+    with pytest.raises(Unreachable):
+        await calendar_ics.load(google.url)
+    assert not google.log and not google.sent and not google.downloads
+
+
+async def test_a_server_that_hangs_does_not_hold_up_the_app(google, monkeypatch):
+    silent = await asyncio.start_server(lambda r, w: asyncio.sleep(30), "127.0.0.1", 0)
+    monkeypatch.setattr(gmail_imap, "IMAP", silent.sockets[0].getsockname()[:2])
+    monkeypatch.setattr(gmail_imap, "READ_TIMEOUT", 0.3)
+    monkeypatch.setattr(gmail_imap, "SOCKET_TIMEOUT", 1)
+    reading = asyncio.create_task(gmail.list_recent("founder"))
+    started = time.monotonic()
+    await asyncio.sleep(0.01)
+    assert time.monotonic() - started < 0.2  # the event loop kept going
+    with pytest.raises(Unreachable):
+        await reading
+    silent.close()
+
+
+# ---- Sending ----
+
+LONG_ID = f"<{'x' * 180}@mail.example.com>"
+
+
+async def reply(body="Fixed – see you\n.\nAda"):
+    return await gmail.send_reply("founder", to="priya@x.io", subject="Export – down", body=body, thread_id="18f00", in_reply_to=LONG_ID)
+
+
+async def test_reply_lands_in_the_thread(client, google):
+    client.patch("/me", headers=AUTH, json={"name": "Ada Lovelace"})
+    await reply()
+    (raw,) = google.sent
+    assert f"In-Reply-To: {LONG_ID}\r\n".encode() in raw and f"References: {LONG_ID}\r\n".encode() in raw
+    msg = message_from_bytes(raw, policy=policy.default)
+    assert msg["Subject"] == "Re: Export – down" and msg["To"] == "priya@x.io"
+    assert msg["From"].addresses[0].addr_spec == ADDRESS and msg["From"].addresses[0].display_name
+    assert msg["Date"] and raw.isascii()
+    assert msg.get_content().replace("\r\n", "\n").strip() == "Fixed – see you\n.\nAda"
+
+
+async def test_investors_do_not_see_each_other(google):
+    await gmail.send_new("founder", to=["a@vc.com", "b@vc.com"], subject="Update", body="Hi")
+    assert google.envelopes[0][1] == ["a@vc.com", "b@vc.com"]
+    assert b"vc.com" not in google.sent[0]
+
+
+async def test_lost_answer_is_found_in_sent(google):
+    google.lose = "answer"
+    await reply()
+    assert len(google.sent) == 1
+
+
+async def test_lost_answer_is_never_silently_sent_twice(google):
+    google.lose, google.refuse_login = "answer", None
+    real = gmail_imap._in_sent
+    looks = iter([False, None, None])
+    gmail_imap._in_sent = lambda conn, message_id: next(looks)
+    try:
+        with pytest.raises(ProviderError, match="may or may not have gone out"):
+            await reply()
+    finally:
+        gmail_imap._in_sent = real
+    google.lose = None
+    await reply()  # pressing Send again finds the first one
+    assert len(google.sent) == 1
+
+
+async def test_email_that_never_arrived_can_be_sent_again(google):
+    google.lose = "email"
+    with pytest.raises(ProviderError, match="may or may not"):
+        await reply()
+    google.lose = None
+    await reply()
+    assert len(google.sent) == 1
+
+
+async def test_two_sends_at_once_send_one(google):
+    await asyncio.gather(reply(), reply(), reply())
+    assert len(google.sent) == 1
+    await reply("Something else")
+    assert len(google.sent) == 2
+
+
+async def test_one_bad_investor_address_sends_to_nobody(google):
+    google.refuse_address = "b@vc.com"
+    with pytest.raises(ProviderError, match="Not sent to anyone.*b@vc.com"):
+        await gmail.send_new("founder", to=["a@vc.com", "b@vc.com"], subject="Update", body="Hi")
+    assert not google.sent
+
+
+async def test_inbox_to_sent_through_the_api(client, google):
+    google.inbox = [Mail(mail(b"Can you call me today? It is urgent"), 0xABC)]
+    assert client.post("/inbox/sync", headers=AUTH).json()["added"] == 1
+    assert client.post("/inbox/sync", headers=AUTH).json()["added"] == 0
+    assert client.get("/inbox/imap-abc", headers=AUTH).json()["lane"] == "urgent"
+    assert client.post("/inbox/imap-abc/send", headers=AUTH, json={"body": "Yes"}).json()["status"] == "sent"
+    assert b"In-Reply-To: <m1@x.io>" in google.sent[0]
+
+
+# ---- Which way is used ----
+
+
+async def test_a_nango_connection_comes_first(google, monkeypatch):
+    async def through_nango(user_id, provider):
+        return ProviderClient(provider, "nango", connection_id="c")
+
+    asked = []
+
+    async def request(self, method, path, **kwargs):
+        asked.append(path)
+        return {}
+
+    monkeypatch.setattr("app.integrations.client.get_client", through_nango)
+    monkeypatch.setattr(ProviderClient, "request", request)
+    await gmail.list_recent("founder")
+    await calendar.today("founder")
+    assert len(asked) == 2 and not google.log and not google.downloads
+
+
+async def test_connected_from_pasted_values(google, monkeypatch):
+    status = await connection_status("founder")
+    assert status["gmail"] == {"connected": True, "via": "app password"}
+    assert status["calendar"] == {"connected": True, "via": "iCal address"}
+    monkeypatch.setattr(get_settings(), "auth_mode", "firebase")
+    status = await connection_status("founder")  # a server with many founders never shares one inbox
+    assert not status["gmail"]["connected"] and not status["calendar"]["connected"]
+    with pytest.raises(NotConnected):
+        await gmail.list_recent("founder")
+
+
+# ---- Calendar ----
+
+NEW_YORK = """BEGIN:VTIMEZONE
+TZID:America/New_York
+BEGIN:STANDARD
+DTSTART:19701101T020000
+TZOFFSETFROM:-0400
+TZOFFSETTO:-0500
+RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:19700308T020000
+TZOFFSETFROM:-0500
+TZOFFSETTO:-0400
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU
+END:DAYLIGHT
+END:VTIMEZONE"""
+
+
+def ics(*events: str, zone: str = "America/New_York") -> bytes:
+    blocks = "\n".join(f"BEGIN:VEVENT\n{e.strip()}\nEND:VEVENT" for e in events)
+    text = f"BEGIN:VCALENDAR\nVERSION:2.0\nX-WR-CALNAME:{ADDRESS}\nX-WR-TIMEZONE:{zone}\n{NEW_YORK}\n{blocks}\nEND:VCALENDAR\n"
+    return text.replace("\n", "\r\n").encode()
+
+
+def day(events: bytes, *when: int, days: int = 1):
+    start = datetime(*when, 5, tzinfo=timezone.utc)
+    cal = calendar_ics.parse(events)
+    cal.owner = ADDRESS
+    return [e for e in map(calendar.parse_event, calendar_ics.between(cal, start, start + timedelta(days=days))) if e]
+
+
+def test_one_meeting_looks_like_the_api_one():
+    folded = """
+UID:abc123@google.com
+DTSTART:20261222T150000Z
+DTEND:20261222T153000Z
+SUMMARY:Renewal\\, with Priya
+LOCATION:Room 4\\nFloor 2
+X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij
+ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;CN="Raman, Pr
+ iya";X-NUM-GUESTS=0:mailto:Priya@X.io
+ATTENDEE;CUTYPE=INDIVIDUAL;CN=ada@lumenlabs.dev;X-NUM-GUESTS=0:mailto:ada@lumenlabs.dev
+ATTENDEE;CUTYPE=RESOURCE;CN=Room 4:mailto:c_1@resource.calendar.google.com
+ATTENDEE;CN=sam@x.io:mailto:sam@x.io
+BEGIN:VALARM
+SUMMARY:not this
+DTSTART:20200101T000000Z
+END:VALARM"""
+    assert day(ics(folded), 2026, 12, 22) == [
+        {
+            "id": "abc123",
+            "title": "Renewal, with Priya",
+            "start": "2026-12-22T10:00:00-05:00",
+            "end": "2026-12-22T10:30:00-05:00",
+            "location": "Room 4\nFloor 2",
+            "attendees": [{"email": "priya@x.io", "name": "Raman, Priya"}, {"email": "sam@x.io", "name": None}],
+            "link": "https://meet.google.com/abc-defg-hij",
+        }
+    ]
+
+
+def test_letters_cut_by_line_folding():
+    raw = ics("UID:a\nDTSTART:20261222T150000Z\nSUMMARY:Café").replace("é".encode(), "é".encode()[:1] + b"\r\n " + "é".encode()[1:])
+    assert day(raw, 2026, 12, 22)[0]["title"] == "Café"
+
+
+WEEKLY = """
+UID:week@google.com
+DTSTART;TZID=America/New_York:20261005T090000
+DTEND;TZID=America/New_York:20261005T093000
+RRULE:FREQ=WEEKLY;BYDAY=MO
+EXDATE;TZID=America/New_York:20261116T090000
+SUMMARY:Standup"""
+
+
+def test_repeats_keep_their_hour_when_clocks_change():
+    starts = [e["start"] for e in day(ics(WEEKLY), 2026, 10, 26, days=14)]
+    assert starts == ["2026-10-26T09:00:00-04:00", "2026-11-02T09:00:00-05:00"]
+    assert day(ics(WEEKLY), 2026, 10, 26)[0]["id"] == "week_20261026T130000Z"
+
+
+def test_skipped_moved_and_cancelled_repeats():
+    moved = "UID:week@google.com\nRECURRENCE-ID;TZID=America/New_York:20261123T090000\nDTSTART;TZID=America/New_York:20261124T140000\nDTEND;TZID=America/New_York:20261124T143000\nSUMMARY:Standup (moved)"
+    cancelled = "UID:week@google.com\nRECURRENCE-ID:20261130T140000Z\nDTSTART:20261130T140000Z\nSTATUS:CANCELLED\nSUMMARY:Standup"
+    events = ics(moved, WEEKLY, cancelled)
+    assert day(events, 2026, 11, 16) == []  # skipped
+    assert day(events, 2026, 11, 23) == []  # moved away
+    assert [(e["title"], e["start"]) for e in day(events, 2026, 11, 24)] == [("Standup (moved)", "2026-11-24T14:00:00-05:00")]
+    assert day(events, 2026, 11, 30) == []  # cancelled
+    assert len(day(events, 2026, 12, 7)) == 1
+
+
+@pytest.mark.parametrize(
+    ("rule", "shows"),
+    [
+        ("FREQ=DAILY;COUNT=3", False),
+        ("FREQ=DAILY;UNTIL=20261221T140000Z", False),
+        ("FREQ=DAILY;UNTIL=20261222T140000Z", True),
+        ("FREQ=DAILY;UNTIL=20261222", True),
+        ("FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH", False),
+        ("FREQ=MONTHLY;BYDAY=4TU", True),
+        ("FREQ=SECONDLY", False),
+        ("nonsense", False),
+    ],
+)
+def test_rules(rule, shows):
+    event = f"UID:r\nDTSTART;TZID=America/New_York:20261215T090000\nDURATION:PT45M\nSUMMARY:R\nRRULE:{rule}"
+    assert bool(day(ics(event), 2026, 12, 22)) is shows
+
+
+def test_all_day_and_broken_entries_are_left_out():
+    whole = "UID:d\nDTSTART;VALUE=DATE:20261222\nDTEND;VALUE=DATE:20261223\nSUMMARY:Holiday"
+    broken = "UID:x\nDTSTART:whenever\nSUMMARY:Broken"
+    overnight = "UID:o\nDTSTART:20261222T040000Z\nDTEND:20261222T060000Z\nSUMMARY:Overnight"
+    assert [e["title"] for e in day(ics(whole, broken, overnight), 2026, 12, 22)] == ["Overnight"]
+
+
+def test_a_zone_the_file_describes_itself():
+    event = "UID:z\nDTSTART;TZID=Eastern Standard Time:20260701T090000\nSUMMARY:Outlook"
+    raw = ics(event, zone="Europe/London").replace(b"TZID:America/New_York", b"TZID:Eastern Standard Time")
+    assert day(raw, 2026, 7, 1)[0]["start"] == "2026-07-01T14:00:00+01:00"
+
+
+def test_ids_are_safe_in_an_address():
+    (event,) = day(ics("UID:04000/008 200?E#0\nDTSTART:20261222T150000Z"), 2026, 12, 22)
+    assert event["id"].isalnum() and event["title"] == "(no title)"
+
+
+async def test_calendar_today(google):
+    now = datetime.now(timezone.utc)
+    google.calendar = ics(f"UID:n\nDTSTART:{now:%Y%m%dT%H%M%SZ}\nDURATION:PT1H\nSUMMARY:Now")
+    assert [e["title"] for e in await calendar.today("founder")] == ["Now"]
+    await calendar.today("founder")
+    assert google.downloads == 1
+
+
+@pytest.mark.parametrize("status", [302, 404])
+async def test_calendar_address_that_stopped_working(google, status):
+    google.calendar_status = status
+    with pytest.raises(Rejected) as caught:
+        await calendar_ics.load(google.url)
+    assert "s3cret" not in str(caught.value) and google.downloads == 1
+
+
+async def test_calendar_that_is_not_one_or_is_too_big(google, monkeypatch):
+    google.calendar = b"<html>"
+    with pytest.raises(Rejected):
+        await calendar_ics.load(google.url)
+    monkeypatch.setattr(calendar_ics, "MAX_BYTES", 1000)
+    google.calendar = b"x" * 5000
+    with pytest.raises(ProviderError, match="too big"):
+        await calendar_ics.load(google.url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://calendar.google.com/calendar/ical/a/private-1/basic.ics",
+        "https://calendar.google.com.evil.io/calendar/ical/a/private-1/basic.ics",
+        "https://me@calendar.google.com/calendar/ical/a/private-1/basic.ics",
+        "https://calendar.google.com:444/calendar/ical/a/private-1/basic.ics",
+        "https://127.0.0.1/calendar/ical/a/private-1/basic.ics",
+        "https://calendar.google.com/calendar/u/0?cid=abc",
+        "https://calendar.google.com/calendar/ical/a/public/basic.ics",
+        "https://[",
+        "",
+    ],
+)
+def test_only_the_secret_google_address_is_accepted(url):
+    with pytest.raises(Rejected):
+        calendar_ics.check_address(url)
+
+
+# ---- Checking what was pasted ----
+
+
+def check(client, **values):
+    answer = client.post("/connections/check", headers=AUTH, json={"values": values})
+    assert answer.status_code == 200
+    for value in values.values():
+        assert not value or value not in answer.text
+    return {k: v["status"] for k, v in answer.json()["results"].items()}
+
+
+def test_check_before_saving(client, google, monkeypatch):
+    google.calendar = ics()
+    good = {"GMAIL_ADDRESS": ADDRESS, "GMAIL_APP_PASSWORD": "abcd efgh ijkl mnop", "CALENDAR_ICS_URL": google.url}
+    assert check(client, **good) == {"GMAIL_APP_PASSWORD": "ok", "CALENDAR_ICS_URL": "ok"}
+    assert check(client, GMAIL_ADDRESS="nope", GMAIL_APP_PASSWORD=PASSWORD) == {"GMAIL_ADDRESS": "rejected"}
+    google.log.clear()
+    assert check(client, GMAIL_APP_PASSWORD="my real password!") == {"GMAIL_APP_PASSWORD": "rejected"}
+    assert not google.log  # an ordinary password never leaves the computer
+    assert check(client, GMAIL_APP_PASSWORD="p" * 16) == {"GMAIL_APP_PASSWORD": "rejected"}
+    monkeypatch.setattr(get_settings(), "gmail_address", None)
+    monkeypatch.setattr(get_settings(), "gmail_app_password", None)
+    assert check(client, GMAIL_APP_PASSWORD=PASSWORD) == {"GMAIL_ADDRESS": "rejected"}
+    assert check(client, GMAIL_ADDRESS=ADDRESS) == {"GMAIL_APP_PASSWORD": "rejected"}
+    assert client.post("/connections/check", headers=AUTH, json={"values": {"DATABASE_URL": "x"}}).status_code == 422
+
+
+def test_offline_is_unchecked_not_wrong(client, google, monkeypatch):
+    monkeypatch.setattr(gmail_imap, "IMAP", ("localhost", 1))
+    monkeypatch.setitem(key_check.READS, "STRIPE_API_KEY", ("Stripe", "https://localhost:1/", ""))
+    assert check(client, GMAIL_ADDRESS=ADDRESS, GMAIL_APP_PASSWORD=PASSWORD, STRIPE_API_KEY="rk_x") == {
+        "GMAIL_APP_PASSWORD": "unchecked",
+        "STRIPE_API_KEY": "unchecked",
+    }
+
+
+@pytest.mark.parametrize(("code", "status"), [(200, "ok"), (401, "rejected"), (403, "rejected"), (500, "unchecked")])
+def test_other_keys_get_one_read(client, google, monkeypatch, code, status):
+    google.calendar_status = code
+    monkeypatch.setitem(key_check.READS, "STRIPE_API_KEY", ("Stripe", google.url, "More access."))
+    assert check(client, STRIPE_API_KEY="rk_x") == {"STRIPE_API_KEY": status}
+    assert google.downloads == 1
+
+
+def test_the_sample_company_checks_nothing(client, google, monkeypatch):
+    monkeypatch.setattr(get_settings(), "demo_mode", True)
+    assert check(client, GMAIL_ADDRESS=ADDRESS, GMAIL_APP_PASSWORD=PASSWORD) == {"GMAIL_ADDRESS": "unchecked", "GMAIL_APP_PASSWORD": "unchecked"}
+    assert not google.log
+
+
+async def test_the_calendar_address_is_never_logged(google, caplog):
+    logging.getLogger("httpx").disabled = False
+    with caplog.at_level(logging.INFO):
+        google.calendar = ics()
+        await calendar_ics.load(google.url)
+    assert "s3cret" not in caplog.text
+    assert PASSWORD not in repr(gmail_imap.account(ADDRESS, PASSWORD))

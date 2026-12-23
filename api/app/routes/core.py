@@ -11,7 +11,7 @@ from ..agent import llm
 from ..auth import current_user
 from ..config import get_settings
 from ..db import get_db
-from ..integrations import github, gmail, nango
+from ..integrations import github, gmail, key_check, nango
 from ..integrations.client import _integration_key, connection_status
 from ..models import User
 from ..services import meetings
@@ -93,6 +93,16 @@ async def connect_session(req: ConnectRequest, user: User = Depends(current_user
     except nango.NangoError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"connect_link": data.get("connect_link"), "token": data.get("token"), "expires_at": data.get("expires_at")}
+
+
+class KeyCheck(BaseModel):
+    values: dict[key_check.KeyName, str] = Field(max_length=10)
+
+
+@router.post("/connections/check")
+async def check_keys(req: KeyCheck, _: User = Depends(current_user)):
+    """Try keys before they are saved. Nothing is stored, and the keys are never sent back."""
+    return {"results": await key_check.check(req.values)}
 
 
 @router.get("/metrics")

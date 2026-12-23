@@ -6,11 +6,12 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage
+from email.policy import SMTP
 from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 from typing import Any
 
 from ..config import get_settings
-from .client import get_client
+from .client import client_or_pasted, get_client
 
 API = "/gmail/v1/users/me"
 
@@ -35,10 +36,25 @@ def _b64decode(data: str) -> str:
     return base64.urlsafe_b64decode(padded.encode()).decode("utf-8", errors="replace")
 
 
+_HIDDEN = re.compile(r"<(?:(script|style|title)\b|!--)", re.I)
+
+
+def _drop_hidden(text: str) -> str:
+    """Remove scripts, styles and comments. One pass, so a hostile email can't make it slow."""
+    out, pos = [], 0
+    while found := _HIDDEN.search(text, pos):
+        out.append(text[pos : found.start()])
+        end = re.compile(f"</{found[1]}[^<>]*>" if found[1] else "-->", re.I).search(text, found.end())
+        if not end:
+            return " ".join(out)
+        pos = end.end()
+    return " ".join([*out, text[pos:]])
+
+
 def _strip_html(text: str) -> str:
-    text = re.sub(r"(?is)<(script|style).*?</\1>", " ", text)
+    text = _drop_hidden(text)
     text = re.sub(r"(?i)<br\s*/?>|</p>|</div>", "\n", text)
-    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"<[^<>]+>", " ", text)
     text = html.unescape(text)
     return re.sub(r"[ \t]+", " ", re.sub(r"\n\s*\n+", "\n\n", text)).strip()
 
@@ -104,7 +120,11 @@ async def list_recent(user_id: str, days: int = 7, limit: int = 40) -> list[RawE
         from .demo import demo_emails
 
         return demo_emails()
-    client = await get_client(user_id, "gmail")
+    client = await client_or_pasted(user_id, "gmail")
+    if client is None:
+        from . import gmail_imap
+
+        return await gmail_imap.list_recent(gmail_imap.saved_account(), days, limit)
     listing = await client.get(
         f"{API}/messages",
         params={"q": f"newer_than:{days}d in:inbox -category:promotions -category:social", "maxResults": limit},
@@ -116,8 +136,22 @@ async def list_recent(user_id: str, days: int = 7, limit: int = 40) -> list[RawE
     return out
 
 
+# No folding: a long Message-ID that gets folded stops matching the thread it belongs to.
+WIRE = SMTP.clone(max_line_length=0, cte_type="7bit")
+
+
 def _raw(msg: EmailMessage) -> str:
-    return base64.urlsafe_b64encode(msg.as_bytes()).decode().rstrip("=")
+    return base64.urlsafe_b64encode(msg.as_bytes(policy=WIRE)).decode().rstrip("=")
+
+
+async def _send_pasted(user_id: str, msg: EmailMessage, to: list[str]) -> dict[str, Any]:
+    from ..db import SessionLocal
+    from ..models import User
+    from . import gmail_imap
+
+    async with SessionLocal() as db:
+        user = await db.get(User, user_id)
+    return await gmail_imap.send(gmail_imap.saved_account(), (user and user.name) or "", msg, to)
 
 
 async def send_reply(
@@ -139,17 +173,24 @@ async def send_reply(
         msg["In-Reply-To"] = in_reply_to
         msg["References"] = in_reply_to
     msg.set_content(body)
+    client = await client_or_pasted(user_id, "gmail")
+    if client is None:
+        return await _send_pasted(user_id, msg, [to])
     payload: dict[str, Any] = {"raw": _raw(msg)}
     if thread_id:
         payload["threadId"] = thread_id
-    client = await get_client(user_id, "gmail")
     return await client.post(f"{API}/messages/send", json=payload)
 
 
 async def send_new(user_id: str, *, to: list[str], subject: str, body: str) -> dict[str, Any]:
     if get_settings().demo_mode:
         return {"id": "demo-sent", "demo": True}
+    client = await client_or_pasted(user_id, "gmail")
     msg = EmailMessage()
+    msg["Subject"] = subject
+    msg.set_content(body)
+    if client is None:
+        return await _send_pasted(user_id, msg, to)
     # Investors go in Bcc so they don't see each other's addresses.
     me = None
     try:
@@ -158,9 +199,6 @@ async def send_new(user_id: str, *, to: list[str], subject: str, body: str) -> d
         me = None
     msg["To"] = me or to[0]
     msg["Bcc"] = ", ".join(to)
-    msg["Subject"] = subject
-    msg.set_content(body)
-    client = await get_client(user_id, "gmail")
     return await client.post(f"{API}/messages/send", json={"raw": _raw(msg)})
 
 

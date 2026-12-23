@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -9,6 +10,9 @@ import httpx
 
 from ..config import get_settings
 from . import nango
+
+# httpx logs every address it opens, and the calendar's address is a secret.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 Provider = Literal["gmail", "stripe", "github", "mercury", "calendar"]
 PROVIDERS: tuple[Provider, ...] = ("gmail", "stripe", "github", "mercury", "calendar")
@@ -30,6 +34,21 @@ class NotConnected(RuntimeError):
 
 class ProviderError(RuntimeError):
     pass
+
+
+class Unreachable(ProviderError):
+    """No answer from the provider, so nothing is known about the key."""
+
+
+class Rejected(ProviderError):
+    """The provider answered, and doesn't accept the key."""
+
+
+NAMES = {"gmail": "Gmail", "stripe": "Stripe", "github": "GitHub", "mercury": "Mercury", "calendar": "Google Calendar"}
+
+
+def unreachable(name: str) -> Unreachable:
+    return Unreachable(f"Couldn't reach {name}. Check your internet connection.")
 
 
 def _integration_key(provider: Provider) -> str:
@@ -74,8 +93,13 @@ class ProviderClient:
             headers = {"Authorization": f"Bearer {self.token}"}
             if self.provider == "github":
                 headers["Accept"] = "application/vnd.github+json"
-            async with httpx.AsyncClient(base_url=DIRECT_BASES[self.provider], timeout=30) as client:
-                resp = await client.request(method, path, headers=headers, **kwargs)
+            try:
+                async with httpx.AsyncClient(base_url=DIRECT_BASES[self.provider], timeout=30) as client:
+                    resp = await client.request(method, path, headers=headers, **kwargs)
+            except httpx.HTTPError:
+                raise unreachable(NAMES[self.provider]) from None
+            if resp.status_code == 401:
+                raise Rejected(f"{NAMES[self.provider]} didn't accept the saved key. Add a new one in Settings.")
         if resp.status_code >= 400:
             raise ProviderError(f"{self.provider} {method} {path} failed ({resp.status_code}): {resp.text[:300]}")
         if not resp.content:
@@ -94,7 +118,7 @@ async def get_client(user_id: str, provider: Provider) -> ProviderClient:
     if get_settings().nango_enabled:
         try:
             conn = await nango.find_connection(user_id, _integration_key(provider))
-        except nango.NangoError:
+        except (nango.NangoError, httpx.HTTPError):
             conn = None
         if conn:
             return ProviderClient(provider, "nango", connection_id=conn.get("connection_id"))
@@ -102,6 +126,28 @@ async def get_client(user_id: str, provider: Provider) -> ProviderClient:
     if token:
         return ProviderClient(provider, "token", token=token)
     raise NotConnected(provider)
+
+
+def _pasted(provider: Provider) -> str | None:
+    """How Gmail and Google Calendar work without Nango. They don't go through a ProviderClient."""
+    s = get_settings()
+    if s.auth_mode != "dev":  # one person's mail must not show up for everyone who signs in
+        return None
+    if provider == "gmail" and s.gmail_address and s.gmail_app_password:
+        return "app password"
+    if provider == "calendar" and s.calendar_ics_url:
+        return "iCal address"
+    return None
+
+
+async def client_or_pasted(user_id: str, provider: Provider) -> ProviderClient | None:
+    """The Nango client, or None when the founder pasted what's needed instead. Else raises NotConnected."""
+    try:
+        return await get_client(user_id, provider)
+    except NotConnected:
+        if _pasted(provider):
+            return None
+        raise
 
 
 async def connection_status(user_id: str) -> dict[str, dict[str, Any]]:
@@ -112,8 +158,8 @@ async def connection_status(user_id: str) -> dict[str, dict[str, Any]]:
             out[provider] = {"connected": True, "via": "demo"}
             continue
         try:
-            client = await get_client(user_id, provider)  # type: ignore[arg-type]
-            out[provider] = {"connected": True, "via": client.via}
+            client = await client_or_pasted(user_id, provider)
+            out[provider] = {"connected": True, "via": client.via if client else _pasted(provider)}
         except NotConnected:
             out[provider] = {"connected": False, "via": None}
     return out

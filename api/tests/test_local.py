@@ -55,3 +55,15 @@ def test_keeps_data_and_reads_keys(tmp_path):
     assert me["server"]["demo_mode"] is False
     assert http.get("/connections").json()["providers"]["stripe"]["connected"]
     quit_app(process)
+
+
+def test_reads_gmail_and_calendar_values_exactly(tmp_path):
+    url = "https://calendar.google.com/calendar/ical/ada%40lumenlabs.dev/private-a=b%2F$HOME/basic.ics"
+    (tmp_path / "keys.env").write_text(f"GMAIL_ADDRESS=ada@lumenlabs.dev\nGMAIL_APP_PASSWORD=abcd efgh ijkl mnop\nCALENDAR_ICS_URL={url}\n")
+    code = (
+        "import sys; from pathlib import Path; from app.local import configure; configure(Path(sys.argv[1]), 'company', 't');"
+        "from app.config import Settings; s = Settings(); from app.integrations.gmail_imap import saved_account;"
+        "print(s.calendar_ics_url, saved_account().password, s.dev_user_email)"
+    )
+    out = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=API, capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(API)})
+    assert out.stdout.split() == [url, "abcdefghijklmnop", "ada@lumenlabs.dev"], out.stderr

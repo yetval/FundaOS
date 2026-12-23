@@ -47,7 +47,10 @@ def configure(data_dir: Path, mode: str, token: str) -> None:
     name = account_name()
     if mode == "company":
         os.environ.setdefault("DEV_USER_NAME", name)
-        os.environ.setdefault("DEV_USER_EMAIL", "")
+        address = os.environ.get("GMAIL_ADDRESS", "").strip().lower()
+        # Everyone at the founder's domain counts as a colleague, which would be wrong for a personal address.
+        personal = address.endswith(("@gmail.com", "@googlemail.com"))
+        os.environ.setdefault("DEV_USER_EMAIL", "" if personal else address)
     elif name:
         os.environ.setdefault("DEV_USER_NAME", name)
 

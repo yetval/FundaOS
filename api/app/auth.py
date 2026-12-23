@@ -67,4 +67,7 @@ async def current_user(
         except IntegrityError:  # created by a concurrent first request
             await db.rollback()
             return await db.get(User, ident["uid"])
+    elif not user.email and ident.get("email"):  # Gmail was connected after the account was made
+        user.email = ident["email"]
+        await db.commit()
     return user
