@@ -108,7 +108,8 @@ async def triage(db: AsyncSession, user: User, emails: list[Email]) -> None:
     if not emails:
         return
     items = [heuristic_lane(e) for e in emails]
-    if llm.available():
+    # The sample mail is sorted right by the rules, and a slow AI must not keep the demo waiting.
+    if llm.available() and not get_settings().demo_mode:
         listing = "\n\n".join(
             f"<email id=\"{e.id}\">\nFrom: {e.from_name} <{e.from_email}>\nSubject: {e.subject}\n\n{(e.body or e.snippet or '')[:1500]}\n</email>"
             for e in emails
