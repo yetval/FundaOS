@@ -14,6 +14,7 @@ interface Removal {
   /** Panels that are off the board. They can still save, and their programs keep running, until time is up. */
   panels: WorkspacePanel[];
   putBack: (doc: Boards, panels: WorkspacePanel[]) => Boards;
+  onGone?: (panels: WorkspacePanel[]) => void;
 }
 
 let removals: readonly Removal[] = [];
@@ -32,15 +33,22 @@ export function subscribe(fn: () => void): () => void {
 
 export const latest = (): Removal | null => removals[removals.length - 1] ?? null;
 
-export function offer(removal: Omit<Removal, "id">, onGone?: (panels: WorkspacePanel[]) => void) {
+export function offer(removal: Omit<Removal, "id" | "onGone">, onGone?: (panels: WorkspacePanel[]) => void) {
   const id = nextId++;
-  set([...removals, { ...removal, id }]);
+  set([...removals, { ...removal, id, onGone }]);
   setTimeout(() => {
     const gone = removals.find((r) => r.id === id);
     if (!gone) return;
     set(removals.filter((r) => r !== gone));
     onGone?.(gone.panels);
   }, UNDO_MS);
+}
+
+/** Lets go of everything at once, for when other boards open and there is nothing to put it back on. */
+export function endAll() {
+  const gone = removals;
+  set([]);
+  gone.forEach((r) => r.onGone?.(r.panels));
 }
 
 /** Takes the newest removal back, or returns null when its time has passed. */

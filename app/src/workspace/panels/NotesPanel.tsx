@@ -32,7 +32,7 @@ export function NotesPanel({ panel, setConfig }: PanelProps) {
       }}
       aria-label="Notes"
       placeholder="Write anything. It saves as you type."
-      className="h-full w-full resize-none bg-transparent px-6 pb-4 text-sm leading-relaxed text-fg outline-none placeholder:text-subtle"
+      className="h-full w-full resize-none bg-transparent px-6 pb-4 text-sm leading-relaxed text-fg outline-none transition-colors duration-150 placeholder:text-subtle focus-visible:bg-[rgb(var(--bg-3)/0.6)]"
     />
   );
 }

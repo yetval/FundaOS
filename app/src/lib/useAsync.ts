@@ -31,7 +31,13 @@ export function useAsync<T>(key: string, fn: () => Promise<T>) {
     [key],
   );
   const reload = useCallback(() => run(true), [run]);
-  const setData = useCallback((value: T) => cache.put(key, value), [key]);
+  const setData = useCallback(
+    (value: T) => {
+      setError(null);
+      cache.put(key, value);
+    },
+    [key],
+  );
 
   useEffect(() => {
     void run(false);

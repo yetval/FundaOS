@@ -1,5 +1,6 @@
 import type { Workspace, WorkspaceLayoutItem, WorkspacePanel } from "../lib/api";
-import { PANEL_BY_TYPE, newPanelId, placeNew, type PanelDef } from "./catalog.ts";
+import { placed } from "./arrange.ts";
+import { PANEL_BY_TYPE, newPanelId, type PanelDef } from "./catalog.ts";
 
 /*
  * Several boards, saved as one document. The first board sits at the top level of that document, where
@@ -88,7 +89,7 @@ export const isFull = (board: Board) => board.panels.length >= MAX_PANELS;
 
 export function addPanel(board: Board, panel: WorkspacePanel, def: PanelDef): Board {
   if (isFull(board)) return board;
-  return { ...board, panels: [...board.panels, panel], layout: [...board.layout, placeNew(board.layout, panel.id, def)] };
+  return { ...board, panels: [...board.panels, panel], layout: [...board.layout, placed(board.layout, { i: panel.id, w: def.w, h: def.h }, def.minW)] };
 }
 
 /** Puts a wide panel above everything else. */

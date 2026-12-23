@@ -1,5 +1,6 @@
 import { ExternalLink, Plus, X } from "lucide-react";
 import { useState } from "react";
+import { fieldClass } from "../../components/ui";
 import { openExternal } from "../../lib/utils";
 import type { PanelProps } from "./types";
 
@@ -14,7 +15,7 @@ function normalize(url: string): string | null {
   const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
     const u = new URL(withScheme);
-    return u.protocol === "http:" || u.protocol === "https:" ? u.toString() : null;
+    return u.hostname.includes(".") || u.hostname === "localhost" ? u.toString() : null;
   } catch {
     return null;
   }
@@ -25,10 +26,11 @@ export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
   const [adding, setAdding] = useState(false);
   const [label, setLabel] = useState("");
   const [url, setUrl] = useState("");
+  const [wrong, setWrong] = useState(false);
 
   function add() {
     const clean = normalize(url);
-    if (!clean) return;
+    if (!clean) return setWrong(true);
     const name = label.trim() || new URL(clean).hostname.replace(/^www\./, "");
     setConfig({ links: [...links, { label: name, url: clean }].slice(0, 30) });
     setLabel("");
@@ -57,7 +59,7 @@ export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
             onClick={() => remove(i)}
             title="Remove link"
             aria-label={`Remove ${l.label}`}
-            className="text-subtle opacity-0 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
+            className="-my-1 rounded-md p-1.5 text-subtle opacity-0 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -69,21 +71,32 @@ export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
             e.preventDefault();
             add();
           }}
-          className="mt-1 space-y-1.5 px-2"
+          className="mt-1 space-y-2 px-3"
         >
           <input
             autoFocus
             value={url}
-            onChange={(e) => setUrl(e.target.value)}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              setWrong(false);
+            }}
+            aria-label="Web address"
+            aria-invalid={wrong}
             placeholder="dashboard.stripe.com"
-            className="w-full rounded-lg border border-base bg-base px-2.5 py-1.5 text-sm text-fg outline-none focus:border-accent"
+            className={fieldClass}
           />
           <input
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Name (optional)"
-            className="w-full rounded-lg border border-base bg-base px-2.5 py-1.5 text-sm text-fg outline-none focus:border-accent"
+            aria-label="Name"
+            className={fieldClass}
           />
+          {wrong && (
+            <p role="alert" className="text-xs text-bad">
+              That doesn't look like a web address. Try one like stripe.com.
+            </p>
+          )}
           <div className="flex gap-1">
             <button type="submit" className="rounded-md bg-base-3 px-2.5 py-1 text-xs font-medium text-fg hover:bg-base-4">
               Add

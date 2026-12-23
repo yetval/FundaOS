@@ -41,10 +41,10 @@ export function BoardBar({
     document.getElementById(`tab-${next.id}`)?.focus();
   }
 
-  const tool = "rounded p-1 text-subtle hover:bg-base-3 hover:text-fg disabled:pointer-events-none disabled:opacity-30";
+  const tool = "rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg disabled:pointer-events-none disabled:opacity-30";
 
   return (
-    <div className="group/boards -ml-2.5 mb-4 flex items-center gap-1">
+    <div className="group/boards -ml-0.5 mb-4 flex items-center gap-1">
       <div ref={list} role="tablist" aria-label="Boards" onKeyDown={onKeyDown} className="flex min-w-0 gap-1 overflow-x-auto p-0.5 [scrollbar-width:none]">
         {doc.boards.map((b) =>
           editing === b.id ? (

@@ -2,7 +2,7 @@ import { Loader2, AlertTriangle } from "lucide-react";
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
 import { cn } from "../lib/utils";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger";
+type Variant = "primary" | "secondary" | "ghost";
 
 export function Button({
   variant = "secondary",
@@ -21,7 +21,6 @@ export function Button({
         variant === "primary" && "bg-fg text-bg enabled:hover:opacity-90 disabled:bg-base-3 disabled:text-subtle disabled:opacity-100",
         variant === "secondary" && "bg-base-3 text-fg hover:bg-base-4",
         variant === "ghost" && "text-muted hover:text-fg hover:bg-base-3",
-        variant === "danger" && "bg-bad text-bg hover:brightness-110",
         className,
       )}
     >
@@ -108,9 +107,9 @@ export function StatusDot({ status }: { status: "up" | "down" | "unknown" }) {
   );
 }
 
-export function PageHeader({ title, subtitle, beside, actions }: { title: ReactNode; subtitle?: ReactNode; beside?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, subtitle, beside, actions, className }: { className?: string; title: ReactNode; subtitle?: ReactNode; beside?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 px-8 pb-5 pt-6">
+    <div className={cn("flex flex-wrap items-center justify-between gap-4 px-8 pb-5 pt-8", className)}>
       <div className="flex min-h-8 min-w-0 items-center gap-5">
         <h1 className="text-2xl font-medium tracking-[-0.025em] text-fg">{title}</h1>
         {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
@@ -119,4 +118,9 @@ export function PageHeader({ title, subtitle, beside, actions }: { title: ReactN
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>
   );
+}
+
+/** What a card on a page is about, as quiet as the titles on Home. */
+export function CardTitle({ children }: { children: ReactNode }) {
+  return <h2 className="text-sm text-subtle">{children}</h2>;
 }

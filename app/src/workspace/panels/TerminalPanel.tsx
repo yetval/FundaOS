@@ -51,7 +51,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
 
   return (
     <div className="relative flex h-full flex-col">
-      <div className="flex items-center gap-2 px-3 pb-1.5 text-xs text-subtle">
+      <div className="flex items-center gap-2 px-6 pb-1.5 text-xs text-subtle">
         <span className={cn("h-1.5 w-1.5 rounded-full", running ? "bg-good" : "bg-base-3")} />
         <span className="flex-1 truncate">
           {running ? (label ?? (cfg.command || "Shell")) : status === "exited" ? "Stopped" : "Not running"}
@@ -84,8 +84,21 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
           </>
         )}
       </div>
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-b-2xl px-2 pb-2">
-        <div ref={host} className="h-full w-full" onMouseDown={() => terminals.focus(panel.id)} />
+      <div className="relative min-h-0 flex-1 overflow-hidden px-4 pb-3">
+        {/* Tab belongs to the program in here. Shift and Escape is the way back to the board. */}
+        <div
+          ref={host}
+          role="group"
+          aria-label="Terminal. Press Shift and Escape to leave it."
+          className="h-full w-full overflow-hidden rounded-xl bg-base p-3"
+          onMouseDown={() => terminals.focus(panel.id)}
+          onKeyDownCapture={(e) => {
+            if (e.key !== "Escape" || !e.shiftKey) return;
+            e.preventDefault();
+            e.stopPropagation();
+            document.getElementById(`panel-${panel.id}`)?.focus();
+          }}
+        />
         {showLauncher && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 overflow-y-auto bg-base-2 px-6 py-4">
             <SquareTerminal className="h-5 w-5 text-subtle" />
@@ -99,8 +112,8 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                       key={p.id}
                       onClick={() => launch(p.id, p.command)}
                       className={cn(
-                        "flex items-center gap-1.5 rounded-lg border border-base px-3 py-1.5 text-sm text-fg hover:border-accent/60",
-                        p.id === "claude" && "bg-base-3",
+                        "flex items-center gap-1.5 rounded-lg bg-base-3 px-3 py-1.5 text-sm text-fg transition-colors duration-150 hover:bg-base-4",
+                        p.id === "claude" && "bg-fg text-bg hover:bg-fg hover:opacity-90",
                       )}
                     >
                       <Play className="h-3 w-3" /> {p.label}
@@ -118,13 +131,13 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                     value={custom}
                     onChange={(e) => setCustom(e.target.value)}
                     placeholder="Or run a command, e.g. npm run dev"
-                    className="min-w-0 flex-1 rounded-lg border border-base bg-base px-3 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+                    className="min-w-0 flex-1 rounded-lg bg-base-3 px-3 py-1.5 font-mono text-xs text-fg placeholder:text-subtle"
                   />
-                  <button type="submit" disabled={!custom.trim()} className="rounded-lg bg-fg px-3 text-xs font-medium text-bg disabled:opacity-40">
+                  <button type="submit" disabled={!custom.trim()} className="rounded-lg bg-base-3 px-3 text-xs font-medium text-fg hover:bg-base-4 disabled:opacity-40">
                     Run
                   </button>
                 </form>
-                <label className="flex w-full max-w-sm items-center gap-2 rounded-lg border border-base bg-base px-3 py-1.5 focus-within:border-accent">
+                <label className="flex w-full max-w-sm items-center gap-2 rounded-lg bg-base-3 px-3 py-1.5 ring-[rgb(var(--ring))] focus-within:ring-1">
                   <FolderOpen className="h-3.5 w-3.5 shrink-0 text-subtle" />
                   <input
                     value={cwd}

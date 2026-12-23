@@ -49,6 +49,8 @@ export default function Inbox() {
   const [handled, setHandled] = useState(0);
   const field = useRef<HTMLInputElement>(null);
   const opened = params.get("id");
+  // Reply on Home leads straight to the box to write in.
+  const [toReply, setToReply] = useState<string | null>(null);
 
   // Home and the brief open an email through the address. After that the choice lives here,
   // because address changes arrive a moment late and quick key presses would act on the old one.
@@ -56,6 +58,7 @@ export default function Inbox() {
     if (!opened) return;
     setQuery("");
     select(opened);
+    setToReply(params.has("reply") ? opened : null);
     setParams({}, { replace: true });
     // A meeting or an older brief can point at mail that was sent, done or snoozed since.
     if (!emails?.some((e) => e.id === opened)) void fetchEmail(opened).then((e) => setPlace(placeOf(e)), () => undefined);
@@ -174,7 +177,7 @@ export default function Inbox() {
   const openStatus = (e: EmailSummary) => (e.has_draft ? "drafted" : "new");
 
   function archive(e: EmailSummary | undefined) {
-    if (e && isOpen(e)) handle(e, { status: "archived" }, stateOf(e), `${senderOf(e)} marked done`);
+    if (e && isOpen(e)) handle(e, { status: "archived" }, stateOf(e), `${senderOf(e)} marked done${e.has_draft ? ". Your draft wasn't sent" : ""}`);
   }
 
   function snooze(e: EmailSummary, at: Date) {
@@ -188,6 +191,8 @@ export default function Inbox() {
 
   function onSent(id: string) {
     leave(id);
+    // The button that sent it is gone. Reading starts at the next one.
+    window.setTimeout(() => document.getElementById("email-title")?.focus({ preventScroll: true }), 80);
     refreshMail();
     refreshSearch();
   }
@@ -226,6 +231,7 @@ export default function Inbox() {
       ArrowRight: () => movePlace(1),
       ArrowLeft: () => movePlace(-1),
       r: () => document.getElementById("reply")?.focus(),
+      d: () => document.querySelector<HTMLButtonElement>("[data-draft]")?.click(),
       e: () => archive(visible[selected]),
       s: () => visible[selected] && isOpen(visible[selected]) && setSnoozing(selectedId),
       u: () => bringBack(visible[selected]),
@@ -249,9 +255,9 @@ export default function Inbox() {
       <div>
         <PageHeader title="Inbox" />
         <div className="mx-8 max-w-md">
-          <p className="mb-4 text-sm leading-relaxed text-muted">Connect Gmail to see who needs a reply first, with a draft for each. Nothing sends until you press Send.</p>
+          <p className="mb-4 text-sm leading-relaxed text-muted">Link Gmail to see who needs a reply first, with a draft for each. Nothing sends until you press Send.</p>
           <Button variant="primary" onClick={connect}>
-            Connect Gmail
+            Link Gmail
           </Button>
         </div>
       </div>
@@ -298,8 +304,8 @@ export default function Inbox() {
         <div className="flex items-center gap-4 px-8 pb-3">
           {unconnected ? (
             <>
-              <p className="text-sm text-muted">Gmail isn't connected, so no new mail arrives.</p>
-              <Button onClick={connect}>Connect Gmail</Button>
+              <p className="text-sm text-muted">Gmail isn't linked, so no new mail arrives.</p>
+              <Button onClick={connect}>Link Gmail</Button>
             </>
           ) : (
             <ErrorNote error={error} className="flex-1" />
@@ -406,6 +412,7 @@ export default function Inbox() {
               key={`${selectedId}:${handled}`}
               id={selectedId}
               aiEnabled={aiEnabled}
+              reply={toReply === selectedId}
               snoozing={snoozing === selectedId}
               setSnoozing={(open) => setSnoozing(open ? selectedId : null)}
               onDone={archive}
@@ -420,7 +427,7 @@ export default function Inbox() {
             (visible.length > 0 ? (
               <Start next={visible[0]} count={visible.length} place={place} onOpen={() => move(1)} />
             ) : (
-              !side && <Clear waiting={place === "reply" ? 0 : counts.reply} onReply={() => changePlace("reply")} />
+              !side && <Clear place={place} counts={counts} onOpen={changePlace} />
             ))
           )}
         </div>
@@ -470,6 +477,7 @@ const SHORTCUTS: [string[], string][] = [
   [["↑", "↓"], "Move"],
   [["←", "→"], "Lanes"],
   [["R"], "Reply"],
+  [["D"], "Draft"],
   [[`${modKey}↵`], "Send"],
   [["E"], "Done"],
   [["S"], "Snooze"],
@@ -513,15 +521,16 @@ function Start({ next, count, place, onOpen }: { next: EmailSummary; count: numb
   );
 }
 
-/** An empty lane: either someone is still waiting in the next one, or the founder is done. */
-function Clear({ waiting, onReply }: { waiting: number; onReply: () => void }) {
+/** An empty lane: someone is still waiting in another one, or the founder is done. */
+function Clear({ place, counts, onOpen }: { place: Place; counts: Record<Lane, number>; onOpen: (place: Place) => void }) {
+  const other = (["urgent", "reply"] as const).find((lane) => lane !== place && counts[lane] > 0);
   return (
     <div className="flex h-full flex-col items-center justify-center p-8 text-center">
-      <h2 className="text-2xl font-medium tracking-[-0.025em] text-fg">{waiting ? "Nothing urgent" : "All clear"}</h2>
-      <p className="mt-1.5 text-sm text-subtle">{waiting ? `${waiting} ${waiting === 1 ? "person is" : "people are"} still waiting on a reply` : "Everyone here has an answer"}</p>
-      {waiting > 0 && (
-        <Button className="mt-5" onClick={onReply}>
-          Show them
+      <h2 className="text-2xl font-medium tracking-[-0.025em] text-fg">{!other ? "All clear" : place === "urgent" ? "Nothing urgent" : "Nothing here"}</h2>
+      <p className="mt-1.5 text-sm text-subtle">{other ? WAITING[other]!(counts[other]) : "No mail is waiting on you"}</p>
+      {other && (
+        <Button className="mt-5" onClick={() => onOpen(other)}>
+          Show {counts[other] === 1 ? "it" : "them"}
         </Button>
       )}
     </div>

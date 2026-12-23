@@ -15,10 +15,7 @@ import AskOverlay from "./AskOverlay";
 import CommandBar from "./CommandBar";
 import { Brand } from "./ui";
 
-/**
- * The top bar's bottom edge is the business's horizon line: a hairline while
- * everything is up, a red line with the name of what broke when something is down.
- */
+/** What is down right now. The top bar names it and turns its bottom edge red. */
 function useHealth(pathname: string): Monitor[] {
   const { data } = useAsync("systems", () => api.systems());
   useEffect(() => {
@@ -99,7 +96,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-full flex-col overflow-hidden bg-base">
       <header className="relative z-20 shrink-0 bg-base">
-        <div className="flex h-14 items-center gap-5 px-6 xl:gap-7 xl:px-8">
+        <div className="flex h-14 items-center gap-5 px-8 xl:gap-7">
           <button
             onClick={() => navigate("/")}
             aria-label="FundaOS home"
@@ -190,7 +187,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         {outage && <div className="absolute inset-x-0 -bottom-px h-0.5 bg-bad" />}
       </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+      <main className="[scrollbar-gutter:stable] min-h-0 flex-1 overflow-y-auto">{children}</main>
 
       <CommandBar />
       <AskOverlay />

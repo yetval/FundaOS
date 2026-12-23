@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Metrics } from "../lib/api";
 import { monthKey } from "../lib/runway";
 import { cn, money } from "../lib/utils";
-import { Card } from "./ui";
+import { Card, CardTitle } from "./ui";
 
 const HEIGHT = 132;
 const name = (month: string, style: "short" | "long" = "short") => {
@@ -22,10 +22,12 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
   const last = projection.months.at(-1)!;
   const shown = at === null ? null : bars[at];
   const days = m.spending?.window_days ?? 90;
+  // Level bars say nothing the sentence above them doesn't.
+  const steady = trend === 0 && history.length >= 3;
 
   return (
-    <Card className="min-w-0 p-5">
-      <h2 className="text-sm font-medium text-fg">Spending</h2>
+    <Card className="min-w-0 p-6">
+      <CardTitle>Spending</CardTitle>
       <p className="mt-1 text-sm leading-relaxed text-muted">
         You spent {money(m.monthly_expenses)} a month on average over the last {days} days.{" "}
         {trend === 0
@@ -34,6 +36,8 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
             : "It has been steady, so the forecast keeps it there."
           : `It has been ${trend > 0 ? "rising" : "falling"} by about ${Math.abs(trend)}% a month, so the forecast goes to ${money(last.out)} by ${name(last.month, "long")} and stays there.`}
       </p>
+      {!steady && (
+        <>
       <div className="mt-4 h-4 text-xs text-subtle" aria-live="polite">
         {shown ? (
           <>
@@ -51,7 +55,7 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
           </span>
         )}
       </div>
-      <div className="mt-2 flex items-end gap-0.5 border-b border-base" style={{ height: HEIGHT }} onPointerLeave={() => setAt(null)}>
+      <div className="mt-2 flex items-end gap-0.5" style={{ height: HEIGHT }} onPointerLeave={() => setAt(null)}>
         {bars.map((b, i) => (
           <button
             key={`${b.month}-${b.ahead}`}
@@ -77,6 +81,8 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
         ))}
       </div>
       <p className="mt-3 text-xs leading-relaxed text-subtle">From your Mercury transactions. Transfers between your own accounts don't count.</p>
+        </>
+      )}
     </Card>
   );
 }

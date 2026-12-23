@@ -2,11 +2,16 @@ import { useEffect, type RefObject } from "react";
 
 const STOPS = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+let outside: HTMLElement | null = null;
+
 /** Keeps Tab inside an open window, and gives the focus back to where it was when the window closes. */
 export function useDialogFocus(ref: RefObject<HTMLElement | null>, open: boolean) {
   useEffect(() => {
     if (!open) return;
-    const before = document.activeElement as HTMLElement | null;
+    // One window can open from another that is closing, so remember where the focus was before both.
+    const now = document.activeElement as HTMLElement | null;
+    if (now && now !== document.body && !now.closest("[role=dialog]")) outside = now;
+    const before = outside;
     function onKey(e: KeyboardEvent) {
       const box = ref.current;
       if (e.key !== "Tab" || !box) return;

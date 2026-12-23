@@ -128,7 +128,7 @@ export default function CashChart({ base, plan, today, summary }: { base: Foreca
           ))}
           <g clipPath={`url(#${clip})`}>
             {lines.map((f) => (
-              <path key={f === plan ? "plan" : "base"} d={path(f)} fill="none" stroke={stroke(f)} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+              <path key={f === plan ? "plan" : "base"} d={path(f)} fill="none" stroke={stroke(f)} strokeDasharray={plan && f !== plan ? "2 6" : undefined} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
             ))}
           </g>
           {lines.map(

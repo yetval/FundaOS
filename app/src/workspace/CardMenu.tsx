@@ -1,9 +1,17 @@
-import { ArrowUpRight, Check, Copy, MoreHorizontal, Pencil, Trash2, Type, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Check, Copy, MoreHorizontal, Pencil, Trash2, Type, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "../lib/dialog";
 import { cn } from "../lib/utils";
+import type { Direction } from "./arrange";
 import { TINTS, WIDTHS, type Tint } from "./look";
+
+const MOVES: { to: Direction; icon: LucideIcon }[] = [
+  { to: "left", icon: ArrowLeft },
+  { to: "right", icon: ArrowRight },
+  { to: "up", icon: ArrowUp },
+  { to: "down", icon: ArrowDown },
+];
 
 interface Props {
   title: string;
@@ -12,6 +20,8 @@ interface Props {
   tint: Tint;
   bare: boolean;
   onWidth: (w: number) => void;
+  canMove: (to: Direction) => boolean;
+  onMove: (to: Direction) => void;
   onTint: (tint: Tint) => void;
   onBare: () => void;
   onRename: () => void;
@@ -31,13 +41,32 @@ export default function CardMenu(props: Props) {
   useDialogFocus(box, open);
 
   useLayoutEffect(() => {
-    if (!open || !button.current || !box.current) return;
+    if (!open || !box.current) return;
+    place();
+  }, [open]);
+  // After the hook above, which has to see where the focus came from.
+  useEffect(() => {
+    if (open) box.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+  }, [open]);
+
+  function place() {
+    if (!button.current || !box.current) return;
     const b = button.current.getBoundingClientRect();
     const m = box.current.getBoundingClientRect();
     const below = b.bottom + 6 + m.height <= window.innerHeight - 8;
     setAt({ left: Math.max(8, Math.min(b.right - m.width, window.innerWidth - m.width - 8)), top: below ? b.bottom + 6 : Math.max(8, b.top - m.height - 6) });
-    box.current.querySelector<HTMLElement>("button")?.focus();
-  }, [open]);
+  }
+
+  // The card slides to its new place. The menu goes with it.
+  function follow(change: () => void) {
+    change();
+    const until = performance.now() + 320;
+    const step = () => {
+      place();
+      if (performance.now() < until) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -61,20 +90,10 @@ export default function CardMenu(props: Props) {
     };
   }, [open]);
 
-  const Item = ({ icon: Icon, label, run, on, bad }: { icon: LucideIcon; label: string; run: () => void; on?: boolean; bad?: boolean }) => (
-    <button
-      onClick={() => {
-        setOpen(false);
-        run();
-      }}
-      {...(on !== undefined && { "aria-pressed": on })}
-      className={cn("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-base-4", bad ? "text-bad" : "text-fg")}
-    >
-      <Icon aria-hidden className={cn("h-4 w-4", !bad && "text-subtle")} strokeWidth={1.75} />
-      <span className="flex-1">{label}</span>
-      {on && <Check aria-hidden className="h-4 w-4 text-subtle" />}
-    </button>
-  );
+  const pick = (run: () => void) => () => {
+    setOpen(false);
+    run();
+  };
 
   return (
     <>
@@ -98,7 +117,7 @@ export default function CardMenu(props: Props) {
                 {WIDTHS.map(({ w, name, short }) => (
                   <button
                     key={w}
-                    onClick={() => props.onWidth(w)}
+                    onClick={() => follow(() => props.onWidth(w))}
                     disabled={w < minWidth}
                     aria-pressed={width === w}
                     aria-label={name}
@@ -109,12 +128,27 @@ export default function CardMenu(props: Props) {
                   </button>
                 ))}
               </div>
+              <div className="mt-3 text-xs text-subtle">Move</div>
+              <div role="group" aria-label="Move" className="mt-1.5 flex gap-1">
+                {MOVES.map(({ to, icon: Icon }) => (
+                  <button
+                    key={to}
+                    onClick={() => follow(() => props.onMove(to))}
+                    aria-disabled={!props.canMove(to)}
+                    aria-label={`Move ${to}`}
+                    title={`Move ${to}`}
+                    className="flex h-8 flex-1 items-center justify-center rounded-lg bg-base-4 text-fg hover:brightness-125 aria-disabled:opacity-30"
+                  >
+                    <Icon aria-hidden className="h-4 w-4" strokeWidth={1.75} />
+                  </button>
+                ))}
+              </div>
               <div className="mt-3 text-xs text-subtle">Color</div>
               <div role="group" aria-label="Color" className="mt-1.5 flex gap-2">
                 {TINTS.map((t) => (
                   <button
                     key={t}
-                    data-tint={t}
+                    data-swatch={t}
                     onClick={() => props.onTint(t)}
                     aria-pressed={tint === t}
                     aria-label={t === "none" ? "No color" : t}
@@ -124,14 +158,24 @@ export default function CardMenu(props: Props) {
                 ))}
               </div>
             </div>
-            {props.onOpen && <Item icon={ArrowUpRight} label="Open full page" run={props.onOpen} />}
-            <Item icon={Pencil} label="Rename" run={props.onRename} />
-            <Item icon={Type} label="Show title" run={props.onBare} on={!bare} />
-            {props.onDuplicate && <Item icon={Copy} label="Duplicate" run={props.onDuplicate} />}
-            <Item icon={Trash2} label="Remove" run={props.onRemove} bad />
+            {props.onOpen && <Item icon={ArrowUpRight} label="Open full page" run={pick(props.onOpen)} />}
+            <Item icon={Pencil} label="Rename" run={pick(props.onRename)} />
+            <Item icon={Type} label="Show title" run={pick(props.onBare)} on={!bare} />
+            {props.onDuplicate && <Item icon={Copy} label="Duplicate" run={pick(props.onDuplicate)} />}
+            <Item icon={Trash2} label="Remove" run={pick(props.onRemove)} bad />
           </div>,
           document.body,
         )}
     </>
+  );
+}
+
+function Item({ icon: Icon, label, run, on, bad }: { icon: LucideIcon; label: string; run: () => void; on?: boolean; bad?: boolean }) {
+  return (
+    <button onClick={run} {...(on !== undefined && { "aria-pressed": on })} className={cn("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-base-4", bad ? "text-bad" : "text-fg")}>
+      <Icon aria-hidden className={cn("h-4 w-4", !bad && "text-subtle")} strokeWidth={1.75} />
+      <span className="flex-1">{label}</span>
+      {on && <Check aria-hidden className="h-4 w-4 text-subtle" />}
+    </button>
   );
 }

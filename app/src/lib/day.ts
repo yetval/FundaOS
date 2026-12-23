@@ -1,4 +1,6 @@
 import type { Brief, BriefItem, EmailSummary, MeetingPrep, Metrics } from "./api";
+import { monthsText } from "./runway.ts";
+import { clock, money } from "./utils.ts";
 
 /*
  * Turns the brief into what Home leads with: the decisions waiting on the founder, each with the facts
@@ -10,6 +12,10 @@ export interface Fact {
   kind: "customer" | "code" | "meeting" | "revenue" | "runway";
   value: string;
   note: string;
+  /** A page about it, such as the pull request. */
+  url?: string;
+  /** A meeting that has ended. */
+  over?: boolean;
 }
 
 export interface Decision {
@@ -33,9 +39,6 @@ export interface Day {
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 const amount = (v: unknown) => (typeof v === "number" && v > 0 ? v : null);
-const usd = (n: number, currency = "usd") =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase(), maximumFractionDigits: 0 }).format(n);
-const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const same = (a: string | null | undefined, b: string | null | undefined) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
 
 /** The next meeting today with whoever wrote the email, or the last one when all are over. */
@@ -58,24 +61,27 @@ export function factsFor(
     const name = text(customer.name);
     facts.push({
       kind: "customer",
-      value: pays ? `${usd(pays)} a month` : name || "Customer",
+      value: pays ? `${money(pays, metrics?.currency)} a month` : name || "Customer",
       note: [pays ? name : "", plan].filter(Boolean).join(", ") || "Customer",
     });
   }
 
   const pr = meeting?.context.pull_requests[0];
-  if (pr) facts.push({ kind: "code", value: `PR #${pr.number}${pr.merged ? " merged" : pr.state === "open" ? " open" : ""}`, note: pr.title });
+  if (pr) facts.push({ kind: "code", value: `PR #${pr.number}${pr.merged ? " merged" : pr.state === "open" ? " open" : ""}`, note: pr.title, url: pr.url || undefined });
 
   // An investor asks about the business, so its two numbers stand in for a plan and a pull request.
   if (investors.some((a) => same(a, email.from_email)) || meeting?.kind === "investor") {
     if (metrics?.mrr != null) {
       const change = metrics.mrr_change_pct;
-      facts.push({ kind: "revenue", value: `${usd(metrics.mrr, metrics.currency)} MRR`, note: change == null ? "From Stripe" : `${change >= 0 ? "Up" : "Down"} ${Math.abs(change)}% this week` });
+      facts.push({ kind: "revenue", value: `${money(metrics.mrr, metrics.currency)} MRR`, note: change == null ? "From Stripe" : `${change >= 0 ? "Up" : "Down"} ${Math.abs(change)}% this week` });
     }
-    if (metrics?.runway_months != null) facts.push({ kind: "runway", value: `${metrics.runway_months} months`, note: "Runway" });
+    if (metrics?.runway_months != null) facts.push({ kind: "runway", value: monthsText(metrics.runway_months), note: "Runway" });
   }
 
-  if (meeting) facts.push({ kind: "meeting", value: time(meeting.start), note: `${meeting.title}${new Date(meeting.end ?? meeting.start) <= now ? ", over" : ""}` });
+  if (meeting) {
+    const over = new Date(meeting.end ?? meeting.start) <= now;
+    facts.push({ kind: "meeting", value: clock(meeting.start), note: `${meeting.title}${over ? ", over" : ""}`, over });
+  }
   return facts;
 }
 
@@ -112,7 +118,7 @@ export function headline(open: number, written: number): string {
   return written > 0 ? "That's everything for today" : "Nothing needs you right now";
 }
 
-const BUG = /\b(bugs?|errors?|fail(s|ed|ing|ure)?|broken?|crash(es|ed|ing)?|tim(ed|es|ing) ?out|time-?outs?|not working|does(n't| not) (work|load|open)|can(no|')t (log ?in|sign ?in|open|load|export|import|save|access)|stuck|blank (page|screen)|50[0-4]|outage|down)\b/i;
+const BUG = /\b(bugs?|(?<!trial and )errors?|fail(s|ed|ing|ure)?|broken?|crash(es|ed|ing)?|tim(ed|es|ing) ?out|time-?outs?|not working|does(n't| not) (work|load|open)|can(no|')t (log ?in|sign ?in|open|load|export|import|save|access)|(is|are|was|were|went|been|goes) down\b(?! to| for (a|lunch|dinner|coffee))|(is|are|was|gets?|got) stuck|blank (page|screen)|(http|status|code|returns?|gives?|getting)( a| an)? 50[0-4]|50[0-4] (page|response|status)|outage)\b/i;
 
 /** Whether an email reads like something is broken, which is when the fix button leads. */
 export const looksLikeBug = (e: Pick<EmailSummary, "subject"> & { body?: string | null; snippet?: string | null }) => BUG.test(`${e.subject ?? ""}\n${(e.body || e.snippet || "").slice(0, 2000)}`);

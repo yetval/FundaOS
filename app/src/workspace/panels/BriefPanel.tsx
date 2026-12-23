@@ -5,7 +5,7 @@ import FixButton from "../../components/inbox/FixButton";
 import { Bone, Button, ErrorNote } from "../../components/ui";
 import { api, isOffline, type BriefItem } from "../../lib/api";
 import { useApp } from "../../lib/app";
-import { headline, looksLikeBug, planDay, type Decision } from "../../lib/day";
+import { headline, looksLikeBug, planDay, type Decision, type Fact } from "../../lib/day";
 import { useInbox, warmEmail } from "../../lib/inbox";
 import { settingsLink, type SettingsPart } from "../../lib/settings";
 import { useAsync } from "../../lib/useAsync";
@@ -21,11 +21,19 @@ function target(item: BriefItem): { to: string; label: string } | null {
 
 const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
 
+/** A fact on its own, without the label it has elsewhere. */
+function inWords(f: Fact): string {
+  if (f.kind === "meeting") return f.over ? `met at ${f.value}` : `meeting at ${f.value}`;
+  if (f.kind === "customer") return f.value.endsWith("a month") ? `pays ${f.value}` : f.value;
+  if (f.kind === "revenue") return `your MRR is ${f.value.replace(" MRR", "")}`;
+  return f.kind === "runway" ? `${f.value} of runway` : f.value;
+}
+
 function Row({ d }: { d: Decision }) {
   const navigate = useNavigate();
   const go = target(d.item);
   // The facts other tools hold about this person, in one quiet line.
-  const about = d.email ? [d.from, ...d.facts.map((f) => (f.kind === "runway" ? `${f.value} of runway` : f.value))] : [d.detail];
+  const about = d.email ? [d.from, ...d.facts.map(inWords)] : [d.detail];
   return (
     <li className="flex flex-wrap items-center gap-x-5 gap-y-2.5 rounded-xl px-3 py-3.5 transition-colors duration-150 hover:bg-base-3">
       <button onClick={go ? () => navigate(go.to) : undefined} onMouseEnter={() => d.email && warmEmail(d.email.id)} className="min-w-56 flex-1 rounded-md text-left">
@@ -36,7 +44,7 @@ function Row({ d }: { d: Decision }) {
       </button>
       <span className="flex shrink-0 gap-1.5">
         {d.email && looksLikeBug(d.email) && <FixButton email={d.email} />}
-        {go && <Button onClick={() => navigate(go.to)}>{d.email ? "Reply" : go.label}</Button>}
+        {go && <Button onClick={() => navigate(d.email ? `${go.to}&reply=1` : go.to)}>{d.email ? "Reply" : go.label}</Button>}
       </span>
     </li>
   );
@@ -50,6 +58,14 @@ export function BriefPanel() {
   const brief = useAsync("brief", () => api.brief().then((r) => r.brief));
   const meetings = useAsync("meetings", () => api.meetingsToday());
   const metrics = useAsync("metrics", () => api.metrics());
+  // The server ties meetings to mail and pull requests. On the first start the mail arrives after the meetings do.
+  const hadMail = useRef(Boolean(emails?.length));
+  const { reload: tieMeetings } = meetings;
+  useEffect(() => {
+    if (hadMail.current || !emails?.length) return;
+    hadMail.current = true;
+    void tieMeetings();
+  }, [emails, tieMeetings]);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const today = brief.data && isToday(brief.data.created_at) ? brief.data : null;

@@ -3,14 +3,15 @@
  * so "inbox" and Enter opens the inbox. A question is the exception: then asking leads.
  */
 
-const QUESTION = /\?\s*$|^(who|what|why|when|where|which|how|is|are|do|does|did|can|could|should|will|any|show me|tell me|list|summari[sz]e|compare|explain)\b.*\s\S/i;
+const QUESTION = /\?\s*$|^(who|what|why|when|where|which|how|is|are|do|does|did|can|could|should|show me|tell me|list|summari[sz]e|compare|explain)\b.*\s\S/i;
 
 export const isQuestion = (q: string) => QUESTION.test(q.trim());
 
 /** Every typed word has to start a word of the label. "inv up" finds "Go to Investor update". */
 export function matches(label: string, q: string): boolean {
-  const words = label.toLowerCase().split(/[^\p{L}\p{N}#@.]+/u);
-  return q.toLowerCase().split(/\s+/).filter(Boolean).every((part) => words.some((w) => w.startsWith(part)));
+  const split = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}#@.]+/u).filter(Boolean);
+  const words = split(label);
+  return split(q).every((part) => words.some((w) => w.startsWith(part)));
 }
 
 export function order<T>(q: string, { commands, mail, ask }: { commands: T[]; mail: T[]; ask: T[] }): T[] {

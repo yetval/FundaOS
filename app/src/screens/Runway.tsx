@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import CashChart, { CashTable } from "../components/CashChart";
 import SpendingCard from "../components/SpendingCard";
-import { Bone, Button, Card, ErrorNote, PageHeader } from "../components/ui";
+import { Bone, Button, Card, CardTitle, ErrorNote, PageHeader } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { api, isOffline } from "../lib/api";
 import { useApp } from "../lib/app";
@@ -164,7 +164,7 @@ export default function Runway() {
     navigate(location.pathname, { replace: true, state: null });
     const hires = Array.from({ length: Math.min(tried.hires, 50) }, () => ({ id: crypto.randomUUID(), name: "", start: monthKey(today), monthly: tried.cost ?? 0 }));
     // Never mix them into a saved plan without asking.
-    if (hasItems(plan)) setOffer(hires);
+    if (plan.hires.length || hasItems(plan)) setOffer(hires);
     else change({ ...plan, hires });
   }, [loaded, plan, tried, change, navigate, location.pathname, today]);
 
@@ -278,7 +278,7 @@ export default function Runway() {
         </div>
 
         <Card className="p-5">
-          <h2 className="text-base font-semibold text-fg">Your plan</h2>
+          <CardTitle>Your plan</CardTitle>
           {!planned && <p className="mt-1 text-xs leading-relaxed text-subtle">Add what you're thinking about. It saves by itself.</p>}
           {offer && (
             <div role="status" className="mt-3 rounded-lg bg-base-3 p-3 text-sm text-fg">
