@@ -65,7 +65,7 @@ async def _predraft_urgent(db, user: User, limit: int = 3) -> None:
     pending = (
         await db.execute(
             select(Email)
-            .where(Email.user_id == user.id, Email.lane == "urgent", Email.status == "new", Email.draft.is_(None))
+            .where(Email.user_id == user.id, Email.lane == "urgent", Email.status == "new", Email.draft.is_(None), inbox.in_view("open"))
             .order_by(Email.received_at.desc())
             .limit(limit)
         )

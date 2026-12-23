@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import not_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..agent import llm
@@ -14,6 +14,7 @@ from ..agent.agent import system_prompt
 from ..integrations import github
 from ..integrations.client import NotConnected, ProviderError
 from ..models import Brief, Email, Incident, Monitor, User
+from .inbox import in_view
 from .metrics import business_metrics
 
 
@@ -43,7 +44,7 @@ async def gather(db: AsyncSession, user: User) -> dict[str, Any]:
     emails = (
         await db.execute(
             select(Email)
-            .where(Email.user_id == user.id, Email.status.in_(["new", "drafted"]), Email.lane.in_(["urgent", "reply"]))
+            .where(Email.user_id == user.id, in_view("open"), Email.lane.in_(["urgent", "reply"]))
             .order_by(Email.received_at.desc())
             .limit(15)
         )
@@ -86,8 +87,7 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
         items.append(BriefItem(title="Revenue", detail=f"MRR is ${m['mrr']:,.0f}{trend}.", kind="metric", priority="low"))
     items = items[:6]
     high = sum(1 for i in items if i.priority == "high")
-    headline = f"{high} thing{'s' if high != 1 else ''} need{'s' if high == 1 else ''} you today." if high else "Nothing urgent today."
-    return BriefResult(headline=headline, items=items)
+    return BriefResult(headline=_headline(high), items=items)
 
 
 async def generate(db: AsyncSession, user: User) -> Brief:
@@ -115,6 +115,20 @@ async def generate(db: AsyncSession, user: User) -> Brief:
     db.add(brief)
     await db.commit()
     return brief
+
+
+def _headline(high: int) -> str:
+    return f"{high} thing{'s' if high != 1 else ''} need{'s' if high == 1 else ''} you today." if high else "Nothing urgent today."
+
+
+async def still_open(db: AsyncSession, user: User, b: Brief) -> tuple[str, list[dict[str, Any]]]:
+    """The brief without mail that was answered, done or snoozed since it was written."""
+    ids = [i["ref_id"] for i in b.items if i["kind"] == "email" and i.get("ref_id")]
+    stored = select(Email.id).where(Email.user_id == user.id, Email.id.in_(ids))
+    gone = set((await db.execute(stored.where(not_(in_view("open"))))).scalars())
+    items = [i for i in b.items if i["kind"] != "email" or i.get("ref_id") not in gone]
+    high = sum(i["priority"] == "high" for i in items)
+    return (b.headline if high == sum(i["priority"] == "high" for i in b.items) else _headline(high)), items
 
 
 async def latest(db: AsyncSession, user: User) -> Brief | None:

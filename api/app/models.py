@@ -69,6 +69,8 @@ class Email(Base):
     draft_sources: Mapped[list[str]] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(16), default="new")  # new | drafted | sent | archived
     sent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    done_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    snoozed_until: Mapped[datetime | None] = mapped_column(UtcDateTime)  # in the past: back from snooze
 
 
 class Monitor(Base):

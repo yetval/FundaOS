@@ -194,7 +194,7 @@ def test_fix_prompt(client):
 def test_reply_uses_the_fix(client, monkeypatch):
     client.post("/inbox/sync", headers=AUTH)
     fix = {"commits": ["Fetch owners once per page"], "files": ["src/export.js"], "diff": "+usersByIds"}
-    out = client.post("/inbox/demo-1/draft", headers=AUTH, json={"fix": fix}).json()
+    out = client.post("/inbox/demo-2/draft", headers=AUTH, json={"fix": fix}).json()
     assert "fix ready" in out["draft"] and out["draft_sources"] == ["Your fix"]
 
     from app.agent.agent import AgentResult
@@ -208,10 +208,10 @@ def test_reply_uses_the_fix(client, monkeypatch):
 
     monkeypatch.setattr(inbox.llm, "available", lambda: True)
     monkeypatch.setattr(inbox, "run_agent", fake_agent)
-    out = client.post("/inbox/demo-1/draft", headers=AUTH, json={"fix": fix}).json()
+    out = client.post("/inbox/demo-2/draft", headers=AUTH, json={"fix": fix}).json()
     assert out["draft_sources"] == ["Your fix", "Stripe"]
     assert "Fetch owners once per page" in seen["prompt"] and "+usersByIds" in seen["prompt"]
-    client.post("/inbox/demo-1/draft", headers=AUTH)
+    client.post("/inbox/demo-2/draft", headers=AUTH)
     assert "CHANGE" not in seen["prompt"]
 
 
@@ -273,7 +273,7 @@ def broken_ai(monkeypatch):
 def test_ai_failure_is_explained(client, broken_ai, monkeypatch, kind, words):
     broken_ai(kind)
     monkeypatch.setattr(get_settings(), "demo_mode", False)
-    r = client.post("/inbox/demo-1/draft", headers={**AUTH, "Origin": "http://localhost:1420"})
+    r = client.post("/inbox/demo-2/draft", headers={**AUTH, "Origin": "http://localhost:1420"})
     assert r.status_code == 502 and words in r.json()["detail"] and "secret" not in r.text
     # Without this header the app can't read the error and says the server is unreachable.
     assert r.headers["access-control-allow-origin"]
