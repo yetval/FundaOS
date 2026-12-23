@@ -103,3 +103,18 @@ def test_calendar_parse_event():
     assert out["link"] == "https://meet.google.com/abc"
     assert parse_event({"start": {"date": "2026-12-21"}}) is None
     assert parse_event({**ev, "status": "cancelled"}) is None
+
+
+def test_own_numbers_for_the_update():
+    from datetime import date
+
+    from app.services.updates import own_numbers
+
+    def panel(*numbers):
+        return {"panels": [{"type": "numbers", "config": {"numbers": list(numbers)}}]}
+
+    number = lambda name, unit, *points: {"name": name, "unit": unit, "points": list(points)}  # noqa: E731
+    ws = panel(number("Orders", "", ["2026-12-01", 90], ["2026-12-20", 1240]), number("Old", "$", ["2026-01-01", 5]), number("Empty", "$"), {"bad": 1}, None)
+    ws["boards"] = [panel(number("Margin", "%", ["2026-12-20", 41.5]), number("Refunds", "$", ["2026-12-20", -30]))]
+    assert [(n["name"], n["value"]) for n in own_numbers(ws, date(2026, 12, 22))] == [("Orders", "1,240"), ("Margin", "41.5%"), ("Refunds", "-$30")]
+    assert own_numbers(None, date(2026, 12, 22)) == []

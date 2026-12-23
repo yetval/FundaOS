@@ -159,10 +159,10 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     name: "Agency / services",
     blurb: "Clients live in your inbox. Cash flow over MRR.",
     panels: [
-      { type: "inbox", w: 7, h: 9 },
-      { type: "meetings", w: 5, h: 9 },
       { type: "numbers", w: 8, h: 5, config: NUMBERS([["Open quotes"], ["Unpaid invoices", "$"], ["Billable hours"]]) },
       { type: "todo", w: 4, h: 5 },
+      { type: "inbox", w: 7, h: 7 },
+      { type: "meetings", w: 5, h: 7 },
       { type: "brief", w: 4, h: 7 },
       { type: "runway", w: 4, h: 7 },
       { type: "notes", w: 4, h: 4, title: "Client notes" },
