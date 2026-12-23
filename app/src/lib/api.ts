@@ -82,10 +82,18 @@ export interface WorkspaceLayoutItem {
   h: number;
 }
 
+/** The saved boards. The first one is at the top level, the others are in `boards`. See workspace/boards.ts. */
 export interface Workspace {
   version?: number;
+  /** Changes with every save. */
+  rev?: string | null;
+  id?: string | null;
+  name?: string | null;
   panels: WorkspacePanel[];
   layout: WorkspaceLayoutItem[];
+  boards?: { id: string; name: string; panels: WorkspacePanel[]; layout: WorkspaceLayoutItem[] }[];
+  /** The board that was open last. */
+  active?: string | null;
 }
 
 export interface GithubActivity {

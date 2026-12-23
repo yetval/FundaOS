@@ -1,9 +1,9 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { api, type ChatTurn, type Me } from "./api";
 
 interface AppState {
   me: Me | null;
-  setMe: (me: Me) => void;
+  setMe: Dispatch<SetStateAction<Me | null>>;
   refreshMe: () => Promise<Me>;
   chatOpen: boolean;
   setChatOpen: (open: boolean) => void;
