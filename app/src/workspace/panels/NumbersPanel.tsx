@@ -226,7 +226,7 @@ function ValueForm({
     <form
       ref={reveal}
       noValidate
-      className="mt-2"
+      className="mt-2 scroll-mb-3"
       onKeyDown={(e) => e.key === "Escape" && onCancel()}
       onSubmit={(e) => {
         e.preventDefault();
@@ -324,7 +324,7 @@ function SettingsForm({
           setError((err as Error).message);
         }
       }}
-      className="max-w-sm space-y-1.5"
+      className="max-w-sm scroll-mb-3 space-y-1.5"
     >
       <input
         autoFocus={Boolean(onCancel)}

@@ -75,7 +75,7 @@ export default function Systems() {
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Name (e.g. Website)"
                 aria-label="Name"
-                className="w-48 rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:outline-none"
+                className="w-48 rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
               />
               <input
                 value={url}
@@ -84,7 +84,7 @@ export default function Systems() {
                 placeholder="https://yourstartup.com"
                 aria-label="Website or API address"
                 required
-                className="min-w-64 flex-1 rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:outline-none"
+                className="min-w-64 flex-1 rounded-lg border border-base bg-base px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
               />
               <Button variant="primary" type="submit">
                 Start monitoring

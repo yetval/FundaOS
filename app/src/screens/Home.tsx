@@ -330,7 +330,8 @@ export default function Home() {
       const el = document.getElementById(`panel-${id}`);
       const field = TYPE_FIRST.has(type) ? el?.querySelector<HTMLElement>("input, textarea") : null;
       (field ?? el)?.focus({ preventScroll: true });
-      el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      // The board is still growing to fit it. Scrolling now would stop short.
+      window.setTimeout(() => el?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 200);
     }, 150);
 
   // ---- Panels ----

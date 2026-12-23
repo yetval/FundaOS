@@ -240,7 +240,7 @@ export default function Inbox() {
 
   const listError = searching ? searchError : error;
   const unconnected = error instanceof ApiError && error.code === "not_connected";
-  const connect = <Button onClick={() => navigate(settingsLink("gmail"))}>Connect Gmail</Button>;
+  const connect = () => navigate(settingsLink("gmail"));
 
   // Nothing to sort, search or open yet. Mail from an account that was connected before still shows below.
   if (unconnected && emails?.length === 0) {
@@ -249,7 +249,9 @@ export default function Inbox() {
         <PageHeader title="Inbox" />
         <div className="mx-8 max-w-md">
           <p className="mb-4 text-[13px] leading-relaxed text-muted">Connect Gmail to see who needs a reply first, with a draft for each. Nothing sends until you press Send.</p>
-          {connect}
+          <Button variant="primary" onClick={connect}>
+            Connect Gmail
+          </Button>
         </div>
       </div>
     );
@@ -296,7 +298,7 @@ export default function Inbox() {
           {unconnected ? (
             <>
               <p className="text-[13px] text-muted">Gmail isn't connected, so no new mail arrives.</p>
-              {connect}
+              <Button onClick={connect}>Connect Gmail</Button>
             </>
           ) : (
             <ErrorNote error={error} className="flex-1" />
