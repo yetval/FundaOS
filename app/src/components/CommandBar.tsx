@@ -1,18 +1,21 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, Inbox, LayoutDashboard, PenLine, Plus, Search, Send, Settings, Sparkles } from "lucide-react";
+import { Activity, Inbox, LayoutDashboard, PanelsTopLeft, PenLine, Plus, Search, Send, Settings, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "../lib/app";
 import { cn, modKey } from "../lib/utils";
+import { toBoards } from "../workspace/boards";
+import { saver } from "../workspace/saver";
 import { Kbd } from "./ui";
 
-const COMMANDS = [
+const COMMANDS: { label: string; to: string; icon: typeof Plus; keys?: string }[] = [
   { label: "Go to Home", to: "/", icon: LayoutDashboard, keys: "1" },
   { label: "Go to Inbox", to: "/inbox", icon: Inbox, keys: "2" },
   { label: "Go to Systems", to: "/systems", icon: Activity, keys: "3" },
   { label: "Go to Investor update", to: "/updates", icon: Send, keys: "4" },
   { label: "Draft this month's investor update", to: "/updates?new=1", icon: PenLine },
   { label: "Add a panel to Home", to: "/?add=1", icon: Plus },
+  { label: "New board", to: "/?newboard=1", icon: PanelsTopLeft },
   { label: "Open Settings", to: "/settings", icon: Settings, keys: "," },
 ];
 
@@ -24,7 +27,7 @@ const SUGGESTIONS = [
 ];
 
 export default function CommandBar() {
-  const { commandOpen, setCommandOpen, ask } = useApp();
+  const { me, commandOpen, setCommandOpen, ask } = useApp();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -33,12 +36,17 @@ export default function CommandBar() {
 
   const options = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const commands = COMMANDS.filter((c) => !q || c.label.toLowerCase().includes(q)).map((c) => ({ kind: "nav" as const, ...c }));
+    // Read when the bar opens, so a board made a moment ago is there before it is saved.
+    const saved = commandOpen && me ? saver.current(me) : null;
+    const boards = saved ? toBoards(saved).boards : [];
+    const switches =
+      boards.length > 1 ? boards.map((b) => ({ label: `Open board: ${b.name}`, to: `/?board=${encodeURIComponent(b.id)}`, icon: LayoutDashboard, keys: undefined })) : [];
+    const commands = [...COMMANDS.slice(0, 4), ...switches, ...COMMANDS.slice(4)].filter((c) => !q || c.label.toLowerCase().includes(q)).map((c) => ({ kind: "nav" as const, ...c }));
     const asks = q
       ? [{ kind: "ask" as const, label: query.trim(), icon: Sparkles }]
       : SUGGESTIONS.map((s) => ({ kind: "ask" as const, label: s, icon: Sparkles }));
     return q ? [...asks, ...commands] : [...commands, ...asks];
-  }, [query]);
+  }, [query, commandOpen, me]);
 
   useEffect(() => {
     if (commandOpen) {
@@ -120,7 +128,7 @@ export default function CommandBar() {
                 const Icon = opt.icon;
                 const heading = i === 0 || options[i - 1].kind !== opt.kind;
                 return (
-                  <div key={`${opt.kind}-${opt.label}`} role="presentation">
+                  <div key={opt.kind === "nav" ? opt.to : opt.label} role="presentation">
                   {heading && (
                     <div role="presentation" className={cn("px-3 pb-1 text-[11px] text-subtle", i === 0 ? "pt-1" : "pt-3")}>
                       {opt.kind === "nav" ? "Actions" : "Ask"}

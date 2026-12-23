@@ -1,13 +1,38 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUpRight, Check, LayoutGrid, Plus, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { ArrowUpRight, Check, Copy, LayoutGrid, PanelsTopLeft, Plus, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import ReactGridLayout, { useContainerWidth, verticalCompactor, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Button, ErrorNote } from "../components/ui";
-import { api, type BusinessType, type Workspace, type WorkspaceLayoutItem, type WorkspacePanel } from "../lib/api";
+import { Button, ErrorNote, Kbd } from "../components/ui";
+import { api, isOffline, type BusinessType, type WorkspacePanel } from "../lib/api";
 import { useApp } from "../lib/app";
+import { useKeys } from "../lib/keys";
+import { useReconnect } from "../lib/online";
 import { greeting } from "../lib/utils";
+import { BoardBar, NewBoard } from "../workspace/BoardBar";
+import {
+  MAX_PANELS,
+  activeBoard,
+  addBoard,
+  addPanel,
+  applyLayout,
+  changeBoard,
+  changePanel,
+  duplicatePanel,
+  isFull,
+  moveBoard,
+  putBackBoard,
+  putBackPanels,
+  removeBoard,
+  removePanel,
+  setActive,
+  toBoards,
+  toWorkspace,
+  type Board,
+  type Boards,
+  type Config,
+} from "../workspace/boards";
 import {
   BUSINESS_BY_ID,
   BUSINESS_TYPES,
@@ -16,7 +41,6 @@ import {
   PANELS,
   buildWorkspace,
   newPanelId,
-  placeNew,
   type PanelDef,
 } from "../workspace/catalog";
 import {
@@ -32,9 +56,13 @@ import {
 } from "../workspace/panels/DataPanels";
 import { LinksPanel } from "../workspace/panels/LinksPanel";
 import { NotesPanel } from "../workspace/panels/NotesPanel";
+import { NumbersPanel } from "../workspace/panels/NumbersPanel";
 import { TerminalPanel } from "../workspace/panels/TerminalPanel";
+import { TodoPanel } from "../workspace/panels/TodoPanel";
 import type { PanelProps } from "../workspace/panels/types";
+import { saver } from "../workspace/saver";
 import * as terminals from "../workspace/terminals";
+import * as undo from "../workspace/undo";
 
 const COMPONENTS: Record<string, ComponentType<PanelProps>> = {
   brief: BriefPanel,
@@ -46,6 +74,8 @@ const COMPONENTS: Record<string, ComponentType<PanelProps>> = {
   github: GithubPanel,
   investors: InvestorsPanel,
   ask: AskPanel,
+  todo: TodoPanel,
+  numbers: NumbersPanel,
   notes: NotesPanel,
   links: LinksPanel,
   terminal: TerminalPanel,
@@ -53,32 +83,24 @@ const COMPONENTS: Record<string, ComponentType<PanelProps>> = {
 
 const FULL_PAGE: Record<string, string> = { inbox: "/inbox", systems: "/systems", investors: "/updates" };
 
-function sameLayout(a: WorkspaceLayoutItem[], b: WorkspaceLayoutItem[]) {
-  if (a.length !== b.length) return false;
-  const byId = new Map(b.map((l) => [l.i, l]));
-  return a.every((l) => {
-    const o = byId.get(l.i);
-    return o && o.x === l.x && o.y === l.y && o.w === l.w && o.h === l.h;
-  });
-}
-
 // ---- Panel chrome ----
 
 function PanelFrame({
   panel,
   onRemove,
+  onDuplicate,
   onRename,
   setConfig,
-}: {
-  panel: WorkspacePanel;
+  offerUndo,
+}: PanelProps & {
   onRemove: () => void;
+  /** Left out when there can't be another copy. */
+  onDuplicate?: () => void;
   onRename: (title: string) => void;
-  setConfig: (patch: Record<string, unknown>) => void;
 }) {
   const navigate = useNavigate();
   const def = PANEL_BY_TYPE[panel.type];
   const Body = COMPONENTS[panel.type];
-  const [confirming, setConfirming] = useState(false);
   const [editing, setEditing] = useState(false);
   const title = panel.title || def?.name || panel.type;
   const full = FULL_PAGE[panel.type];
@@ -117,24 +139,18 @@ function PanelFrame({
               <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           )}
-          {confirming ? (
-            <span className="flex items-center gap-1 text-[11px]">
-              <button onClick={onRemove} className="rounded bg-bad px-1.5 py-0.5 font-medium text-white">
-                Remove
-              </button>
-              <button onClick={() => setConfirming(false)} className="rounded px-1 py-0.5 text-subtle hover:text-fg">
-                Keep
-              </button>
-            </span>
-          ) : (
-            <button onClick={() => setConfirming(true)} title="Remove panel" className="rounded p-1 text-subtle hover:bg-base-3 hover:text-fg">
-              <X className="h-3.5 w-3.5" />
+          {onDuplicate && (
+            <button onClick={onDuplicate} title="Duplicate panel" className="rounded p-1 text-subtle hover:bg-base-3 hover:text-fg">
+              <Copy className="h-3.5 w-3.5" />
             </button>
           )}
+          <button onClick={onRemove} title="Remove panel" className="rounded p-1 text-subtle hover:bg-base-3 hover:text-fg">
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
       <div className="panel-no-drag min-h-0 flex-1">
-        {Body ? <Body panel={panel} setConfig={setConfig} /> : <div className="px-4 text-sm text-subtle">This panel isn't available in this version.</div>}
+        {Body ? <Body panel={panel} setConfig={setConfig} offerUndo={offerUndo} /> : <div className="px-4 text-sm text-subtle">This panel isn't available in this version.</div>}
       </div>
     </div>
   );
@@ -143,22 +159,22 @@ function PanelFrame({
 // ---- Panel library (inline, above the board) ----
 
 function PanelLibrary({
-  workspace,
+  board,
   business,
   onBusiness,
   onAdd,
   onReset,
   onClose,
 }: {
-  workspace: Workspace;
+  board: Board;
   business: BusinessType;
   onBusiness: (b: BusinessType) => void;
   onAdd: (def: PanelDef) => void;
   onReset: () => void;
   onClose: () => void;
 }) {
-  const [confirmReset, setConfirmReset] = useState(false);
-  const present = new Set(workspace.panels.map((p) => p.type));
+  const full = isFull(board);
+  const present = new Set(board.panels.map((p) => p.type));
   const suggestedTypes = new Set(BUSINESS_BY_ID[business].panels.map((p) => p.type));
   const ordered = [...PANELS.filter((p) => suggestedTypes.has(p.type)), ...PANELS.filter((p) => !suggestedTypes.has(p.type))];
   const isAdded = (d: PanelDef) => !d.multiple && present.has(d.type);
@@ -190,21 +206,10 @@ function PanelLibrary({
             </select>
           </label>
           <div className="ml-auto flex items-center gap-2">
-            {confirmReset ? (
-              <>
-                <span className="text-[13px] text-muted">Replace this board? Notes and links on it are lost.</span>
-                <Button variant="danger" onClick={() => { onReset(); setConfirmReset(false); }}>
-                  Replace board
-                </Button>
-                <Button variant="ghost" onClick={() => setConfirmReset(false)}>
-                  Cancel
-                </Button>
-              </>
-            ) : (
-              <Button variant="ghost" onClick={() => setConfirmReset(true)}>
-                Start over with this layout
-              </Button>
-            )}
+            {full && <span className="text-[13px] text-muted">This board has {MAX_PANELS} panels, the most it can hold.</span>}
+            <Button variant="ghost" onClick={onReset}>
+              Start over with this layout
+            </Button>
             <button onClick={onClose} title="Close" className="rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
               <X className="h-4 w-4" />
             </button>
@@ -219,7 +224,7 @@ function PanelLibrary({
               <li key={d.type}>
                 <button
                   onClick={() => onAdd(d)}
-                  disabled={added}
+                  disabled={added || full}
                   className="group flex h-full w-full items-start gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-base-3 disabled:cursor-default disabled:hover:bg-transparent"
                 >
                   <Icon className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />
@@ -252,116 +257,188 @@ function PanelLibrary({
 // ---- Home ----
 
 export default function Home() {
-  const { me, setMe } = useApp();
+  const { me, setMe, chatOpen, commandOpen } = useApp();
   const [params, setParams] = useSearchParams();
-  const [workspace, setWorkspace] = useState<Workspace>(() => me?.workspace ?? buildWorkspace(me?.business_type));
+  const [doc, setDoc] = useState<Boards>(() => toBoards((me && saver.current(me)) ?? buildWorkspace(me?.business_type)));
   const [business, setBusiness] = useState<BusinessType>(me?.business_type ?? "other");
-  const [sheetOpen, setSheetOpen] = useState(params.get("add") === "1");
-  const [saveError, setSaveError] = useState<Error | null>(null);
+  const [sheet, setSheet] = useState<"panels" | "board" | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const { width, containerRef, mounted } = useContainerWidth();
+  const removal = useSyncExternalStore(undo.subscribe, undo.latest);
+  const board = activeBoard(doc);
 
-  // Persist changes shortly after they happen; flush on leave.
-  const pending = useRef<Workspace | null>(me?.workspace ? null : workspace);
-  const timer = useRef<number | undefined>(undefined);
+  const docRef = useRef(doc);
   const meRef = useRef(me);
   meRef.current = me;
 
-  const flush = useCallback(async () => {
-    window.clearTimeout(timer.current);
-    timer.current = undefined;
-    const ws = pending.current;
-    if (!ws) return;
-    pending.current = null;
-    try {
-      const saved = await api.saveWorkspace(ws);
-      if (meRef.current) setMe({ ...meRef.current, workspace: saved.workspace });
-      setSaveError(null);
-    } catch (e) {
-      setSaveError(e as Error);
-    }
-  }, [setMe]);
-
-  const update = useCallback(
-    (fn: (ws: Workspace) => Workspace) => {
-      setWorkspace((prev) => {
-        const next = fn(prev);
-        pending.current = next;
-        window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => void flush(), 600);
-        return next;
-      });
-    },
-    [flush],
+  const handlers = useMemo(
+    () => ({
+      onSaved: (workspace: ReturnType<typeof toWorkspace>) => {
+        setMe((now) => now && { ...now, workspace });
+        setError(null);
+      },
+      onError: setError,
+    }),
+    [setMe],
   );
 
+  const update = useCallback(
+    (fn: (doc: Boards) => Boards) => {
+      const next = fn(docRef.current);
+      if (next === docRef.current) return;
+      docRef.current = next;
+      setDoc(next);
+      if (meRef.current) saver.schedule(meRef.current, toWorkspace(next), handlers);
+    },
+    [handlers],
+  );
+
+  // Save the starting board the first time, and whatever a reload cut off. Save the rest on the way out.
   useEffect(() => {
-    if (pending.current) timer.current = window.setTimeout(() => void flush(), 50);
-    return () => void flush();
-  }, [flush]);
+    const owner = meRef.current;
+    if (owner) {
+      saver.resume(owner, handlers);
+      if (!saver.current(owner)) saver.schedule(owner, toWorkspace(docRef.current), handlers);
+    }
+    return () => void saver.flush();
+  }, [handlers]);
+  useReconnect(() => void saver.flush());
 
   useEffect(() => {
-    if (params.get("add") === "1") {
-      setSheetOpen(true);
-      setParams({}, { replace: true });
-    }
-  }, [params, setParams]);
+    const to = params.get("board");
+    if (to) openBoard(to);
+    if (params.get("add") === "1") setSheet("panels");
+    if (params.get("newboard") === "1") setSheet("board");
+    if (params.size > 0) setParams({}, { replace: true });
+  }, [params, setParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const layout = useMemo(
     () =>
-      workspace.layout.map((l) => {
-        const def = PANEL_BY_TYPE[workspace.panels.find((p) => p.id === l.i)?.type ?? ""];
+      board.layout.map((l) => {
+        const def = PANEL_BY_TYPE[board.panels.find((p) => p.id === l.i)?.type ?? ""];
         return { ...l, minW: def?.minW ?? 2, minH: def?.minH ?? 2 };
       }),
-    [workspace],
+    [board],
   );
 
-  function onLayoutChange(next: Layout) {
-    const clean = next.map(({ i, x, y, w, h }) => ({ i, x, y, w, h }));
-    if (sameLayout(clean, workspace.layout)) return;
-    update((ws) => ({ ...ws, layout: clean }));
-  }
-
-  function addPanel(def: PanelDef) {
-    const id = newPanelId(def.type);
-    update((ws) => ({
-      ...ws,
-      panels: [...ws.panels, { id, type: def.type, title: null, config: {} }],
-      layout: [...ws.layout, placeNew(ws.layout, id, def)],
-    }));
-    setSheetOpen(false);
+  const showPanel = (id: string) =>
     window.setTimeout(() => document.getElementById(`panel-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
+
+  // ---- Panels ----
+
+  function add(def: PanelDef) {
+    const id = newPanelId(def.type);
+    update((d) => changeBoard(d, d.active, (b) => addPanel(b, { id, type: def.type, title: null, config: {} }, def)));
+    setSheet(null);
+    showPanel(id);
   }
 
-  function removePanel(id: string) {
-    void terminals.dispose(id);
-    update((ws) => ({ ...ws, panels: ws.panels.filter((p) => p.id !== id), layout: ws.layout.filter((l) => l.i !== id) }));
+  function duplicate(panel: WorkspacePanel) {
+    const id = newPanelId(panel.type);
+    update((d) => changeBoard(d, d.active, (b) => duplicatePanel(b, panel.id, id)));
+    showPanel(id);
   }
 
-  function patchPanel(id: string, patch: Partial<WorkspacePanel>) {
-    update((ws) => ({ ...ws, panels: ws.panels.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
+  const patchPanel = (id: string, fn: (p: WorkspacePanel) => WorkspacePanel) => {
+    // A note typed just before its panel was removed still has to be in it when it comes back.
+    if (!undo.changeRemoved(id, fn)) update((d) => changePanel(d, id, fn));
+  };
+
+  const setConfig = (id: string, patch: Config) => patchPanel(id, (p) => ({ ...p, config: { ...p.config, ...patch } }));
+
+  function onLayoutChange(boardId: string, next: Layout) {
+    update((d) => changeBoard(d, boardId, (b) => applyLayout(b, next)));
   }
 
-  function setConfig(id: string, patch: Record<string, unknown>) {
-    update((ws) => ({ ...ws, panels: ws.panels.map((p) => (p.id === id ? { ...p, config: { ...p.config, ...patch } } : p)) }));
+  // ---- Removing, with a way back ----
+
+  const forget = (panels: WorkspacePanel[]) => panels.forEach((p) => void terminals.dispose(p.id));
+
+  function remove(panel: WorkspacePanel) {
+    const before = activeBoard(docRef.current);
+    if (!before.panels.some((p) => p.id === panel.id)) return;
+    undo.offer(
+      {
+        label: `${panel.title || PANEL_BY_TYPE[panel.type]?.name || "Panel"} removed`,
+        panels: before.panels.filter((p) => p.id === panel.id),
+        putBack: (d, panels) => changeBoard(setActive(d, before.id), before.id, (b) => putBackPanels(b, before, panels)),
+      },
+      forget,
+    );
+    update((d) => changeBoard(d, before.id, (b) => removePanel(b, panel.id)));
+  }
+
+  function startOver() {
+    const before = activeBoard(docRef.current);
+    const { panels, layout: fresh } = buildWorkspace(business);
+    const added = new Set(panels.map((p) => p.id));
+    undo.offer(
+      {
+        label: "Board replaced",
+        panels: before.panels,
+        putBack: (d, old) =>
+          changeBoard(setActive(d, before.id), before.id, (b) =>
+            putBackPanels({ ...b, panels: b.panels.filter((p) => !added.has(p.id)), layout: b.layout.filter((l) => !added.has(l.i)) }, before, old),
+          ),
+      },
+      forget,
+    );
+    update((d) => changeBoard(d, before.id, (b) => ({ ...b, panels, layout: fresh })));
+    setSheet(null);
+  }
+
+  function removeWholeBoard(id: string) {
+    const at = docRef.current.boards.findIndex((b) => b.id === id);
+    const gone = docRef.current.boards[at];
+    if (!gone || docRef.current.boards.length < 2) return;
+    undo.offer({ label: `${gone.name} removed`, panels: gone.panels, putBack: (d, panels) => putBackBoard(d, { ...gone, panels }, at) }, forget);
+    update((d) => removeBoard(d, id));
+  }
+
+  function offerUndo(panelId: string, label: string, putBack: (config: Config) => Config) {
+    const boardId = docRef.current.active;
+    undo.offer({
+      label,
+      panels: [],
+      putBack: (d) => changePanel(setActive(d, boardId), panelId, (p) => ({ ...p, config: { ...p.config, ...putBack(p.config) } })),
+    });
+  }
+
+  function undoLast() {
+    const before = docRef.current.boards.flatMap((b) => b.panels);
+    update((d) => undo.take(d) ?? d);
+    const here = new Set(docRef.current.boards.flatMap((b) => b.panels.map((p) => p.id)));
+    forget(before.filter((p) => !here.has(p.id)));
+  }
+
+  useKeys({ z: undoLast }, !chatOpen && !commandOpen);
+
+  // ---- Boards ----
+
+  function openBoard(id: string) {
+    if (docRef.current.active === id) return;
+    update((d) => setActive(d, id));
+    containerRef.current?.closest("main")?.scrollTo({ top: 0 });
+  }
+
+  function createBoard(name: string, from: BusinessType | null) {
+    update((d) => addBoard(d, name, from ? buildWorkspace(from) : { panels: [], layout: [] }));
+    setSheet(null);
   }
 
   async function changeBusiness(b: BusinessType) {
     setBusiness(b);
     try {
-      const updated = await api.updateMe({ business_type: b });
-      if (meRef.current) setMe({ ...meRef.current, business_type: updated.business_type });
+      const { business_type } = await api.updateMe({ business_type: b });
+      setMe((now) => now && { ...now, business_type });
     } catch (e) {
-      setSaveError(e as Error);
+      setError(e as Error);
     }
   }
 
-  function resetBoard() {
-    workspace.panels.forEach((p) => void terminals.dispose(p.id));
-    update(() => buildWorkspace(business));
-    setSheetOpen(false);
-  }
-
   const firstName = (me?.name || "").split(" ")[0];
+  const several = doc.boards.length > 1;
+  const toggle = (which: "panels" | "board") => setSheet((now) => (now === which ? null : which));
 
   return (
     <div className="px-8 pb-16 pt-6">
@@ -373,51 +450,79 @@ export default function Home() {
             {new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}
           </span>
         </h1>
-        <Button variant="ghost" className="-mr-3" onClick={() => setSheetOpen((o) => !o)} aria-expanded={sheetOpen}>
-          <Plus className="h-4 w-4" /> Add panel
-        </Button>
+        <div className="-mr-3 flex shrink-0 items-center">
+          {!several && (
+            <button
+              onClick={() => toggle("board")}
+              aria-expanded={sheet === "board"}
+              title="New board"
+              aria-label="New board"
+              className="rounded-lg p-2 text-subtle transition-colors duration-150 hover:bg-base-3 hover:text-fg"
+            >
+              <PanelsTopLeft className="h-4 w-4" />
+            </button>
+          )}
+          <Button variant="ghost" onClick={() => toggle("panels")} aria-expanded={sheet === "panels"}>
+            <Plus className="h-4 w-4" /> Add panel
+          </Button>
+        </div>
       </div>
+      {several && (
+        <BoardBar
+          doc={doc}
+          onOpen={openBoard}
+          onRename={(id, name) => name && update((d) => changeBoard(d, id, (b) => (b.name === name ? b : { ...b, name })))}
+          onMove={(id, by) => update((d) => moveBoard(d, id, by))}
+          onRemove={removeWholeBoard}
+          onNew={() => toggle("board")}
+        />
+      )}
+      {sheet === "board" && <NewBoard onCreate={createBoard} onClose={() => setSheet(null)} />}
       <AnimatePresence initial={false}>
-        {sheetOpen && (
+        {sheet === "panels" && (
           <PanelLibrary
-            workspace={workspace}
+            board={board}
             business={business}
             onBusiness={(b) => void changeBusiness(b)}
-            onAdd={addPanel}
-            onReset={resetBoard}
-            onClose={() => setSheetOpen(false)}
+            onAdd={add}
+            onReset={startOver}
+            onClose={() => setSheet(null)}
           />
         )}
       </AnimatePresence>
-      <ErrorNote error={saveError} className="mb-3" />
+      {/* Offline changes are kept and saved later, and the top bar already says so. */}
+      <ErrorNote error={isOffline(error) ? null : error} className="mb-3" />
 
-      <div ref={containerRef} className="select-none">
-        {workspace.panels.length === 0 && (
+      <div ref={containerRef} id="board" className="select-none" {...(several && { role: "tabpanel", "aria-labelledby": `tab-${board.id}` })}>
+        {board.panels.length === 0 && (
           <button
-            onClick={() => setSheetOpen(true)}
+            onClick={() => setSheet("panels")}
             className="flex h-60 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-base text-[13px] text-subtle transition-colors duration-150 hover:text-fg"
           >
             <LayoutGrid className="h-5 w-5" />
             Your board is empty. Add the panels you check every day, like revenue, inbox or a terminal.
           </button>
         )}
-        {mounted && workspace.panels.length > 0 && (
+        {mounted && board.panels.length > 0 && (
           <ReactGridLayout
+            key={board.id}
             width={width}
             layout={layout}
             gridConfig={{ cols: GRID_COLS, rowHeight: 36, margin: [16, 16], containerPadding: [0, 0] }}
             dragConfig={{ enabled: true, handle: ".panel-drag", cancel: ".panel-no-drag", enableUserSelectHack: false }}
             resizeConfig={{ enabled: true, handles: ["se"], enableUserSelectHack: false }}
             compactor={verticalCompactor}
-            onLayoutChange={onLayoutChange}
+            onLayoutChange={(next) => onLayoutChange(board.id, next)}
           >
-            {workspace.panels.map((p) => (
+            {board.panels.map((p) => (
               <div key={p.id} id={`panel-${p.id}`}>
                 <PanelFrame
                   panel={p}
-                  onRemove={() => removePanel(p.id)}
-                  onRename={(title) => patchPanel(p.id, { title: title || null })}
+                  onRemove={() => remove(p)}
+                  onDuplicate={PANEL_BY_TYPE[p.type]?.multiple && !isFull(board) ? () => duplicate(p) : undefined}
+                  onRename={(title) => patchPanel(p.id, (now) => ({ ...now, title: title || null }))}
                   setConfig={(patch) => setConfig(p.id, patch)}
+                  offerUndo={(label, putBack) => offerUndo(p.id, label, putBack)}
                 />
               </div>
             ))}
@@ -425,6 +530,24 @@ export default function Home() {
         )}
       </div>
 
+      <AnimatePresence>
+        {removal && (
+          <motion.div
+            key="undo"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 4 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            role="status"
+            className="fixed bottom-6 left-8 z-10 flex max-w-[60vw] items-center gap-3 rounded-lg border border-base bg-base-3 py-1.5 pl-3 pr-1.5 text-[13px] text-fg shadow-[0_12px_32px_-8px_rgba(0,0,0,0.5)]"
+          >
+            <span className="truncate">{removal.label}</span>
+            <button onClick={undoLast} className="flex shrink-0 items-center gap-2 rounded-md px-2 py-1 text-muted hover:bg-base-4 hover:text-fg">
+              Undo <Kbd>Z</Kbd>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

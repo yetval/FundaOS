@@ -5,7 +5,7 @@ import { isDesktop } from "./catalog";
 
 /*
  * Terminal sessions live outside React so a running CLI keeps going when you
- * switch to Inbox or Systems and come back. A panel only borrows the view.
+ * switch to Inbox or another board and come back. A panel only borrows the view.
  */
 
 export type TerminalStatus = "idle" | "starting" | "running" | "exited" | "error";
@@ -172,6 +172,11 @@ export async function start(panelId: string, opts: { command?: string; cwd?: str
       command: opts.command?.trim() || null,
       onEvent: channel,
     });
+    if (sessions.get(panelId) !== s) {
+      // The panel was removed for good while the program was starting.
+      void invokePty("pty_kill", { id }).catch(() => undefined);
+      return;
+    }
     s.ptyId = id;
     setStatus(s, "running");
     s.term.focus();

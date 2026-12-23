@@ -1,0 +1,59 @@
+import type { WorkspacePanel } from "../lib/api";
+import type { Boards } from "./boards.ts";
+
+/*
+ * What was just removed, and how to put it back. It lives outside React, so it is still there
+ * after a quick look at the inbox. Each removal has its own few seconds, and the newest goes back first.
+ */
+
+export const UNDO_MS = 6000;
+
+interface Removal {
+  id: number;
+  label: string;
+  /** Panels that are off the board. They can still save, and their programs keep running, until time is up. */
+  panels: WorkspacePanel[];
+  putBack: (doc: Boards, panels: WorkspacePanel[]) => Boards;
+}
+
+let removals: readonly Removal[] = [];
+let nextId = 1;
+const listeners = new Set<() => void>();
+
+function set(next: readonly Removal[]) {
+  removals = next;
+  listeners.forEach((fn) => fn());
+}
+
+export function subscribe(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+
+export const latest = (): Removal | null => removals[removals.length - 1] ?? null;
+
+export function offer(removal: Omit<Removal, "id">, onGone?: (panels: WorkspacePanel[]) => void) {
+  const id = nextId++;
+  set([...removals, { ...removal, id }]);
+  setTimeout(() => {
+    const gone = removals.find((r) => r.id === id);
+    if (!gone) return;
+    set(removals.filter((r) => r !== gone));
+    onGone?.(gone.panels);
+  }, UNDO_MS);
+}
+
+/** Takes the newest removal back, or returns null when its time has passed. */
+export function take(doc: Boards): Boards | null {
+  const removal = latest();
+  if (!removal) return null;
+  set(removals.slice(0, -1));
+  return removal.putBack(doc, removal.panels);
+}
+
+/** Changes a removed panel. Returns false when no removal holds it. */
+export function changeRemoved(panelId: string, fn: (panel: WorkspacePanel) => WorkspacePanel): boolean {
+  if (!removals.some((r) => r.panels.some((p) => p.id === panelId))) return false;
+  removals = removals.map((r) => ({ ...r, panels: r.panels.map((p) => (p.id === panelId ? fn(p) : p)) }));
+  return true;
+}

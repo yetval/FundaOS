@@ -148,6 +148,38 @@ def test_workspace_roundtrip(client):
     assert client.patch("/me", json={"business_type": "crypto-casino"}, headers=AUTH).status_code == 422
 
 
+def test_workspace_with_several_boards(client):
+    def board(id, *panels):
+        return {
+            "id": id,
+            "name": id.title(),
+            "panels": [{"id": p, "type": "notes", "config": {}} for p in panels],
+            "layout": [{"i": p, "x": 0, "y": 0, "w": 4, "h": 4} for p in (*panels, "gone")],
+        }
+
+    def save(**change):
+        return client.put("/me/workspace", headers=AUTH, json={**board("home", "a"), "rev": "r1", "active": "build", "boards": [board("build", "b")], **change})
+
+    assert save().status_code == 200
+    ws = client.get("/me", headers=AUTH).json()["workspace"]
+    assert [p["id"] for p in ws["panels"]] == ["a"]  # an older app only looks here
+    assert (ws["active"], ws["rev"], ws["boards"][0]["name"]) == ("build", "r1", "Build")
+    assert [item["i"] for item in ws["boards"][0]["layout"]] == ["b"]
+
+    assert save(boards=[board("build", "a")]).status_code == 422  # the same panel on two boards
+    assert save(boards=[board("home", "b")]).status_code == 422
+    assert save(boards=[board(f"b{i}") for i in range(12)]).status_code == 422
+    assert save(boards=[board(f"b{i}") for i in range(11)]).status_code == 200
+
+    def note(id, text):
+        return {"id": id, "type": "notes", "config": {"text": text}}
+
+    assert save(panels=[note("a", "\u05d0" * 15000)]).status_code == 200  # as long in Hebrew as in English
+    full = [{**board(f"b{i}"), "panels": [note(f"p{i}-{j}", "x" * 19000) for j in range(40)]} for i in range(4)]
+    assert save(boards=full).status_code == 422
+
+
+
 def test_github_activity(client):
     r = client.get("/github/activity", headers=AUTH)
     assert r.status_code == 200

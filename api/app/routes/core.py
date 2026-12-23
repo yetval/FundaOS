@@ -110,8 +110,11 @@ async def metrics(user: User = Depends(current_user)):
     return await business_metrics(user)
 
 
+# The app has the same limits in app/src/workspace/boards.ts.
 MAX_PANELS = 40
-MAX_PANEL_CONFIG_BYTES = 20_000
+MAX_BOARDS = 12
+MAX_PANEL_CONFIG_CHARS = 20_000
+MAX_WORKSPACE_CHARS = 2_000_000
 
 
 class Panel(BaseModel):
@@ -129,23 +132,49 @@ class LayoutItem(BaseModel):
     h: int = Field(ge=1, le=40)
 
 
-class Workspace(BaseModel):
-    version: int = 1
+class BoardContent(BaseModel):
     panels: list[Panel] = Field(default_factory=list, max_length=MAX_PANELS)
     layout: list[LayoutItem] = Field(default_factory=list, max_length=MAX_PANELS)
 
 
+class Board(BoardContent):
+    id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=40)
+
+
+class Workspace(BoardContent):
+    """All boards in one document. The first is at the top level, where older versions of the app look for the only one."""
+
+    version: int = 1
+    rev: str | None = Field(None, max_length=64)
+    id: str | None = Field(None, max_length=64)
+    name: str | None = Field(None, max_length=40)
+    boards: list[Board] = Field(default_factory=list, max_length=MAX_BOARDS - 1)
+    active: str | None = Field(None, max_length=64)
+
+
+def _chars(value: Any) -> int:
+    # Counted in characters, so a note in Hebrew or Japanese can be as long as one in English.
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+
+
 @router.put("/me/workspace")
 async def save_workspace(ws: Workspace, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    ids = [p.id for p in ws.panels]
-    if len(set(ids)) != len(ids):
+    # A panel's terminal is found by the panel's id, so ids are unique across boards.
+    panels = [p for board in (ws, *ws.boards) for p in board.panels]
+    if len({p.id for p in panels}) != len(panels):
         raise HTTPException(status_code=422, detail="Panel ids must be unique")
-    for p in ws.panels:
-        if len(json.dumps(p.config)) > MAX_PANEL_CONFIG_BYTES:
-            raise HTTPException(status_code=422, detail=f"Panel {p.id} has too much saved content")
-    known = set(ids)
+    if len({b.id for b in ws.boards} | {ws.id}) != len(ws.boards) + 1:
+        raise HTTPException(status_code=422, detail="Board ids must be unique")
+    for p in panels:
+        if _chars(p.config) > MAX_PANEL_CONFIG_CHARS:
+            raise HTTPException(status_code=422, detail=f'The panel "{p.title or p.type}" has too much in it to save. Shorten it.')
     data = ws.model_dump()
-    data["layout"] = [item for item in data["layout"] if item["i"] in known]
+    for board in (data, *data["boards"]):
+        known = {p["id"] for p in board["panels"]}
+        board["layout"] = [item for item in board["layout"] if item["i"] in known]
+    if _chars(data) > MAX_WORKSPACE_CHARS:
+        raise HTTPException(status_code=422, detail="Your boards hold too much to save. Remove a board or shorten some notes.")
     user.workspace = data
     db.add(user)
     await db.commit()

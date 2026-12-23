@@ -11,6 +11,7 @@ import { useReconnect } from "../lib/online";
 import { cn, modKey, timeAgo } from "../lib/utils";
 import { isDesktop } from "../workspace/catalog";
 import { fixChanges, fixCommand, fixFor, rememberFix, repoPath, withFixTerminal } from "../workspace/fix";
+import { saver } from "../workspace/saver";
 
 const LANES: { id: Lane; label: string; hint: string }[] = [
   { id: "urgent", label: "Urgent", hint: "Needs you today" },
@@ -342,7 +343,7 @@ function FixButton({ email }: { email: EmailFull }) {
       }
       repoPath.set(cwd);
       await rememberFix(email.id, cwd);
-      const { workspace } = await api.saveWorkspace(withFixTerminal(me, prompt, cwd, email.subject));
+      const { workspace } = await saver.saveNow(withFixTerminal(me, prompt, cwd, email.subject));
       setMe({ ...me, workspace });
       navigate("/");
     } catch (e) {

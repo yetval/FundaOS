@@ -6,7 +6,7 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 
 | Feature | What it does | Uses |
 | --- | --- | --- |
-| Customizable home | A board of panels you add, drag, resize, rename and remove. Pick your kind of business and it starts with the panels that fit (SaaS, dev tools, AI, marketplace, e-commerce, hardware, services) | Everything |
+| Customizable home | Boards of panels you add, drag, resize, rename, copy and remove, with undo. Make one board or several, and switch in one click. Track your own to-dos and numbers. Pick your kind of business and it starts with the panels that fit (SaaS, dev tools, AI, marketplace, e-commerce, hardware, services) | Everything |
 | Terminal panel | A real terminal inside the app. One click starts Claude Code, Codex, Gemini CLI or a shell in any folder, using the tools and sign-ins already on your computer. Keeps running while you switch screens | Your computer |
 | Morning brief | Ranked list of what needs you today, refreshed every morning and on demand | Everything |
 | Smart inbox | Triages email into Urgent / Reply / FYI, drafts replies with Stripe and GitHub context, sends on approval (⌘↵) | Gmail |
@@ -154,4 +154,4 @@ See `.env.example` for every setting. Notable ones:
 
 ## Next, after the pitch
 
-Shared team workspace and inbox, several boards per founder, more panels (cap table, hiring pipeline), a folder picker for terminals, Slack/Linear/HubSpot/cap table connectors, proactive agents with an approval queue, mobile companion, schema migrations (Alembic), and signed installers with auto-update.
+Shared team workspace and inbox, more panels (cap table, hiring pipeline), a folder picker for terminals, Slack/Linear/HubSpot/cap table connectors, proactive agents with an approval queue, mobile companion, schema migrations (Alembic), and signed installers with auto-update.
