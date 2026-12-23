@@ -142,10 +142,10 @@ function NumberTile({ number: n, onChange, onRemove }: { number: OwnNumber; onCh
           onCancel={() => setMode("show")}
         />
       ) : (
-        <button onClick={() => setMode("value")} aria-label={`New value for ${n.name}`} className={cn(quiet, "-ml-2 mt-1.5 flex items-center gap-1.5")}>
+        <button onClick={() => setMode("value")} aria-label={`New value for ${n.name}`} className={cn(quiet, "-ml-2 mt-1.5 flex items-center gap-1.5 whitespace-nowrap")}>
           {due && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
           {last ? "New value" : "Add the first value"}
-          {due && <span className="font-normal">· last one {daysSince(last[0])} days ago</span>}
+          {due && <span className="font-normal">· {daysSince(last[0])} days ago</span>}
         </button>
       )}
     </section>
