@@ -70,6 +70,7 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
   const { me, chatOpen, commandOpen } = useApp();
   const meetings = useAsync("meetings", () => api.meetingsToday());
   const metrics = useAsync("metrics", () => api.metrics());
+  const issues = useAsync("issues", () => api.issues());
 
   const fix = isDesktop() ? fixFor(id) : null;
 
@@ -333,7 +334,7 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
   const answered = email.status === "sent";
   const isDone = email.status === "archived";
   const investors = me?.investor_emails ?? [];
-  const facts = factsFor(email, { meetings: meetings.data?.events ?? [], metrics: metrics.data ?? null, investors, now: new Date() });
+  const facts = factsFor(email, { meetings: meetings.data?.events ?? [], metrics: metrics.data ?? null, investors, issues: issues.data?.github.issues, now: new Date() });
   const bug = looksLikeBug(email);
   const sources = sourcesOf(draft);
   const to = email.reply_to || email.from_name || email.from_email;
