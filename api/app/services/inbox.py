@@ -316,8 +316,11 @@ def _fix_context(fix: Fix) -> str:
 
 async def _plain_draft(user: User, e: Email, fix: Fix | None) -> tuple[str, list[str]]:
     """The reply when no AI model is set up: fixed wording, real numbers. The app knows these texts, see templateOf in app/src/lib/drafts.ts."""
+    from ..integrations.demo import sample_draft
     from .metrics import business_metrics
 
+    if sample := await sample_draft(user, e, bool(fix)):
+        return sample
     if fix:
         return "Thanks for reporting this. We found the cause and have a fix ready. I'll write again as soon as it's live.", [FIX_SOURCE]
     if _is_investor(user, e):

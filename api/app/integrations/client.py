@@ -189,11 +189,13 @@ async def client_or_pasted(user_id: str, provider: Provider) -> ProviderClient |
 
 async def connection_status(user_id: str) -> dict[str, dict[str, Any]]:
     settings = get_settings()
+    if settings.demo_mode:
+        from . import demo
+
+        await demo.load()
+        return {p: {"connected": demo.is_linked(p), "via": "demo" if demo.is_linked(p) else None} for p in PROVIDERS}
     out: dict[str, dict[str, Any]] = {}
     for provider in PROVIDERS:
-        if settings.demo_mode:
-            out[provider] = {"connected": True, "via": "demo"}
-            continue
         try:
             client = await client_or_pasted(user_id, provider)
             out[provider] = {"connected": True, "via": client.via if client else _pasted(provider)}

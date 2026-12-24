@@ -322,8 +322,15 @@ async def test_what_is_set_on_a_shared_server_is_not_everyones(client, monkeypat
     assert (await key_check.check({"GMAIL_ADDRESS": "owner@lumen.dev"}))["GMAIL_APP_PASSWORD"]["status"] == "rejected"
 
 
-def test_the_sample_company_links_nothing(client):
-    assert client.post("/apps/linear/signin", headers=AUTH).status_code == 409
+def test_the_sample_company_links_nothing_for_real(client, monkeypatch):
+    async def never(*_, **__):
+        raise AssertionError("started a real sign-in")
+
+    monkeypatch.setattr(app_oauth, "start", never)
+    monkeypatch.setattr(app_oauth, "new_ticket", never)
+    assert client.post("/apps/linear/signin", headers=AUTH).json() == {"ok": True, "demo": True}
+    assert next(a for a in client.get("/apps", headers=AUTH).json()["apps"] if a["id"] == "linear")["via"] == "demo"
+    assert client.delete("/apps/linear", headers=AUTH).status_code == 200
     assert client.put("/apps/slack/token", headers=AUTH, json={"token": "xoxb-12345"}).status_code == 409
     listed = client.get("/apps", headers=AUTH).json()
     assert len(listed["apps"]) == 20 and listed["demo"] is True
