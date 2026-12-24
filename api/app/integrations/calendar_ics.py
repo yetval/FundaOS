@@ -265,6 +265,7 @@ def _attendee(calendar: Calendar, prop: Prop, mine: set[str]) -> dict[str, Any]:
         "email": address,
         "displayName": name if name and name.lower() != address else None,
         "self": address in mine,
+        "responseStatus": prop.params.get("PARTSTAT", "").lower(),
         "resource": prop.params.get("CUTYPE", "").upper() in ("RESOURCE", "ROOM") or address.endswith("@resource.calendar.google.com"),
     }
 
