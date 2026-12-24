@@ -13,5 +13,6 @@ export const WIDTHS = [
   { w: 4, name: "Third", short: "⅓" },
   { w: 6, name: "Half", short: "½" },
   { w: 8, name: "Two thirds", short: "⅔" },
+  { w: 9, name: "Three quarters", short: "¾" },
   { w: 12, name: "Full", short: "Full" },
 ];
