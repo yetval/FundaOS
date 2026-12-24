@@ -30,6 +30,8 @@ const PLACES: { id: Place; label: string; empty: string }[] = [
 ];
 const SIDE: Place[] = ["snoozed", "sent", "done"];
 const labelOf = (place: Place) => PLACES.find((p) => p.id === place)!.label;
+/** Mail that isn't sorted yet waits with the replies, so it is never out of sight. */
+const laneOf = (e: EmailSummary): Lane => e.lane ?? "reply";
 const isOpen = (e: EmailSummary) => e.status === "new" || e.status === "drafted";
 const EMPTY = "px-3.5 py-3 text-sm text-subtle";
 const senderOf = (e: EmailSummary) => e.from_name || e.from_email || "Email";
@@ -108,7 +110,7 @@ export default function Inbox() {
 
   const counts = useMemo(() => {
     const c: Record<Lane, number> = { urgent: 0, reply: 0, fyi: 0 };
-    for (const e of emails ?? []) if (e.lane) c[e.lane] += 1;
+    for (const e of emails ?? []) c[laneOf(e)] += 1;
     return c;
   }, [emails]);
   // Nothing until the list is here: a 0 would say the mail was read.
@@ -122,7 +124,7 @@ export default function Inbox() {
   }, [selectedId, emails, searching]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loaded = searching ? (results?.emails ?? null) : side ? sideMail : emails;
-  const visible = searching || side ? (loaded ?? []) : (loaded ?? []).filter((e) => e.lane === place);
+  const visible = searching || side ? (loaded ?? []) : (loaded ?? []).filter((e) => laneOf(e) === place);
   const selected = visible.findIndex((e) => e.id === selectedId);
 
   function changePlace(next: Place) {
