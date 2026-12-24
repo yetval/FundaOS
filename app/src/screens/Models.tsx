@@ -16,12 +16,14 @@ export default function Models() {
         ) : (
           <>
             <div className="grid gap-4">
-              <Card className="p-6">
-                <div className="mb-4">
-                  <CardTitle>Who does what</CardTitle>
-                </div>
-                <ModelPicker state={state} change={change} />
-              </Card>
+              {state.providers.some((p) => p.key) && (
+                <Card className="p-6">
+                  <div className="mb-4">
+                    <CardTitle>Who does what</CardTitle>
+                  </div>
+                  <ModelPicker state={state} change={change} />
+                </Card>
+              )}
               <Card className="p-6">
                 <CardTitle>Your AI companies</CardTitle>
                 <p className="mb-4 mt-0.5 text-xs text-subtle">The companies you pick bill you or count it toward your plan. They get text from your mail and accounts.</p>

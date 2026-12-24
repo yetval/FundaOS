@@ -147,6 +147,7 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
   const [note, setNote] = useState<{ id: AiProvider; text: string } | null>(null);
   const [error, setError] = useState<{ id: AiProvider; error: Error } | null>(null);
   const [claude, setClaude] = useState(false);
+  const [keyFor, setKeyFor] = useState<AiProvider | null>(null);
   const [welcome, setWelcome] = useState(false);
   const typed = Object.values(values).some((v) => v?.trim());
   useEffect(() => onTyped?.(typed), [typed, onTyped]);
@@ -167,6 +168,7 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
     try {
       setNote({ id, text: await work() });
       setValues((v) => ({ ...v, [id]: "" }));
+      setKeyFor(null);
     } catch (e) {
       setError({ id, error: e as Error });
     } finally {
@@ -193,7 +195,7 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
   const anthropic = state.providers.find((p) => p.id === "anthropic")!;
 
   return (
-    <div className="grid gap-7">
+    <div className="grid gap-4">
       {state.providers.map((p) => {
         // A key from before this page existed is in the keys file on this computer, and can be removed there.
         const inFile = p.key === "server" && usingLocal() && p.id === "anthropic" && localServer().keys.includes("ANTHROPIC_API_KEY");
@@ -214,6 +216,10 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
                   <div className="text-accent">Your sign-in has ended</div>
                 ) : how?.declined ? (
                   <div>Signed in, but FundaOS may not use your plan</div>
+                ) : p.key === "app" || inFile ? (
+                  <div>Key saved</div>
+                ) : p.key === "server" ? (
+                  <div>Key set on your server</div>
                 ) : p.id === "openrouter" ? (
                   <div>Models from many companies</div>
                 ) : null}
@@ -237,18 +243,31 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
                   </button>
                 </span>
               ) : (
-                how &&
-                !(p.id === "openrouter" && p.key === "app") && (
-                  <Button onClick={() => signIn(p)} disabled={waiting !== null || busy !== null}>
-                    {p.id === "openai" && <AppMark app={p} className="h-4 w-4 rounded-[4px]" />}
-                    {SIGN_IN[p.id]}
+                <span className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    className="text-subtle"
+                    aria-expanded={keyFor === p.id}
+                    aria-label={`${p.key ? "Change the" : "Use a"} key for ${p.name}`}
+                    onClick={() => {
+                      setKeyFor(keyFor === p.id ? null : p.id);
+                      setValues((v) => ({ ...v, [p.id]: "" }));
+                    }}
+                  >
+                    {p.key ? "Change" : "Use a key"}
                   </Button>
-                )
+                  {how && !(p.id === "openrouter" && p.key === "app") && (
+                    <Button onClick={() => signIn(p)} disabled={waiting !== null || busy !== null}>
+                      {p.id === "openai" && <AppMark app={p} className="h-4 w-4 rounded-[4px]" />}
+                      {SIGN_IN[p.id]}
+                    </Button>
+                  )}
+                </span>
               )}
             </div>
-            {!how?.on && (
+            {!how?.on && keyFor === p.id && (
               <form
-                className="mt-2 pl-11"
+                className="appear mb-2 mt-2 pl-11"
                 onSubmit={(e) => {
                   e.preventDefault();
                   void run(p.id, async () => {
@@ -262,10 +281,11 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
                     id={`ai-key-${p.id}`}
                     aria-label={`${p.name} key`}
                     type="password"
+                    autoFocus
                     autoComplete="off"
                     spellCheck={false}
                     className={input}
-                    placeholder={p.key === "app" || inFile ? "Key saved" : p.key === "server" ? "Key set on your server" : how ? "Or paste a key" : "Paste a key"}
+                    placeholder={p.key ? "Paste a new key" : "Paste a key"}
                     value={values[p.id] ?? ""}
                     onChange={(e) => setValues((v) => ({ ...v, [p.id]: e.target.value }))}
                   />
