@@ -8,6 +8,8 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 
+from .config import get_settings
+
 try:
     import firebase_admin
     from firebase_admin import credentials
@@ -84,7 +86,7 @@ def clear_token_cache() -> None:
 
 def _resolve_service_account_path() -> str | None:
     candidates = [
-        os.getenv("FIREBASE_SERVICE_ACCOUNT_PATH"),
+        get_settings().firebase_service_account_path,
         os.getenv("GOOGLE_APPLICATION_CREDENTIALS"),
     ]
 
@@ -108,7 +110,7 @@ def init_firebase():
         return
 
     try:
-        cred_json = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON")
+        cred_json = get_settings().firebase_service_account_json
         if cred_json:
             cred = credentials.Certificate(json.loads(cred_json))
         else:
@@ -119,7 +121,7 @@ def init_firebase():
                 cred = credentials.ApplicationDefault()
 
         firebase_admin.initialize_app(cred, {
-            "projectId": os.getenv("FIREBASE_PROJECT_ID"),
+            "projectId": get_settings().firebase_project_id,
         })
         _init_error = None
     except Exception as e:
