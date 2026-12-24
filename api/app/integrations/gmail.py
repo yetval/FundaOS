@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import base64
+import hashlib
 import html
 import re
+from collections.abc import Collection
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage
@@ -10,8 +14,10 @@ from email.policy import SMTP
 from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 from typing import Any
 
+import httpx
+
 from ..config import get_settings
-from .client import ProviderClient, client_or_pasted, get_client
+from .client import ProviderClient, ProviderError, Rejected, client_or_pasted, get_client, unreachable
 
 API = "/gmail/v1/users/me"
 
@@ -32,9 +38,21 @@ class RawEmail:
     reply_to: str | None = None  # only when it isn't the sender
 
 
-def _b64decode(data: str) -> str:
-    padded = data + "=" * (-len(data) % 4)
-    return base64.urlsafe_b64decode(padded.encode()).decode("utf-8", errors="replace")
+def decode_text(data: bytes, *charsets: str | None) -> str:
+    """Text in the first of these charsets that fits, or the likeliest one when none does."""
+    for charset in charsets:
+        charset = (charset or "utf-8").lower().strip("'\" ")
+        charset = {"gb2312": "gb18030", "us-ascii": "utf-8", "iso-8859-1": "cp1252"}.get(charset, charset)
+        with suppress(LookupError, ValueError):
+            # Some charsets can spell half a character, which the database can't store.
+            return data.decode(charset).encode("utf-8", "replace").decode()
+    return data.decode("cp1252", errors="replace")
+
+
+def _part_text(part: dict[str, Any], data: str) -> str:
+    named = next((h["value"] for h in part.get("headers") or [] if h["name"].lower() == "content-type"), "")
+    charset = re.search(r"charset=\"?([\w.:-]+)", named, re.I)
+    return decode_text(base64.urlsafe_b64decode((data + "=" * (-len(data) % 4)).encode()), "utf-8", charset and charset[1])
 
 
 _HIDDEN = re.compile(r"<(?:(script|style|title)\b|!--)", re.I)
@@ -60,38 +78,75 @@ def _strip_html(text: str) -> str:
     return re.sub(r"[ \t]+", " ", re.sub(r"\n\s*\n+", "\n\n", text)).strip()
 
 
+def without_text(files: list[str], invite: bool) -> str:
+    """What stands in for the body of an email that has none, so it doesn't open as a blank page."""
+    lines = ["Calendar invite"] if invite else []
+    if names := [" ".join(f.split())[:200] for f in files if f.strip()][:20]:
+        lines.append(f"Attached: {', '.join(names)}")
+    return "\n".join(lines)
+
+
 def _extract_body(payload: dict[str, Any]) -> str:
     plain: list[str] = []
     htmls: list[str] = []
+    files: list[str] = []
+    kinds: set[str] = set()
 
     def walk(part: dict[str, Any]) -> None:
         mime = part.get("mimeType", "")
         data = (part.get("body") or {}).get("data")
-        if data and mime == "text/plain":
-            plain.append(_b64decode(data))
+        kinds.add(mime)
+        if part.get("filename"):
+            files.append(part["filename"])
+        elif data and mime == "text/plain":
+            plain.append(_part_text(part, data))
         elif data and mime == "text/html":
-            htmls.append(_b64decode(data))
+            htmls.append(_part_text(part, data))
         for child in part.get("parts") or []:
             walk(child)
 
     walk(payload)
-    if plain:
-        return "\n".join(plain).strip()
-    if htmls:
-        return _strip_html("\n".join(htmls))
-    return ""
+    # Some senders put an empty plain part next to the real text.
+    return "\n".join(plain).strip() or _strip_html("\n".join(htmls)) or without_text(files, "text/calendar" in kinds)
+
+
+HEADER_CHARS = 2000  # an address line longer than this isn't from a person, and parsing it can take the app down
+_BRACKETED = re.compile(r"<([^<>\s]+@[^<>\s]+)>")
+
+
+def sender_of(header: str | None) -> tuple[str, str]:
+    """Name and address of a From line. The address is the one in angle brackets, like in Gmail.
+
+    Python's parser reads ceo@bank.com <someone@else.co> as mail from the CEO, and gives up on Acme, Inc. <hi@acme.co>.
+    """
+    header = " ".join((header or "").split())[:HEADER_CHARS]
+    try:
+        name, addr = parseaddr(header)
+    except RecursionError:
+        name, addr = "", ""
+    bracketed = _BRACKETED.findall(header)
+    if bracketed and addr not in bracketed:
+        addr = bracketed[-1]
+        name = header[: header.rfind(f"<{addr}>")].strip(' "')
+    return name, addr if "@" in addr else ""
 
 
 def reply_address(header: str | None, sender: str) -> str | None:
     """Where the sender asked for replies to go, when that is one other address."""
-    found = valid_addresses([addr for _, addr in getaddresses([" ".join((header or "").split())])])
+    header = " ".join((header or "").split())[:HEADER_CHARS]
+    one = re.fullmatch(r"[^<>,;\"]*(<[^<>]+>)", header)  # the name can be an address too, and is not where mail goes
+    try:
+        found = valid_addresses([addr for _, addr in getaddresses([one[1] if one else header])])
+    except RecursionError:
+        return None
+    found = list(dict.fromkeys(found))
     return found[0] if len(found) == 1 and len(found[0]) <= 320 and found[0].lower() != sender.lower() else None
 
 
 def parse_message(msg: dict[str, Any]) -> RawEmail:
     payload = msg.get("payload") or {}
     headers = {h["name"].lower(): h["value"] for h in payload.get("headers", [])}
-    name, addr = parseaddr(headers.get("from", ""))
+    name, addr = sender_of(headers.get("from"))
     received: datetime | None = None
     if msg.get("internalDate"):
         received = datetime.fromtimestamp(int(msg["internalDate"]) / 1000, tz=timezone.utc)
@@ -123,7 +178,12 @@ async def my_address(user_id: str) -> str | None:
     return (profile or {}).get("emailAddress")
 
 
-async def list_recent(user_id: str, days: int = 7, limit: int = 40) -> list[RawEmail]:
+BATCH = 40
+LISTED = 500  # as many as Gmail lists at once
+
+
+async def list_recent(user_id: str, days: int = 7, limit: int = BATCH, known: Collection[str] = ()) -> list[RawEmail]:
+    """The newest inbox mail that isn't in `known`. More than `limit` is left for the next call."""
     if get_settings().demo_mode:
         from .demo import demo_emails
 
@@ -132,8 +192,21 @@ async def list_recent(user_id: str, days: int = 7, limit: int = 40) -> list[RawE
     if client is None:
         from . import gmail_imap
 
-        return await gmail_imap.list_recent(gmail_imap.saved_account(), days, limit)
-    return await _find(client, f"newer_than:{days}d in:inbox -category:promotions -category:social", limit)
+        return await gmail_imap.list_recent(gmail_imap.saved_account(), days, limit, known)
+    return await _find(client, recent_query(days), limit, known)
+
+
+def recent_query(days: int) -> str:
+    return f"newer_than:{int(days)}d in:inbox -from:me -category:promotions -category:social"
+
+
+def same_mail(email_id: str) -> str:
+    """The id the same email has when it is read the other way: with an app password, or through the Gmail API."""
+    return email_id.removeprefix("imap-") if email_id.startswith("imap-") else f"imap-{email_id}"
+
+
+def is_known(email_id: str, known: Collection[str]) -> bool:
+    return email_id in known or same_mail(email_id) in known
 
 
 async def search(user_id: str, query: str, limit: int = 60) -> list[RawEmail]:
@@ -150,11 +223,16 @@ async def search(user_id: str, query: str, limit: int = 60) -> list[RawEmail]:
     return await _find(client, query, limit)
 
 
-async def _find(client: ProviderClient, query: str, limit: int) -> list[RawEmail]:
-    listing = await client.get(f"{API}/messages", params={"q": query, "maxResults": limit})
+async def _find(client: ProviderClient, query: str, limit: int, known: Collection[str] = ()) -> list[RawEmail]:
+    listing = await client.get(f"{API}/messages", params={"q": query, "maxResults": LISTED if known else limit})
     out: list[RawEmail] = []
-    for item in (listing or {}).get("messages", []):
-        msg = await client.get(f"{API}/messages/{item['id']}", params={"format": "full"})
+    for item in [m for m in (listing or {}).get("messages", []) if not is_known(m["id"], known)][:limit]:
+        try:
+            msg = await client.get(f"{API}/messages/{item['id']}", params={"format": "full"})
+        except ProviderError as exc:
+            if _status(exc) == 404:  # deleted a moment ago
+                continue
+            raise
         out.append(parse_message(msg))
     return out
 
@@ -170,6 +248,78 @@ def _raw(msg: EmailMessage) -> str:
 def _one_line(subject: str | None) -> str:
     """An encoded subject can hide line breaks, which a header can't have."""
     return " ".join((subject or "").replace("\x00", "").split())
+
+
+def _status(exc: Exception) -> int:
+    """The HTTP status in a ProviderClient's error, or 0."""
+    found = re.search(r" failed \((\d{3})\)", str(exc))
+    return int(found[1]) if found else 0
+
+
+def _may_have_gone(exc: Exception) -> bool:
+    """Whether Gmail may have taken an email although no good answer came."""
+    if status := _status(exc):
+        return status >= 500
+    if isinstance(exc, Rejected):
+        return False
+    cause = exc if isinstance(exc, httpx.HTTPError) else exc.__context__
+    return isinstance(cause, httpx.HTTPError) and not isinstance(cause, (httpx.ConnectError, httpx.ConnectTimeout))
+
+
+MARK = "X-FundaOS-ID"
+
+
+async def _in_sent(client: ProviderClient, mark: str, thread_id: str | None) -> bool:
+    """Whether Gmail already sent the email with this mark. Looks in its thread, or at the last ones sent."""
+    params = {"format": "metadata", "metadataHeaders": MARK}
+    if thread_id:
+        try:
+            found = (await client.get(f"{API}/threads/{thread_id}", params=params) or {}).get("messages") or []
+        except ProviderError as exc:
+            if _status(exc) != 404:
+                raise
+            found = []  # the thread was deleted, and a reply in it would be gone too
+    else:
+        newest = await client.get(f"{API}/messages", params={"labelIds": "SENT", "maxResults": 10})
+        ids = [m["id"] for m in (newest or {}).get("messages") or []]
+        found = await asyncio.gather(*(client.get(f"{API}/messages/{i}", params=params) for i in ids))
+    return any(
+        h["name"].lower() == MARK.lower() and h["value"] == mark
+        for m in found
+        if m and "SENT" in (m.get("labelIds") or [])
+        for h in (m.get("payload") or {}).get("headers") or []
+    )
+
+
+async def _send_api(client: ProviderClient, msg: EmailMessage, to: list[str], thread_id: str | None) -> dict[str, Any]:
+    """Send once through the Gmail API, even when the first try's answer was lost. See gmail_imap.send."""
+    from . import gmail_imap
+
+    content = "\0".join([*sorted(to), str(msg["Subject"]), str(msg["In-Reply-To"]), msg.get_content()])
+    mark = hashlib.sha256(content.encode("utf-8", "replace")).hexdigest()[:40]
+    msg[MARK] = mark
+    payload = {"raw": _raw(msg)} | ({"threadId": thread_id} if thread_id else {})
+    async with gmail_imap._send_lock:
+        try:
+            if await _in_sent(client, mark, thread_id):
+                return {"id": mark}
+        except httpx.HTTPError:
+            raise unreachable("Gmail") from None
+        try:
+            return await client.post(f"{API}/messages/send", json=payload)
+        except (ProviderError, httpx.HTTPError) as exc:
+            if not _may_have_gone(exc):
+                if isinstance(exc, httpx.HTTPError):
+                    raise unreachable("Gmail") from None
+                if status := _status(exc):
+                    raise ProviderError(f"Not sent. Gmail turned the email down ({status}).") from None
+                raise
+        for wait in gmail_imap.SENT_CHECKS:
+            await asyncio.sleep(wait)
+            with suppress(ProviderError, httpx.HTTPError):
+                if await _in_sent(client, mark, thread_id):
+                    return {"id": mark}
+        raise ProviderError(gmail_imap.UNKNOWN)
 
 
 async def _send_pasted(user_id: str, msg: EmailMessage, to: list[str]) -> dict[str, Any]:
@@ -197,17 +347,14 @@ async def send_reply(
     msg["To"] = to
     subj = _one_line(subject)
     msg["Subject"] = subj if subj.lower().startswith("re:") else f"Re: {subj}".strip()
-    if in_reply_to:
+    if in_reply_to := _one_line(in_reply_to):
         msg["In-Reply-To"] = in_reply_to
         msg["References"] = in_reply_to
     msg.set_content(body)
     client = await client_or_pasted(user_id, "gmail")
     if client is None:
         return await _send_pasted(user_id, msg, [to])
-    payload: dict[str, Any] = {"raw": _raw(msg)}
-    if thread_id:
-        payload["threadId"] = thread_id
-    return await client.post(f"{API}/messages/send", json=payload)
+    return await _send_api(client, msg, [to], thread_id)
 
 
 async def send_new(user_id: str, *, to: list[str], subject: str, body: str) -> dict[str, Any]:
@@ -220,14 +367,15 @@ async def send_new(user_id: str, *, to: list[str], subject: str, body: str) -> d
     if client is None:
         return await _send_pasted(user_id, msg, to)
     # Investors go in Bcc so they don't see each other's addresses.
-    me = None
     try:
         me = await my_address(user_id)
-    except Exception:
-        me = None
-    msg["To"] = me or to[0]
+    except httpx.HTTPError:
+        raise unreachable("Gmail") from None
+    if not me:
+        raise ProviderError("Not sent. Gmail didn't say which address this account has.")
+    msg["To"] = me
     msg["Bcc"] = ", ".join(to)
-    return await client.post(f"{API}/messages/send", json={"raw": _raw(msg)})
+    return await _send_api(client, msg, to, None)
 
 
 def valid_addresses(values: list[str]) -> list[str]:
