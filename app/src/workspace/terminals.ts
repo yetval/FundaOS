@@ -88,10 +88,10 @@ function session(panelId: string): Session {
   s = { term, fit, host, ptyId: null, run: 0, status: "idle", error: null, listeners: new Set(), resizeObserver: null };
   const current = s;
   term.onData((data) => {
-    if (current.ptyId !== null) void invokePty("pty_write", { id: current.ptyId, data });
+    if (current.ptyId !== null) void invokePty("pty_write", { id: current.ptyId, data }).catch(() => undefined); // it has just ended
   });
   term.onResize(({ cols, rows }) => {
-    if (current.ptyId !== null) void invokePty("pty_resize", { id: current.ptyId, cols, rows });
+    if (current.ptyId !== null) void invokePty("pty_resize", { id: current.ptyId, cols, rows }).catch(() => undefined);
   });
   sessions.set(panelId, s);
   return s;
@@ -159,10 +159,12 @@ export async function start(panelId: string, opts: { command?: string; cwd?: str
   try {
     const { Channel } = await import("@tauri-apps/api/core");
     const channel = new Channel<PtyEvent>();
+    let ended = false;
     channel.onmessage = (msg) => {
       if (run !== s.run) return;
       if (msg.event === "output") s.term.write(msg.data);
       else {
+        ended = true;
         const finished = s.ptyId;
         s.ptyId = null;
         if (finished !== null) void invokePty("pty_kill", { id: finished }).catch(() => undefined);
@@ -180,6 +182,11 @@ export async function start(panelId: string, opts: { command?: string; cwd?: str
     });
     if (sessions.get(panelId) !== s || run !== s.run) {
       // The panel was removed for good, or went back to the start, while the program was starting.
+      void invokePty("pty_kill", { id }).catch(() => undefined);
+      return;
+    }
+    if (ended) {
+      // It said so before its number got here, so there is nothing left to wait for.
       void invokePty("pty_kill", { id }).catch(() => undefined);
       return;
     }

@@ -66,12 +66,15 @@ pub fn run() {
     .manage(quit::Quit::default())
     .plugin(first())
     .plugin(tauri_plugin_opener::init())
+    .plugin(tauri_plugin_dialog::init()) // only for repo_pick: the page has no permission to use it by itself
     .invoke_handler(tauri::generate_handler![
       pty::pty_spawn,
       pty::pty_write,
       pty::pty_resize,
       pty::pty_kill,
       quit::quit_answer,
+      repo::repo_look,
+      repo::repo_pick,
       repo::repo_head,
       repo::repo_changes,
       tools::tools_installed,

@@ -2,9 +2,11 @@
 //!
 //! Read-only: these commands never write to the repo.
 
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Serialize;
+use tauri_plugin_dialog::DialogExt;
 
 use crate::pty::expand_tilde;
 
@@ -66,6 +68,59 @@ fn changes(dir: &str, base: &str) -> Result<RepoChanges, String> {
   Ok(RepoChanges { commits, files, diff: cut(diff, DIFF_LIMIT) })
 }
 
+/// What is at a path the founder typed or picked.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Kind {
+  /// Nothing, or a file.
+  Missing,
+  /// A folder that isn't in a git repo.
+  Folder,
+  /// A git repo whose commits can't be read: it has none yet, git isn't installed, or git doesn't trust its owner.
+  NoCommits,
+  Repo,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Place {
+  /// The whole path, so the same folder is remembered once however it was typed.
+  path: String,
+  kind: Kind,
+}
+
+fn look(typed: &str) -> Place {
+  let dir: PathBuf = Path::new(&expand_tilde(typed.trim())).components().collect();
+  // Without a full path it would be looked for wherever the app was started from.
+  let kind = if !dir.is_absolute() || !dir.is_dir() {
+    Kind::Missing
+  } else if !dir.ancestors().any(|d| d.join(".git").exists()) {
+    Kind::Folder // asking git would open Apple's installer on a Mac that doesn't have it
+  } else if head(&dir.to_string_lossy()).is_err() {
+    Kind::NoCommits
+  } else {
+    Kind::Repo
+  };
+  Place { path: dir.to_string_lossy().into_owned(), kind }
+}
+
+/// Whether a fix can start in a folder, and whether what it changes can be read afterwards.
+#[tauri::command(async)]
+pub fn repo_look(cwd: String) -> Place {
+  look(&cwd)
+}
+
+/// Lets the founder pick a folder. None when they close the window without picking one.
+#[tauri::command(async)]
+pub fn repo_pick(window: tauri::WebviewWindow, start: String) -> Option<String> {
+  let from = look(&start);
+  let mut picker = window.dialog().file().set_parent(&window).set_title("Pick the repo to fix");
+  if from.kind != Kind::Missing {
+    picker = picker.set_directory(from.path);
+  }
+  let picked = picker.blocking_pick_folder()?.into_path().ok()?;
+  Some(picked.to_string_lossy().into_owned())
+}
+
 /// The commit a fix starts from.
 #[tauri::command(async)]
 pub fn repo_head(cwd: String) -> Result<String, String> {
@@ -110,6 +165,37 @@ mod tests {
     assert!(c.diff.contains("+two") && c.diff.contains("+three"));
     assert!(changes(d, "--output=x").is_err());
     let _ = std::fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn a_path_is_told_apart_from_a_folder_and_a_repo() {
+    let dir = std::env::temp_dir().join(format!("fundaos-look-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (plain, repo) = (dir.join("plain folder"), dir.join("repo"));
+    let inside = repo.join("app").join("src");
+    std::fs::create_dir_all(&plain).unwrap();
+    std::fs::create_dir_all(&inside).unwrap();
+    std::fs::write(dir.join("file"), "x").unwrap();
+    let kind = |p: &Path| look(p.to_str().unwrap()).kind;
+
+    assert_eq!(kind(&dir.join("nowhere")), Kind::Missing);
+    assert_eq!(kind(&dir.join("file")), Kind::Missing);
+    for typed in ["", "   ", ".", "code/app", "-C"] {
+      assert_eq!(look(typed).kind, Kind::Missing, "{typed}");
+    }
+    assert_eq!(kind(&plain), Kind::Folder);
+
+    let r = repo.to_str().unwrap();
+    git(r, &["init", "-q"]).unwrap();
+    assert_eq!(kind(&repo), Kind::NoCommits);
+    git(r, &["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "start"]).unwrap();
+    assert_eq!(kind(&repo), Kind::Repo);
+    assert_eq!(kind(&inside), Kind::Repo);
+
+    // However it is typed, it is the same folder.
+    assert_eq!(look(&format!("  {r}/ ")).path, look(r).path);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(look("~").path, crate::pty::home_dir().unwrap());
   }
 
   #[test]

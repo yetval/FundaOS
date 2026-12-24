@@ -43,6 +43,26 @@ test("a normal report still reads normally", () => {
   assert.equal(shellQuote("It doesn't\nwork", false), "'It doesn'\\''t work'");
 });
 
+/** How fish reads one argument: between single quotes, a \\ takes the meaning of a ' or a \\ after it away. */
+function asFish(typed: string): { text: string; rest: string } {
+  let text = "";
+  let quoted = false;
+  for (let i = 0; i < typed.length; i++) {
+    const c = typed[i];
+    if (c === "\\" && (!quoted || "'\\".includes(typed[i + 1]))) text += typed[++i];
+    else if (c === "'") quoted = !quoted;
+    else if (!quoted && /[\s;&|<>()$#]/.test(c)) return { text, rest: typed.slice(i) };
+    else text += c;
+  }
+  return { text, rest: quoted ? "(still open)" : "" };
+}
+
+test("in fish, a backslash before a quote doesn't let the rest out", () => {
+  for (const text of ["It doesn\\'t work; touch ran #", "\\", "\\\\'; ls", "C:\\new 'x\\' end\\"]) assert.deepEqual(asFish(shellQuote(text, false)), { text, rest: "" });
+  // The way it was before does, so this test can tell.
+  assert.notEqual(asFish(`'${"a\\'; touch ran #".replace(/'/g, `'\\''`)}'`).rest, "");
+});
+
 // The real thing: the shell FundaOS starts gets the command, and a program writes down what arrived.
 const dir = mkdtempSync(join(tmpdir(), "fundaos quote "));
 const seen = join(dir, "seen.json");
