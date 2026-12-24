@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import math
+import socket
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 import httpx
 from sqlalchemy import or_, select
@@ -14,6 +16,21 @@ from ..config import get_settings
 from ..models import Check, Incident, Monitor, User
 
 TIMEOUT = 15.0
+LOG_LINES = 200
+
+
+def _offline(url: str) -> bool:
+    """True when this computer has no network at all, so a site that doesn't answer says nothing. Nothing is sent to find out."""
+    if (urlsplit(url).hostname or "") in ("localhost", "127.0.0.1", "::1"):
+        return False
+    for family, address in ((socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1")):
+        try:
+            with socket.socket(family, socket.SOCK_DGRAM) as s:
+                s.connect((address, 9))  # only looks for a way there
+            return False
+        except OSError:
+            continue
+    return True
 
 
 async def probe(url: str) -> tuple[bool, int | None, int, str | None]:
@@ -41,6 +58,8 @@ def _log_entry(c: Check) -> dict:
 async def check_monitor(db: AsyncSession, m: Monitor) -> Incident | None:
     """Probe one monitor, record the check, open or close an incident. Returns a newly resolved incident."""
     ok, status, latency, error = await probe(m.url)
+    if not ok and status is None and _offline(m.url):
+        return None  # a laptop without Wi-Fi is not an outage
     now = datetime.now(timezone.utc)
     check = Check(monitor_id=m.id, checked_at=now, ok=ok, status_code=status, latency_ms=latency, error=error)
     db.add(check)
@@ -66,7 +85,7 @@ async def check_monitor(db: AsyncSession, m: Monitor) -> Incident | None:
             )
         )
     elif open_incident is not None:
-        open_incident.log = [*(open_incident.log or []), _log_entry(check)][-200:]
+        open_incident.log = [*(open_incident.log or []), _log_entry(check)][-LOG_LINES:]
         if ok:
             open_incident.resolved_at = now
             resolved = open_incident
@@ -81,8 +100,9 @@ Never give a time of day: the times you see are UTC, and the app shows them on t
 Reply with the explanation only."""
 
 
-def _minutes_down(incident: Incident) -> int | None:
-    return int((incident.resolved_at - incident.started_at).total_seconds() // 60) if incident.resolved_at else None
+def _lasted(incident: Incident) -> str:
+    minutes, watched = outage(incident, datetime.now(timezone.utc))
+    return f"{'about' if watched else 'at least'} {minutes} minute{'' if minutes == 1 else 's'}"
 
 
 async def summarize_incident(db: AsyncSession, user: User, incident: Incident, *, ai: bool = True) -> Incident:
@@ -95,6 +115,7 @@ async def summarize_incident(db: AsyncSession, user: User, incident: Incident, *
         prompt = (
             f"Monitor: {m.name if m else '?'} ({m.url if m else '?'})\nStarted: {incident.started_at.isoformat()}\n"
             f"Resolved: {incident.resolved_at.isoformat() if incident.resolved_at else 'still down'}\n"
+            f"Down for: {_lasted(incident)}{'' if outage(incident, datetime.now(timezone.utc))[1] else ', FundaOS was closed for part of it'}\n"
             f"First error: {incident.cause}\n\nCheck log:\n{log_lines}"
         )
         result = await run_agent(user, [{"role": "user", "content": prompt}], extra_system=INCIDENT_INSTRUCTIONS, effort="low")
@@ -102,8 +123,7 @@ async def summarize_incident(db: AsyncSession, user: User, incident: Incident, *
             raise llm.NoAnswer("No explanation came back")
         incident.summary = result.text
     elif not incident.summary or incident.summary.endswith(first_error):  # says less than an explanation, so it only replaces itself
-        duration = _minutes_down(incident)
-        span = f"for about {duration} minutes" if duration is not None else "and is still down"
+        span = f"for {_lasted(incident)}" if incident.resolved_at else "and is still down"
         incident.summary = f"{m.name if m else 'A monitor'} failed {span}. {first_error}"
     await db.commit()
     return incident
@@ -118,7 +138,7 @@ async def summarize_recovery(db: AsyncSession, user: User, incident: Incident) -
         print(f"[uptime] AI summary failed: {exc.__class__.__name__}")
         await summarize_incident(db, user, incident, ai=False)
     if before and incident.summary == before:  # explained while the site was down, so the end is missing
-        incident.summary = f"{before} It came back up after about {_minutes_down(incident)} minutes."
+        incident.summary = f"{before} It came back up after {_lasted(incident)}."
         await db.commit()
     return incident
 
@@ -162,6 +182,17 @@ def watched_spans(times: list[datetime], every: int) -> list[Span]:
         else:
             spans.append((at, at))
     return spans
+
+
+def outage(incident: Incident, now: datetime) -> tuple[int, bool]:
+    """Minutes a site was seen down, and whether FundaOS was watching all along. If not, it was down for at least that long."""
+    start, end = incident.started_at, incident.resolved_at or now
+    log = [datetime.fromisoformat(e["at"]) for e in incident.log or []]
+    times = [start, *(at for at in log if start <= at <= end), end]
+    if len(log) >= LOG_LINES and log[0] > start:  # the first lines made room for later ones
+        times += [start + timedelta(minutes=n) for n in range(int((log[0] - start).total_seconds() // 60) + 1)]
+    spans = watched_spans(times, get_settings().uptime_interval_seconds) if log else [(start, end)]
+    return max(1, round(sum((b - a).total_seconds() for a, b in spans) / 60)), len(spans) == 1
 
 
 async def uptime(db: AsyncSession, monitor_id: int, hours: int = 24) -> tuple[float | None, int]:

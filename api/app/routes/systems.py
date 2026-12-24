@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import current_user
@@ -19,12 +19,16 @@ router = APIRouter(prefix="/systems", tags=["systems"])
 
 
 def incident_out(i: Incident, names: dict[int, str], full: bool = False) -> dict:
+    minutes, watched = uptime.outage(i, datetime.now(timezone.utc))
     out = {
         "id": i.id,
         "monitor_id": i.monitor_id,
         "monitor": names.get(i.monitor_id),
         "started_at": i.started_at.isoformat(),
         "resolved_at": i.resolved_at.isoformat() if i.resolved_at else None,
+        # Checks only run while FundaOS does. When it was closed for part of it, the site was down for at least this long.
+        "minutes_down": minutes,
+        "watched": watched,
         "cause": i.cause,
         "summary": i.summary,
     }
@@ -39,7 +43,10 @@ async def overview(user: User = Depends(current_user), db: AsyncSession = Depend
     since = datetime.now(timezone.utc) - timedelta(days=7)
     incidents = (
         await db.execute(
-            select(Incident).where(Incident.user_id == user.id, Incident.started_at >= since).order_by(Incident.started_at.desc())
+            # One that began earlier but went on, or still does, belongs to these seven days too.
+            select(Incident)
+            .where(Incident.user_id == user.id, or_(Incident.started_at >= since, Incident.resolved_at.is_(None), Incident.resolved_at >= since))
+            .order_by(Incident.started_at.desc())
         )
     ).scalars().all()
     names = {m.id: m.name for m in monitors}
