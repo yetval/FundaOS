@@ -1,5 +1,6 @@
 """The Media page: posting only what was asked, once, and never making numbers up."""
 
+import asyncio
 import base64
 import json
 from datetime import datetime, timedelta, timezone
@@ -59,6 +60,7 @@ def fake(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "demo_mode", False)
     client.get("/me", headers=AUTH)
     buffer._kept.clear()
+    media._posted.clear()
     yield b
     buffer._kept.clear()
 
@@ -111,6 +113,47 @@ def test_a_dropped_line_is_not_called_a_failure(client, fake):
     fake.drop = True
     done = publish(client, ("c-x", "Hi")).json()["results"][0]
     assert not done["ok"] and "Look in Buffer before you post it again" in done["error"] and "secret" not in done["error"]
+
+
+def test_pressing_post_again_does_not_post_twice(client, fake, monkeypatch):
+    assert publish(client, ("c-x", "Hi")).json()["results"] == [{"channel": "c-x", "ok": True, "error": None}]
+    again = publish(client, ("c-x", "Hi"), ("c-ig", "Hi")).json()["results"]
+    assert again == [{"channel": "c-x", "ok": True, "error": None, "repeated": True}, {"channel": "c-ig", "ok": True, "error": None}]
+    assert [p["channelId"] for p in fake.made()] == ["c-x", "c-ig"]
+    # Other words, or another moment, is another post. So is the same one later on.
+    publish(client, ("c-x", "Hi!"))
+    publish(client, ("c-x", "Hi"), when="queue")
+    assert len(fake.made()) == 4
+    late = media.time.monotonic() + media.REPEAT_SECONDS + 1
+    monkeypatch.setattr(media, "_now", lambda: late)
+    assert "repeated" not in publish(client, ("c-x", "Hi")).json()["results"][0] and len(fake.made()) == 5
+
+
+def test_a_post_that_failed_can_be_tried_again(client, fake):
+    fake.refuse["c-x"] = "Post is too long"
+    assert not publish(client, ("c-x", "Hi")).json()["results"][0]["ok"]
+    fake.refuse.clear()
+    assert publish(client, ("c-x", "Hi")).json()["results"] == [{"channel": "c-x", "ok": True, "error": None}]
+
+
+async def test_two_presses_at_once_post_once(monkeypatch):
+    asked, go = [], asyncio.Event()
+
+    async def slow(user_id, posts, when, queue, picture):
+        asked.append(posts)
+        await go.wait()
+        return [{"channel": c, "ok": True, "error": None} for c, _ in posts]
+
+    monkeypatch.setattr(buffer, "post", slow)
+    media._posted.clear()
+    first, second = (asyncio.create_task(media.post_once("u", [("c-x", "Hi")], None, False, None)) for _ in range(2))
+    await asyncio.sleep(0)
+    first.cancel()  # the app gave up waiting, and the post still counts
+    await asyncio.sleep(0)
+    go.set()
+    assert (await second)[0]["repeated"] and asked == [[("c-x", "Hi")]]
+    assert (await media.post_once("u", [("c-x", "Hi")], None, False, None))[0]["repeated"] and len(asked) == 1
+    media._posted.clear()
 
 
 def test_a_post_goes_out_when_it_was_meant_to(client, fake):

@@ -85,6 +85,15 @@ export function factsFor(
   return facts;
 }
 
+/** The brief's line about everyone waiting, kept to who is waiting now. The brief itself is only written once a day. */
+function waitingNow(item: BriefItem, waiting: EmailSummary[]): BriefItem | null {
+  if (item.kind !== "email" || !/ waiting on a reply$/.test(item.title)) return item;
+  if (waiting.length === 0) return null;
+  const names = waiting.map((e) => e.from_name || e.from_email || "Someone");
+  const shown = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : list(names);
+  return { ...item, title: `${names.length} ${names.length === 1 ? "person is" : "people are"} waiting on a reply`, detail: `${shown}.`, ref_id: waiting[0].id, refs: waiting.map((e) => e.id) };
+}
+
 export function planDay(
   brief: Brief,
   known: { emails: EmailSummary[] | null; meetings: MeetingPrep[]; metrics: Metrics | null; investors: string[]; now: Date },
@@ -106,19 +115,48 @@ export function planDay(
         item,
         email,
       });
+    } else if (known.emails && item.kind === "email") {
+      const still = waitingNow(item, known.emails.filter((e) => e.lane === "reply"));
+      if (still) rest.push(still);
     } else if (!since && item.kind === "metric" && /^since /i.test(item.title)) since = item;
     else rest.push(item);
   });
+  // Urgent mail that came in after the brief was written needs the founder just as much.
+  const told = new Set(brief.items.flatMap((i) => (i.kind === "email" ? [i.ref_id, ...(i.refs ?? [])] : [])));
+  for (const email of known.emails ?? []) {
+    if (email.lane !== "urgent" || told.has(email.id)) continue;
+    decisions.push({
+      key: `${brief.id}-new-${email.id}`,
+      title: email.subject || `Reply to ${email.from_name || email.from_email || "someone"}`,
+      from: email.from_name || email.from_email || "",
+      detail: "",
+      facts: factsFor(email, known),
+      item: { title: email.subject || "", detail: "", kind: "email", priority: "high", ref_id: email.id },
+      email,
+    });
+  }
   return { decisions, rest, since };
 }
 
-/** The first line of the day. It counts what is still open, so it goes down as the founder works. */
-export function headline(open: number, written: number): string {
+const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? ""));
+
+/**
+ * The first line of the day. It counts what is still open, so it goes down as the founder works.
+ * It only calls the day quiet when the mail was read: what wasn't checked is named instead.
+ */
+export function headline(open: number, written: number, brief: Pick<Brief, "headline" | "checked" | "missing" | "failed">, waiting = 0): string {
   if (open > 0) return `${open} ${open === 1 ? "thing needs" : "things need"} you today`;
+  if (brief.failed?.length) return `${list(brief.failed)} didn't answer, so this may be incomplete`;
+  // An older server or brief doesn't say what it checked. Its own first line does.
+  if (!brief.checked) return written > 0 ? "That's everything for today" : brief.headline.replace(/\.$/, "");
+  if (brief.checked.length === 0) return "Nothing is linked yet";
+  if (brief.missing?.includes("gmail")) return `Nothing urgent in your ${list(brief.checked)}. Email isn't linked`;
+  if (waiting > 0) return `Nothing urgent. ${waiting} ${waiting === 1 ? "person is" : "people are"} waiting on a reply`;
   return written > 0 ? "That's everything for today" : "Nothing needs you right now";
 }
 
-const BUG = /\b(bugs?|(?<!trial and )errors?|fail(s|ed|ing|ure)?|broken?|crash(es|ed|ing)?|tim(ed|es|ing) ?out|time-?outs?|not working|does(n't| not) (work|load|open)|can(no|')t (log ?in|sign ?in|open|load|export|import|save|access)|(is|are|was|were|went|been|goes) down\b(?! to| for (a|lunch|dinner|coffee))|(is|are|was|gets?|got) stuck|blank (page|screen)|(http|status|code|returns?|gives?|getting)( a| an)? 50[0-4]|50[0-4] (page|response|status)|outage)\b/i;
+// No lookbehind: Safari 15 can't read one, and a pattern it can't read stops the whole app from starting.
+const BUG = /\b(bugs?|errors?|fail(s|ed|ing|ure)?|broken?|crash(es|ed|ing)?|tim(ed|es|ing) ?out|time-?outs?|not working|does(n't| not) (work|load|open)|can(no|')t (log ?in|sign ?in|open|load|export|import|save|access)|(is|are|was|were|went|been|goes) down\b(?! to| for (a|lunch|dinner|coffee))|(is|are|was|gets?|got) stuck|blank (page|screen)|(http|status|code|returns?|gives?|getting)( a| an)? 50[0-4]|50[0-4] (page|response|status)|outage)\b/i;
 
 /** Whether an email reads like something is broken, which is when the fix button leads. */
-export const looksLikeBug = (e: Pick<EmailSummary, "subject"> & { body?: string | null; snippet?: string | null }) => BUG.test(`${e.subject ?? ""}\n${(e.body || e.snippet || "").slice(0, 2000)}`);
+export const looksLikeBug = (e: Pick<EmailSummary, "subject"> & { body?: string | null; snippet?: string | null }) => BUG.test(`${e.subject ?? ""}\n${(e.body || e.snippet || "").slice(0, 2000)}`.replace(/\btrial and errors?\b/gi, ""));

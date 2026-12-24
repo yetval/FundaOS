@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as b from "../src/workspace/boards.ts";
 import { BUSINESS_TYPES, buildWorkspace, PANEL_BY_TYPE } from "../src/workspace/catalog.ts";
+import { holes, readingOrder } from "../src/workspace/arrange.ts";
 import * as look from "../src/workspace/look.ts";
 import * as undo from "../src/workspace/undo.ts";
 
@@ -102,6 +103,37 @@ test("removals undo newest first, and a panel is only let go when its time is up
   assert.equal(undo.take(doc), null);
 });
 
+test("the toast takes back what it names, and Z the newest", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const putBack = (name: string) => (d: b.Boards) => b.changeBoard(d, "home", (x) => ({ ...x, name }));
+  undo.offer({ label: "a", panels: [], putBack: putBack("a") }, undefined, undo.LONG_UNDO_MS);
+  const first = undo.latest()!;
+  undo.offer({ label: "b", panels: [], putBack: putBack("b") });
+  assert.ok(undo.latest()!.at >= first.at);
+  assert.equal(b.activeBoard(undo.take(b.toBoards(old), first.id)!).name, "a");
+  assert.equal(undo.latest()?.label, "b");
+  assert.equal(undo.take(b.toBoards(old), first.id), null); // once
+  assert.equal(b.activeBoard(undo.take(b.toBoards(old))!).name, "b");
+  // A whole card has longer than a line in a list.
+  undo.offer({ label: "card", panels: [], putBack: putBack("a") }, undefined, undo.LONG_UNDO_MS);
+  t.mock.timers.tick(undo.UNDO_MS + 1);
+  assert.equal(undo.latest()?.label, "card");
+  t.mock.timers.tick(undo.LONG_UNDO_MS);
+  assert.equal(undo.latest(), null);
+});
+
+test("a card goes back to its place without undoing a move made since", () => {
+  const before = { id: "home", name: "Home", panels: [panel("a"), panel("c"), panel("d")], layout: [at("a", 0, 0), at("c", 4, 0), at("d", 0, 4, 12)] };
+  // "a" was removed, and "d" was then moved up and made smaller.
+  const now = { ...before, panels: before.panels.slice(1), layout: [at("c", 4, 0), at("d", 8, 0, 4)] };
+  const back = b.insertPanel(now, before, panel("a"));
+  assert.deepEqual(back.panels.map((p) => p.id), ["a", "c", "d"]);
+  assert.deepEqual(back.layout.find((l) => l.i === "a"), before.layout[0]);
+  assert.deepEqual([back.layout[1].x, back.layout[1].w], [8, 4]);
+  for (const l of back.layout.slice(0, 2)) assert.ok(l.y >= 4); // nothing under it. The grid lifts them again
+  assert.equal(b.insertPanel(back, before, panel("a")), back);
+});
+
 test("a color or title setting nobody offers is ignored", () => {
   assert.equal(look.tintOf(panel("a", "notes", { tint: "blue" })), "blue");
   assert.equal(look.tintOf(panel("a", "notes", { tint: "url(x)" })), "none");
@@ -115,7 +147,22 @@ test("every starting layout is one the server accepts, and SaaS stays as the dem
     assert.ok(ws.panels.every((p) => PANEL_BY_TYPE[p.type] && b.fits(p.config)));
     assert.equal(buildWorkspace(id, "ceo").panels.length, ws.panels.length);
   }
-  assert.deepEqual(buildWorkspace("saas").panels.map((p) => p.type), ["brief", "runway", "inbox", "meetings", "systems", "investors", "metrics", "github", "todo"]);
+  assert.deepEqual(buildWorkspace("saas").panels.map((p) => p.type), ["brief", "runway", "metrics", "inbox", "meetings", "systems", "github", "investors", "todo"]);
+});
+
+test("no starting board has a hole between its cards, and its list is in the order it is read", () => {
+  for (const { id } of BUSINESS_TYPES)
+    for (const role of ["ceo", "engineer", "gtm"] as const) {
+      const { panels, layout } = buildWorkspace(id, role);
+      assert.equal(holes(layout), 0, `${id} ${role}`);
+      assert.deepEqual(readingOrder(layout).map((l) => l.i), panels.map((p) => p.id), `${id} ${role}`);
+      // Every card rests on another one or the top, so the grid leaves it where it is.
+      for (const c of layout) assert.ok(c.y === 0 || layout.some((o) => o.y + o.h === c.y && o.x < c.x + c.w && c.x < o.x + o.w), `${id} ${role} ${c.i}`);
+      for (const c of layout) {
+        const def = PANEL_BY_TYPE[panels.find((p) => p.id === c.i)!.type];
+        assert.ok(c.w >= def.minW && c.h >= def.minH, `${id} ${role} ${c.i} is smaller than it can be`);
+      }
+    }
 });
 
 test("each role opens on the panels for its job", () => {

@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { InvestorUpdate } from "../src/lib/api.ts";
+import { createDrafts, textOf, type Typed } from "../src/lib/updateDrafts.ts";
+
+const settle = () => new Promise<void>((r) => setImmediate(r));
+const row = (change: Partial<InvestorUpdate> = {}): InvestorUpdate => ({ id: 1, created_at: "", period: "", subject: "S", body: "old", metrics: {}, recipients: ["a@b.co"], status: "draft", sent_at: null, ...change });
+const failure = (status: number, code?: string) => Object.assign(new Error("no"), { status, code });
+
+/** A server that answers when told to, and the list of updates the page shows. */
+function page() {
+  const calls: { text: Typed; ok: () => Promise<void>; fail: (e: Error) => Promise<void> }[] = [];
+  const sends: { ok: () => Promise<void>; fail: (e: Error) => Promise<void> }[] = [];
+  const it = { row: row(), told: new Map<string, string>(), refreshed: 0, place: "a", calls, sends };
+  const drafts = createDrafts({
+    patch: (_, text) =>
+      new Promise((resolve, reject) => calls.push({ text, ok: () => (resolve({ ...it.row, subject: text.subject, body: text.body, recipients: [text.to.split(",")[0]] }), settle()), fail: (e) => (reject(e), settle()) })),
+    send: () => new Promise((resolve, reject) => sends.push({ ok: () => (resolve({ ...it.row, status: "sent" }), settle()), fail: (e) => (reject(e), settle()) })),
+    onRow: (r) => (it.row = r),
+    refresh: () => it.refreshed++,
+    place: () => it.place,
+    tell: (key, notice) => void (notice ? it.told.set(key, notice.text) : it.told.delete(key)),
+  });
+  return { it, drafts, body: () => textOf(it.row, drafts.get(1)).body };
+}
+
+test("text typed just before leaving is kept when the save fails, and saved later", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { it, drafts, body } = page();
+  const leave = drafts.watch(1);
+  drafts.type(it.row, { body: "new" });
+  leave();
+  await settle();
+  await it.calls[0].fail(failure(0, "offline"));
+  assert.equal(body(), "new");
+  assert.equal(drafts.get(1).save, "waiting");
+  assert.match([...it.told.values()][0], /isn't saved yet/);
+  t.mock.timers.tick(3000);
+  await settle();
+  await it.calls[1].ok();
+  assert.deepEqual([it.row.body, drafts.get(1).unsaved, it.told.size], ["new", false, 0]);
+});
+
+test("a slow, older save never lands on top of newer text", async () => {
+  const { it, drafts, body } = page();
+  drafts.type(it.row, { body: "one" });
+  void drafts.save(1);
+  await settle();
+  drafts.type(it.row, { body: "two" });
+  void drafts.save(1);
+  await settle();
+  assert.equal(it.calls.length, 1);
+  await it.calls[0].ok();
+  assert.equal(body(), "two");
+  assert.equal(it.calls[1].text.body, "two");
+  await it.calls[1].ok();
+  assert.deepEqual([it.row.body, body(), drafts.get(1).save], ["two", "two", "saved"]);
+});
+
+test("addresses that can't be mailed stay as they were typed", async () => {
+  const { it, drafts } = page();
+  drafts.type(it.row, { to: "a@b.co, nope" });
+  void drafts.save(1);
+  await settle();
+  await it.calls[0].ok();
+  assert.equal(textOf(it.row, drafts.get(1)).to, "a@b.co, nope");
+  // Changed on another computer since: the server's version wins.
+  assert.equal(textOf({ ...it.row, body: "elsewhere" }, drafts.get(1)).body, "elsewhere");
+});
+
+test("sending goes on after leaving, saves first, and says how it ended", async () => {
+  const { it, drafts, body } = page();
+  const leave = drafts.watch(1);
+  drafts.type(it.row, { body: "final" });
+  void drafts.send(1);
+  leave();
+  await settle();
+  assert.equal(it.sends.length, 0);
+  await it.calls[0].ok();
+  assert.equal(drafts.get(1).sending, true);
+  void drafts.send(1);
+  await settle();
+  assert.equal(it.sends.length, 1);
+  await it.sends[0].ok();
+  assert.deepEqual([it.row.status, body(), drafts.get(1).sending], ["sent", "final", false]);
+  assert.equal(it.told.get("update-send-1"), "Your investor update went to 1 investor");
+});
+
+test("nothing is sent while the last changes aren't saved, and no answer isn't called a failure", async () => {
+  const { it, drafts } = page();
+  const leave = drafts.watch(1);
+  drafts.type(it.row, { body: "final" });
+  void drafts.send(1);
+  await settle();
+  await it.calls[0].fail(failure(422));
+  assert.equal(it.sends.length, 0);
+  assert.match(drafts.get(1).sendError!.message, /wasn't sent, because/);
+  assert.equal(it.told.size, 0); // it is on screen
+  void drafts.send(1);
+  await settle();
+  await it.calls[1].ok();
+  await it.sends[0].fail(failure(0, "timeout"));
+  assert.match(drafts.get(1).sendError!.message, /may have been sent/);
+  assert.equal(it.refreshed, 1);
+  leave();
+});
+
+test("text never reaches another company's update", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { it, drafts } = page();
+  drafts.type(it.row, { body: "mine" });
+  void drafts.save(1);
+  await settle();
+  await it.calls[0].fail(failure(500));
+  it.place = "b";
+  t.mock.timers.tick(60_000);
+  drafts.resume();
+  await settle();
+  assert.equal(it.calls.length, 1);
+  assert.equal(drafts.get(1).text, null);
+  it.place = "a";
+  drafts.resume();
+  await settle();
+  assert.equal(it.calls[1].text.body, "mine");
+});

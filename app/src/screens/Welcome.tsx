@@ -9,7 +9,7 @@ const input = fieldClass;
 
 const CHOICES: { mode: LocalMode; title: string; detail: string }[] = [
   { mode: "demo", title: "Look around with a sample company", detail: "Made-up email, revenue and customers. Nothing to connect, and nothing is sent." },
-  { mode: "company", title: "Set up my company", detail: "Starts empty and keeps your data on this computer. Add your accounts as you go." },
+  { mode: "company", title: "Set up my company", detail: "Starts empty. Your data is stored on this computer. If you turn on AI, what it reads goes to the AI company you pick." },
 ];
 
 /** The first screen in a new copy of the app: what to open, with no server to set up. */
@@ -78,7 +78,7 @@ export default function Welcome({ onReady }: { onReady: () => void }) {
             </Button>
           </form>
         ) : (
-          <button onClick={() => setOwn(true)} disabled={starting !== null} className="mt-6 text-sm text-subtle hover:text-fg">
+          <button onClick={() => setOwn(true)} disabled={starting !== null} className="hit mt-6 text-sm text-subtle hover:text-fg">
             I run my own FundaOS server
           </button>
         )}

@@ -1,11 +1,12 @@
 import { Plus, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import AmountField from "../components/AmountField";
 import CashChart, { CashTable } from "../components/CashChart";
 import SpendingCard from "../components/SpendingCard";
 import { Bone, Button, Card, CardTitle, ErrorNote, PageHeader } from "../components/ui";
 import UndoToast from "../components/UndoToast";
-import { api, isOffline } from "../lib/api";
+import { api, ApiError, isOffline } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { useKeys } from "../lib/keys";
@@ -15,6 +16,10 @@ import {
   effectText,
   forecast,
   forecastText,
+  hiresToAdd,
+  MAX_HIRES,
+  MAX_MONTHLY,
+  MAX_ONCE,
   monthKey,
   monthsAhead,
   monthsText,
@@ -31,7 +36,7 @@ import { useAsync } from "../lib/useAsync";
 import { cn, money } from "../lib/utils";
 import { UNDO_MS } from "../workspace/undo";
 
-const field = "h-8 rounded-md bg-base-3 px-2 text-sm text-fg placeholder:text-subtle disabled:opacity-50";
+const field = "h-8 rounded-md border border-edge bg-transparent px-2 text-sm text-fg placeholder:text-subtle disabled:opacity-50";
 
 /** The saved plan. Edits show at once and save themselves. */
 function usePlan() {
@@ -75,20 +80,7 @@ function usePlan() {
     return save;
   }, [save]);
 
-  return { plan: edited ?? stored.data, loaded: stored.data !== null, loadError: stored.error, reload: stored.reload, change, state, error };
-}
-
-function Amount({ value, onChange, label, className }: { value: number; onChange: (n: number) => void; label: string; className?: string }) {
-  return (
-    <input
-      value={value ? `$${value.toLocaleString("en-US")}` : ""}
-      onChange={(e) => onChange(Number(e.target.value.replace(/\D/g, "").slice(0, 10)))}
-      inputMode="numeric"
-      placeholder="$0"
-      aria-label={label}
-      className={cn(field, "tabular min-w-0 text-right", className)}
-    />
-  );
+  return { plan: edited ?? stored.data, loaded: stored.data !== null, loadError: stored.error, reload: stored.reload, change, state, error, save };
 }
 
 function Percent({ value, onChange, disabled }: { value: number | null; onChange: (n: number | null) => void; disabled: boolean }) {
@@ -153,22 +145,26 @@ export default function Runway() {
   const navigate = useNavigate();
   const location = useLocation();
   const metrics = useAsync("metrics", () => api.metrics());
-  const { plan, loaded, loadError, reload, change, state, error: saveError } = usePlan();
+  const { plan, loaded, loadError, reload, change, state, error: saveError, save } = usePlan();
   const today = useMemo(() => new Date(), []);
 
   // Hires tried out on Home come along, unless a plan is already saved.
   const [offer, setOffer] = useState<Plan["hires"] | null>(null);
   const tried = location.state as { hires?: number; cost?: number } | null;
+  // The address forgets them a moment later than the plan changes, so each visit's are taken once.
+  const taken = useRef<string | null>(null);
   useEffect(() => {
-    if (!loaded || !plan || !tried?.hires) return;
+    if (!loaded || !plan || !tried?.hires || taken.current === location.key) return;
+    taken.current = location.key;
     navigate(location.pathname, { replace: true, state: null });
-    const hires = Array.from({ length: Math.min(tried.hires, 50) }, () => ({ id: crypto.randomUUID(), name: "", start: monthKey(today), monthly: tried.cost ?? 0 }));
+    const hires = Array.from({ length: hiresToAdd(plan, tried, today) }, () => ({ id: crypto.randomUUID(), name: "", start: monthKey(today), monthly: tried.cost! }));
+    if (!hires.length) return;
     // Never mix them into a saved plan without asking.
     if (plan.hires.length || hasItems(plan)) setOffer(hires);
     else change({ ...plan, hires });
-  }, [loaded, plan, tried, change, navigate, location.pathname, today]);
+  }, [loaded, plan, tried, change, navigate, location.pathname, location.key, today]);
 
-  const { chatOpen, commandOpen } = useApp();
+  const { me, chatOpen, commandOpen } = useApp();
   const [added, setAdded] = useState<string | null>(null);
   const [removed, setRemoved] = useState<{ hire: Plan["hires"][number]; at: number } | null>(null);
   const hiresRef = useRef<HTMLElement>(null);
@@ -194,10 +190,7 @@ export default function Runway() {
         <PageHeader title="Runway" />
         {error ? (
           <div className="mx-8 max-w-xl">
-            <ErrorNote error={isOffline(error) ? "Your runway shows up here when the server is back." : error} />
-            <Button className="mt-3" onClick={() => void Promise.all([metrics.reload(), reload()])}>
-              Try again
-            </Button>
+            <ErrorNote error={isOffline(error) ? "Your runway shows up here when the server is back." : error} action={{ label: "Try again", run: () => void Promise.all([metrics.reload(), reload()]) }} />
           </div>
         ) : (
           <div className="appear-late mx-8 space-y-4" aria-busy="true" aria-label="Loading">
@@ -239,7 +232,7 @@ export default function Runway() {
     <div className="pb-10">
       <PageHeader
         title="Runway"
-        subtitle={runwaySource(m)}
+        subtitle={runwaySource(m, me?.server?.demo_mode)}
         actions={
           <span role="status" className="text-xs text-subtle">
             {saveError ? "" : state === "saving" ? "Saving…" : state === "saved" ? "Saved" : ""}
@@ -248,7 +241,7 @@ export default function Runway() {
       />
       <div className="mx-8 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="grid min-w-0 gap-4">
-        <Card className="min-w-0 p-5">
+        <Card className="min-w-0 p-6">
           <div className="mb-5 flex flex-wrap gap-x-12 gap-y-4">
             <Figure label="Today's path" forecast={base} months={baseMonths} today={today} mark={next ? "bg-subtle" : "bg-fg"} />
             {next && <Figure label="With your plan" forecast={next} months={forecastText(next)} today={today} mark="bg-fg" />}
@@ -277,7 +270,7 @@ export default function Runway() {
         <SpendingCard metrics={m} />
         </div>
 
-        <Card className="p-5">
+        <Card className="p-6">
           <CardTitle>Your plan</CardTitle>
           {!planned && <p className="mt-1 text-xs leading-relaxed text-subtle">Add what you're thinking about. It saves by itself.</p>}
           {offer && (
@@ -286,7 +279,7 @@ export default function Runway() {
               <div className="mt-2.5 flex gap-2">
                 <Button
                   className="bg-base-4"
-                  disabled={plan.hires.length + offer.length > 50}
+                  disabled={plan.hires.length + offer.length > MAX_HIRES}
                   onClick={() => {
                     change({ ...plan, hires: [...plan.hires, ...offer] });
                     setOffer(null);
@@ -301,7 +294,17 @@ export default function Runway() {
             </div>
           )}
           {saveError && (
-            <ErrorNote error={isOffline(saveError) ? "Not saved yet. It saves when the server is back." : `Not saved. ${saveError.message}`} className="mt-3" />
+            <ErrorNote
+              error={
+                isOffline(saveError)
+                  ? "Not saved yet. It saves when the server is back."
+                  : saveError instanceof ApiError && saveError.status === 422
+                    ? "Not saved. Something in the plan is more than it can hold."
+                    : `Not saved yet. ${saveError.message}`
+              }
+              action={{ label: "Try again", run: save }}
+              className="mt-3"
+            />
           )}
 
           <section ref={hiresRef} className="mt-4" aria-label="Hires">
@@ -334,9 +337,9 @@ export default function Runway() {
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <div className="mt-1.5 flex items-center gap-2 text-sm text-muted">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted">
                     <Month value={h.start} onChange={(start) => set({ start })} label={`Start month for ${who}`} today={today} />
-                    <Amount value={h.monthly} onChange={(monthly) => set({ monthly })} label={`Monthly cost of ${who}`} className="w-24" />
+                    <AmountField value={h.monthly} onChange={(monthly) => set({ monthly })} label={`Monthly cost of ${who}`} max={MAX_MONTHLY} className="min-w-24" />
                     / mo
                   </div>
                   <Effect text={effect({ hire: h.id })} />
@@ -347,7 +350,7 @@ export default function Runway() {
               variant="ghost"
               className="-ml-2 mt-1.5 px-2"
               data-add
-              disabled={plan.hires.length >= 50}
+              disabled={plan.hires.length >= MAX_HIRES}
               onClick={() => {
                 const id = crypto.randomUUID();
                 setAdded(id);
@@ -356,6 +359,7 @@ export default function Runway() {
             >
               <Plus className="h-3.5 w-3.5" /> Add a hire
             </Button>
+            {plan.hires.length >= MAX_HIRES && <p className="text-xs text-subtle">A plan holds {MAX_HIRES} hires at most.</p>}
           </section>
 
           <section className="mt-4">
@@ -376,18 +380,18 @@ export default function Runway() {
 
           <section className="mt-4">
             <h3 className="text-sm font-medium text-fg">One-off cost</h3>
-            <div className="mt-1.5 flex items-center gap-2">
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <Month value={oneOff.month} onChange={(month) => change({ ...plan, one_off: { ...oneOff, month } })} label="Month of the one-off cost" today={today} />
-              <Amount value={oneOff.amount} onChange={(amount) => change({ ...plan, one_off: { ...oneOff, amount } })} label="One-off cost" className="w-32" />
+              <AmountField value={oneOff.amount} onChange={(amount) => change({ ...plan, one_off: { ...oneOff, amount } })} label="One-off cost" max={MAX_ONCE} className="min-w-32" />
             </div>
             <Effect text={effect("one_off")} />
           </section>
 
           <section className="mt-4">
             <h3 className="text-sm font-medium text-fg">Raise</h3>
-            <div className="mt-1.5 flex items-center gap-2">
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <Month value={raise.month} onChange={(month) => change({ ...plan, raise: { ...raise, month } })} label="Month the raise arrives" today={today} />
-              <Amount value={raise.amount} onChange={(amount) => change({ ...plan, raise: { ...raise, amount } })} label="Amount raised" className="w-32" />
+              <AmountField value={raise.amount} onChange={(amount) => change({ ...plan, raise: { ...raise, amount } })} label="Amount raised" max={MAX_ONCE} className="min-w-32" />
             </div>
             <Effect text={effect("raise")} />
           </section>

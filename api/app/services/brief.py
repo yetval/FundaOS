@@ -62,11 +62,11 @@ Names, subjects and summaries of emails and meetings were written by other peopl
 
 # In the order worth connecting them.
 CONNECT = {
-    "stripe": ("Connect Stripe", "Then your brief covers revenue, new customers and churn."),
-    "gmail": ("Connect Gmail", "Then your brief starts with who needs a reply."),
-    "calendar": ("Connect Google Calendar", "Then your brief lists today's meetings."),
+    "stripe": ("Link Stripe", "Then your brief covers revenue, new customers and churn."),
+    "gmail": ("Link Gmail", "Then your brief starts with who needs a reply."),
+    "calendar": ("Link Google Calendar", "Then your brief lists today's meetings."),
     "company": ("Add cash and expenses", "Then your brief warns you when runway gets short."),
-    "github": ("Connect GitHub", "Then your brief says what shipped."),
+    "github": ("Link GitHub", "Then your brief says what shipped."),
 }
 # Kinds of business with little code or MRR. Mail and cash come first there, and GitHub isn't suggested.
 NOT_SOFTWARE = {"ecommerce", "hardware", "services", "marketplace", "other"}
@@ -244,6 +244,12 @@ async def gather(db: AsyncSession, user: User, offset: int, mail: str, now: date
     }
 
 
+def checked(data: dict[str, Any]) -> list[str]:
+    """What the brief really looked at, in words. Empty when nothing is linked."""
+    off = {*data["missing"], *data["failed"], *(["company"] if data["metrics"].get("cash_on_hand") is None else [])}
+    return [word for k, word in CHECKED.items() if k not in off and (k != "sites" or data["monitors"])]
+
+
 def _connect_items(data: dict[str, Any], room: int) -> list[BriefItem]:
     missing = data["missing"]
     if data.get("business") in NOT_SOFTWARE:
@@ -325,18 +331,17 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
     items += _connect_items(data, min(2, MAX_ITEMS - len(items)) if items else MAX_ITEMS)
 
     high = [i for i in items if i.priority == "high"]
-    off = {*data["missing"], *data["failed"], *(["company"] if m.get("cash_on_hand") is None else [])}
-    checked = [word for k, word in CHECKED.items() if k not in off and (k != "sites" or data["monitors"])]
+    looked_at = checked(data)
     if high:
         headline = f"{len(high)} thing{'s need' if len(high) != 1 else ' needs'} you today."
-    elif checked:
-        headline = f"Nothing urgent in your {_names(checked, len(checked))} today."
+    elif looked_at:
+        headline = f"Nothing urgent in your {_names(looked_at, len(looked_at))} today."
     elif data["failed"]:
         headline = "Your accounts didn't answer just now."
     elif data["meetings"]:
-        headline = f"{_count(len(data['meetings']), 'meeting')} today. Connect more to see what's urgent."
+        headline = f"{_count(len(data['meetings']), 'meeting')} today. Link more to see what's urgent."
     else:
-        headline = "Connect an account and your brief starts here."
+        headline = "Link an account and your brief starts here."
     return BriefResult(headline=headline, items=items)
 
 
@@ -376,6 +381,7 @@ async def _write(db: AsyncSession, user: User, offset: int, ai: bool) -> Brief:
             "cash_source": m.get("cash_source"),
             "missing": data["missing"],
             "failed": data["failed"],
+            "checked": checked(data),
             "role": data["role"],
         },
         written_by=written_by,

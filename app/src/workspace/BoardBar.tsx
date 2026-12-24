@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Pencil, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Button } from "../components/ui";
+import { Button, fieldClass, pickClass } from "../components/ui";
 import type { BusinessType } from "../lib/api";
 import { cn } from "../lib/utils";
 import { MAX_BOARDS, type Boards } from "./boards";
@@ -23,6 +23,7 @@ export function BoardBar({
   onNew: () => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
+  const cancelled = useRef(false);
   const list = useRef<HTMLDivElement>(null);
   const at = doc.boards.findIndex((b) => b.id === doc.active);
   const open = doc.boards[at];
@@ -54,16 +55,22 @@ export function BoardBar({
               defaultValue={b.name}
               maxLength={40}
               aria-label="Board name"
-              onFocus={(e) => e.target.select()}
+              onFocus={(e) => {
+                cancelled.current = false;
+                e.target.select();
+              }}
               onBlur={(e) => {
                 setEditing(null);
-                onRename(b.id, e.target.value.trim());
+                if (!cancelled.current) onRename(b.id, e.target.value.trim());
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") e.currentTarget.blur();
-                if (e.key === "Escape") setEditing(null);
+                e.stopPropagation(); // the arrows move in the name, not between the boards
+                if (e.key !== "Enter" && e.key !== "Escape") return;
+                cancelled.current = e.key === "Escape";
+                e.currentTarget.blur();
+                window.setTimeout(() => document.getElementById(`tab-${b.id}`)?.focus(), 0);
               }}
-              className="w-36 shrink-0 rounded-lg bg-base-3 px-2.5 py-1 text-sm text-fg outline-none ring-1 ring-inset ring-[rgb(var(--ring))]"
+              className={cn(fieldClass, "w-36 shrink-0 px-2.5 py-1")}
             />
           ) : (
             <button
@@ -78,7 +85,7 @@ export function BoardBar({
               title={b.name}
               className={cn(
                 "max-w-44 shrink-0 truncate -outline-offset-2 rounded-lg px-2.5 py-1 text-sm transition-colors duration-150",
-                b.id === doc.active ? "bg-base-3 text-fg" : "text-subtle hover:text-fg",
+                pickClass(b.id === doc.active),
               )}
             >
               {b.name}
@@ -119,7 +126,7 @@ export function NewBoard({ onCreate, onClose }: { onCreate: (name: string, layou
         onCreate(name, layout || null);
       }}
       onKeyDown={(e) => e.key === "Escape" && onClose()}
-      className="mb-5 flex flex-wrap items-center gap-3 rounded-lg bg-base-2 px-4 py-3 text-sm"
+      className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl bg-base-2 px-6 py-4 text-sm"
     >
       <h2 className="text-sm font-semibold text-fg">New board</h2>
       <input
@@ -129,14 +136,14 @@ export function NewBoard({ onCreate, onClose }: { onCreate: (name: string, layou
         onChange={(e) => setName(e.target.value)}
         aria-label="Board name"
         placeholder="Name, like Morning or Fundraising"
-        className="w-64 rounded-md border border-base bg-base px-2.5 py-1 text-fg outline-none placeholder:text-subtle focus:border-accent"
+        className={cn(fieldClass, "w-64 py-1")}
       />
       <label className="flex items-center gap-2 text-subtle">
         Start with
         <select
           value={layout}
           onChange={(e) => setLayout(e.target.value as BusinessType | "")}
-          className="rounded-md border border-base bg-base px-2 py-1 text-fg outline-none focus:border-accent"
+          className={cn(fieldClass, "w-auto py-1")}
         >
           <option value="">Nothing</option>
           {BUSINESS_TYPES.filter((b) => b.id !== "other").map((b) => (
@@ -148,7 +155,7 @@ export function NewBoard({ onCreate, onClose }: { onCreate: (name: string, layou
       </label>
       <div className="ml-auto flex items-center gap-2">
         <Button type="submit">Create board</Button>
-        <button type="button" onClick={onClose} title="Close" className="rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
+        <button type="button" onClick={onClose} title="Close" aria-label="Close" className="rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
           <X className="h-4 w-4" />
         </button>
       </div>

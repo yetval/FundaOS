@@ -1,5 +1,5 @@
 import { Loader2, AlertTriangle } from "lucide-react";
-import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
+import type { ComponentPropsWithRef, CSSProperties, ReactNode } from "react";
 import { cn } from "../lib/utils";
 
 type Variant = "primary" | "secondary" | "ghost";
@@ -11,7 +11,7 @@ export function Button({
   children,
   disabled,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; loading?: boolean }) {
+}: ComponentPropsWithRef<"button"> & { variant?: Variant; loading?: boolean }) {
   return (
     <button
       {...rest}
@@ -42,9 +42,12 @@ export function Card({ className, children }: { className?: string; children: Re
   return <div className={cn("rounded-2xl bg-base-2", className)}>{children}</div>;
 }
 
-/** One look for every box a founder types in. */
+/** One look for every box a founder types in. `border border-edge` is the part a smaller field keeps. */
 export const fieldClass =
-  "w-full rounded-lg border border-transparent bg-base-3 px-3 py-2 text-sm text-fg placeholder:text-subtle disabled:opacity-70";
+  "w-full rounded-lg border border-edge bg-transparent px-3 py-2 text-sm text-fg placeholder:text-subtle disabled:opacity-70";
+
+/** One look for what is selected, wherever one or more things can be picked. Picking several adds a 14px check. */
+export const pickClass = (on: boolean) => (on ? "bg-base-4 text-fg" : "text-muted hover:text-fg");
 
 export function Brand({ className }: { className?: string }) {
   return (
@@ -59,13 +62,19 @@ export function Spinner({ className }: { className?: string }) {
   return <Loader2 className={cn("h-4 w-4 animate-spin text-subtle", className)} />;
 }
 
-export function ErrorNote({ error, className }: { error: Error | string | null | undefined; className?: string }) {
+/** What went wrong, and a button for what to do about it when there is something to do. */
+export function ErrorNote({ error, className, action }: { error: Error | string | null | undefined; className?: string; action?: { label: string; run: () => void } }) {
   if (!error) return null;
   const msg = typeof error === "string" ? error : error.message;
   return (
     <div role="alert" className={cn("flex items-start gap-2 rounded-lg border border-base bg-base-2 px-3 py-2.5 text-sm text-bad", className)}>
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-      <span className="selectable">{msg}</span>
+      <span className="selectable min-w-0 flex-1">{msg}</span>
+      {action && (
+        <button type="button" onClick={action.run} className="-my-0.5 shrink-0 rounded-md px-2 py-0.5 font-medium text-fg hover:bg-base-3">
+          {action.label}
+        </button>
+      )}
     </div>
   );
 }
@@ -93,11 +102,11 @@ export function Bone({ className, style }: { className?: string; style?: CSSProp
 
 export function StatusDot({ status }: { status: "up" | "down" | "unknown" }) {
   return (
-    <span className="relative inline-flex h-2.5 w-2.5">
+    <span className="relative inline-flex h-2 w-2">
       {status === "down" && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-bad opacity-60" />}
       <span
         className={cn(
-          "relative inline-flex h-2.5 w-2.5 rounded-full",
+          "relative inline-flex h-2 w-2 rounded-full",
           status === "up" && "bg-good",
           status === "down" && "bg-bad",
           status === "unknown" && "bg-subtle",
@@ -120,7 +129,13 @@ export function PageHeader({ title, subtitle, beside, actions, className }: { cl
   );
 }
 
-/** What a card on a page is about, as quiet as the titles on Home. */
-export function CardTitle({ children }: { children: ReactNode }) {
-  return <h2 className="text-sm text-subtle">{children}</h2>;
+/** What a card is about. The same on Home and on every page. */
+export const cardTitle = "text-sm font-medium text-muted";
+
+export function CardTitle({ children, id }: { children: ReactNode; id?: string }) {
+  return (
+    <h2 id={id} className={cardTitle}>
+      {children}
+    </h2>
+  );
 }

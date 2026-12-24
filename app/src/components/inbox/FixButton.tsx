@@ -1,5 +1,5 @@
-import { WandSparkles } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { MoreHorizontal, SquareTerminal } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { api, type EmailSummary } from "../../lib/api";
@@ -11,7 +11,7 @@ import { cn } from "../../lib/utils";
 import { Button, ErrorNote, fieldClass } from "../ui";
 
 /** Opens a coding agent in the founder's repo with the bug report, the customer and related PRs as context. */
-export default function FixButton({ email, quiet = false }: { email: Pick<EmailSummary, "id" | "subject">; /** The email doesn't read like a bug report. */ quiet?: boolean }) {
+export default function FixButton({ email, menu = false }: { email: Pick<EmailSummary, "id" | "subject">; /** Out of the way, for an email that doesn't read like a bug report. */ menu?: boolean }) {
   const { me, setMe } = useApp();
   const navigate = useNavigate();
   const desktop = isDesktop();
@@ -66,16 +66,64 @@ export default function FixButton({ email, quiet = false }: { email: Pick<EmailS
     setAt({ left: Math.max(16, Math.min(b.right - 320, window.innerWidth - 336)), top: Math.min(b.bottom + 8, window.innerHeight - 220) });
   }, [open]);
 
+  const [more, setMore] = useState(false);
+  const item = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!more) return;
+    item.current?.focus();
+    const away = (e: PointerEvent) => !button.current?.contains(e.target as Node) && setMore(false);
+    window.addEventListener("pointerdown", away);
+    return () => window.removeEventListener("pointerdown", away);
+  }, [more]);
+  const closeMore = () => {
+    setMore(false);
+    button.current?.querySelector("button")?.focus();
+  };
+
+  const title = desktop
+    ? `Opens Claude Code in ${folder.trim() || "your repo"} with this ${menu ? "email" : "bug"} as context. Hold Shift to pick another folder`
+    : `Copies a Claude Code command for this ${menu ? "email" : "bug"}. In the desktop app it opens by itself`;
+  const icon = <SquareTerminal aria-hidden className="h-4 w-4 text-subtle" strokeWidth={1.75} />;
+
   return (
-    <span ref={button} className="inline-flex">
-      <Button
-        variant={quiet ? "ghost" : "secondary"}
-        onClick={click}
-        loading={busy}
-        title={desktop ? `Opens Claude Code in ${folder.trim() || "your repo"} with this bug as context. Hold Shift to pick another folder` : "Copies a Claude Code command for this bug. In the desktop app it opens by itself"}
-      >
-        <WandSparkles aria-hidden className={cn("h-4 w-4", !quiet && "text-accent")} strokeWidth={1.75} /> {copied ? "Command copied" : "Fix with AI"}
-      </Button>
+    <span ref={button} className="relative inline-flex">
+      {menu ? (
+        <Button variant="ghost" className={copied ? undefined : "px-2"} onClick={() => setMore(!more)} loading={busy} aria-haspopup="menu" aria-expanded={more} aria-label={copied ? undefined : "More"} title="More">
+          {copied ? "Command copied" : !busy && <MoreHorizontal aria-hidden className="h-4 w-4" />}
+        </Button>
+      ) : (
+        <Button variant="secondary" onClick={click} loading={busy} title={title}>
+          {icon} {copied ? "Command copied" : "Fix with AI"}
+        </Button>
+      )}
+      {more && (
+        <div
+          role="menu"
+          aria-label="More"
+          onKeyDown={(e) => {
+            // While this is open, single keys must not act on the email behind it.
+            if (!(e.metaKey || e.ctrlKey)) e.stopPropagation();
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            closeMore();
+          }}
+          onBlur={(e) => e.relatedTarget && !button.current?.contains(e.relatedTarget) && setMore(false)}
+          className="appear absolute right-0 top-full z-20 mt-2 rounded-lg bg-base-2 p-1.5 shadow-lg ring-1 ring-[rgb(var(--border))]"
+        >
+          <button
+            ref={item}
+            role="menuitem"
+            title={title}
+            onClick={(e) => {
+              closeMore();
+              click(e);
+            }}
+            className="flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm text-fg hover:bg-base-3 focus:bg-base-3 focus:outline-none"
+          >
+            {icon} Fix with AI
+          </button>
+        </div>
+      )}
       {open &&
         createPortal(
           <div style={at} className="appear fixed z-40 w-80">

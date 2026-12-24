@@ -1,8 +1,8 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Kbd } from "./ui";
 
-/** What was just taken away, with a way back. The screen that shows it also listens for Z. */
-export default function UndoToast({ label, onUndo }: { label: string | null; onUndo: () => void }) {
+/** What was just taken away, with a way back. The screen that shows it also listens for Z. `z` is false while Z would undo something newer. */
+export default function UndoToast({ label, onUndo, z = true }: { label: string | null; onUndo: () => void; z?: boolean }) {
   return (
     <AnimatePresence>
       {label !== null && (
@@ -17,7 +17,7 @@ export default function UndoToast({ label, onUndo }: { label: string | null; onU
         >
           <span className="truncate">{label}</span>
           <button onClick={onUndo} className="flex shrink-0 items-center gap-2 rounded-md px-2 py-1 text-muted hover:bg-base-4 hover:text-fg">
-            Undo <Kbd>Z</Kbd>
+            Undo {z && <Kbd>Z</Kbd>}
           </button>
         </motion.div>
       )}

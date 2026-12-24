@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import html
 import re
 import time
@@ -16,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..agent import llm
 from ..agent.agent import system_prompt
+from ..integrations import buffer
 from ..integrations.client import ProviderError
 from ..logos import logo
 from ..models import Email, User
@@ -71,6 +74,52 @@ async def write(user: User, about: str, wanted: list[str]) -> list[dict[str, Any
     if not out:
         raise llm.NoAnswer("No posts came back")
     return out
+
+
+# ---- Posting ----
+# A second press after a slow answer must not post twice. The same post to the same account within a few minutes gets the
+# first one's answer. One that failed, or may have, isn't kept: trying that again is the founder's call.
+
+REPEAT_SECONDS = 600
+_now = time.monotonic
+_posted: dict[str, tuple[float, asyncio.Future[dict[str, Any]]]] = {}  # until when, and how it went. No end while it is on its way
+
+
+def _same(user_id: str, channel: str, text: str, when: datetime | None, queue: bool, picture: buffer.Picture | None) -> str:
+    timing = "queue" if queue else when.isoformat() if when else "now"
+    image = hashlib.sha256(picture.data).hexdigest() if picture else ""
+    return hashlib.sha256("\0".join([user_id, channel, timing, image, text]).encode()).hexdigest()
+
+
+async def post_once(user_id: str, posts: list[tuple[str, str]], when: datetime | None, queue: bool, picture: buffer.Picture | None) -> list[dict[str, Any]]:
+    """Posts what wasn't just posted. What was says so with "repeated"."""
+    for key in [k for k, (until, _) in _posted.items() if until < _now()]:
+        del _posted[key]
+    keys = [_same(user_id, channel, text, when, queue, picture) for channel, text in posts]
+    new = [(key, post) for key, post in zip(keys, posts, strict=True) if key not in _posted]
+    answers = [_posted[key][1] if key in _posted else None for key in keys]
+    mine = {key: asyncio.get_running_loop().create_future() for key, _ in new}
+    _posted.update({key: (float("inf"), answer) for key, answer in mine.items()})
+
+    async def send() -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        try:
+            results = await buffer.post(user_id, [post for _, post in new], when, queue, picture) if new else []
+            return results
+        finally:
+            by_channel = {r["channel"]: r for r in results}
+            for key, (channel, _) in new:
+                result = by_channel.get(channel) or {"channel": channel, "ok": False, "error": "It wasn't posted. Try again."}
+                mine[key].set_result(result)
+                if result["ok"]:
+                    _posted[key] = (_now() + REPEAT_SECONDS, mine[key])
+                else:
+                    del _posted[key]
+
+    # Goes on when the app stops waiting, so what happened is known when it asks again.
+    await asyncio.shield(asyncio.create_task(send()))
+    results = [await asyncio.shield(first) if first else mine[key].result() for key, first in zip(keys, answers, strict=True)]
+    return [{**r, "repeated": True} if first and r["ok"] else r for r, first in zip(results, answers, strict=True)]
 
 
 # ---- Press in the inbox ----

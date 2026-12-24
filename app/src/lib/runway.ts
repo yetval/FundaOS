@@ -1,4 +1,5 @@
 import type { Metrics } from "./api";
+import { relinkPart } from "./relink.ts";
 
 /*
  * How long the cash lasts. The Home panel and the runway page both use this, so they always agree.
@@ -27,6 +28,11 @@ export interface Plan {
 }
 
 export const EMPTY_PLAN: Plan = { hires: [], growth_pct: null, one_off: null, raise: null };
+
+/** What a saved plan can hold. The server has the same limits (api/app/routes/runway.py). */
+export const MAX_HIRES = 50;
+export const MAX_MONTHLY = 1e9;
+export const MAX_ONCE = 1e12;
 
 /** Past ten years a forecast says nothing, so everything stops there and says so. */
 export const CAP_MONTHS = 120;
@@ -86,6 +92,14 @@ export function dateAfter(months: number, today: Date): Date {
   return new Date(first.getFullYear(), first.getMonth(), 1 + Math.floor((months - rest - whole) * daysIn(first.getFullYear(), first.getMonth())));
 }
 
+/** How many of the hires tried on Home the plan doesn't have yet. Trying the same one twice doesn't make it two. */
+export function hiresToAdd(plan: Plan, tried: { hires?: number; cost?: number }, today: Date): number {
+  if (!tried.hires || !tried.cost) return 0;
+  const start = monthKey(today);
+  const there = plan.hires.filter((h) => h.start === start && h.monthly === tried.cost).length;
+  return Math.max(0, Math.min(tried.hires - there, MAX_HIRES - plan.hires.length));
+}
+
 // ---- The forecast ----
 
 export interface Forecast {
@@ -139,8 +153,10 @@ export function forecast(now: Now, plan: Plan, today: Date): Forecast {
 // ---- In words ----
 
 /** Where today's numbers come from, and what is missing from them. */
-export function runwaySource(m: Metrics): string {
+export function runwaySource(m: Metrics, sample = false): string {
+  if (sample) return "Sample bank data";
   if (m.cash_source === "mercury") return "Live from Mercury, from what you've been spending";
+  if (relinkPart(m.bank_error)) return "The numbers you entered, until Mercury is linked again";
   if (m.bank_error) return "Mercury didn't answer. These are the numbers you entered";
   if (m.error) return "Stripe didn't answer, so revenue counts as zero";
   return "From the numbers you entered";

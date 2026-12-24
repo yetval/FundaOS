@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Metrics } from "../src/lib/api.ts";
-import { dateAfter, effectText, EMPTY_PLAN, forecast, forecastText, monthKey, monthsAhead, round1, startingPoint, untilText, type Now, type Plan } from "../src/lib/runway.ts";
+import { dateAfter, effectText, EMPTY_PLAN, forecast, forecastText, hiresToAdd, MAX_HIRES, MAX_MONTHLY, MAX_ONCE, monthKey, monthsAhead, round1, startingPoint, untilText, type Now, type Plan } from "../src/lib/runway.ts";
 
 const today = new Date(2026, 11, 22);
 const demo: Now = { cash: 1_450_000, burn: 93_580, mrr: 18_420 };
@@ -13,6 +14,23 @@ test("the sample company matches Home: 15.5 months, 13.7 with one hire", () => {
   assert.equal(months(demo), 15.5);
   assert.equal(untilText(forecast(demo, EMPTY_PLAN, today), today), "Cash lasts until April 2028");
   assert.equal(months(demo, plan({ hires: [hire("2026-12")] })), 13.7);
+});
+
+test("a hire tried on Home is added once, however often it is carried over", () => {
+  const one = plan({ hires: [hire("2026-12")] });
+  assert.equal(hiresToAdd(EMPTY_PLAN, { hires: 1, cost: 12_000 }, today), 1);
+  assert.equal(hiresToAdd(one, { hires: 1, cost: 12_000 }, today), 0);
+  assert.equal(hiresToAdd(one, { hires: 3, cost: 12_000 }, today), 2);
+  assert.equal(hiresToAdd(one, { hires: 1, cost: 9_000 }, today), 1);
+  assert.equal(hiresToAdd(one, { hires: 60, cost: 9_000 }, today), 49);
+  assert.equal(hiresToAdd(one, {}, today), 0);
+});
+
+test("the app and the server allow the same plan", () => {
+  const server = readFileSync(new URL("../../api/app/routes/runway.py", import.meta.url), "utf8");
+  assert.equal(Number(server.match(/monthly: .*le=([\de]+)/)![1]), MAX_MONTHLY);
+  assert.equal(Number(server.match(/amount: .*le=([\de]+)/)![1]), MAX_ONCE);
+  assert.equal(Number(server.match(/hires: .*max_length=(\d+)/)![1]), MAX_HIRES);
 });
 
 test("steady burn is cash divided by burn, whatever day it is", () => {

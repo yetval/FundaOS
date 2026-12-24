@@ -15,8 +15,29 @@ export class ApiError extends Error {
   }
 }
 
+// How long to wait before saying so. Without an end, one lost answer would leave a screen loading for good.
+const READ_MS = 30_000;
+const WRITE_MS = 180_000; // writing a brief or answering a question can take an AI model a while
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const token = await getToken();
+  const reading = method === "GET";
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), reading ? READ_MS : WRITE_MS);
+  try {
+    return await answer<T>(method, path, body, token, stop.signal);
+  } catch (e) {
+    if (!stop.signal.aborted) throw e;
+    if (!reading) throw new ApiError(0, "The server took too long to answer. It may still have worked, so check before you try again.", "timeout");
+    // The same as not being reached: the top bar says so, and what is on screen loads again once it answers.
+    setReachable(false);
+    throw new ApiError(0, `The FundaOS server at ${apiUrl()} didn't answer`, "offline");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function answer<T>(method: string, path: string, body: unknown, token: string | null | undefined, signal: AbortSignal): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${apiUrl()}${path}`, {
@@ -26,18 +47,23 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
-  } catch {
+  } catch (e) {
+    if (signal.aborted) throw e;
     setReachable(false);
     revive();
     throw new ApiError(0, `Can't reach the FundaOS server at ${apiUrl()}`, "offline");
   }
   setReachable(true);
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch((e) => {
+    if (signal.aborted) throw e;
+    return {};
+  });
   if (!res.ok) {
     // A rejected field comes back as a list, each entry with its own message.
     const first = Array.isArray(data.detail) ? data.detail[0]?.msg : data.detail;
-    const detail = typeof first === "string" ? first : `Request failed (${res.status})`;
+    const detail = typeof first === "string" ? first : res.status >= 500 ? "FundaOS had a problem on its side. Your data is safe. Try again in a moment." : `Request failed (${res.status})`;
     throw new ApiError(res.status, detail, data.code, data.provider);
   }
   return data as T;
@@ -273,7 +299,8 @@ export interface MarketItem {
 
 export interface Market {
   agents: MarketItem[];
-  skills: (MarketItem & { topic: string })[];
+  /** `can` is what a skill does besides reading, such as "change payroll". Empty when its description doesn't say. */
+  skills: (MarketItem & { topic: string; can?: string })[];
   for_you: { id: string; why: string }[];
   stack: string[];
   /** False when the list is the one that came with the app. */
@@ -333,6 +360,14 @@ export interface PublishRequest {
   when: "now" | "queue" | "at";
   at?: string;
   picture?: { name: string; data: string };
+}
+
+export interface PostResult {
+  channel: string;
+  ok: boolean;
+  error: string | null;
+  /** The same post went out a moment ago, so it wasn't posted again. */
+  repeated?: boolean;
 }
 
 // ---- Raising, issues and leads ----
@@ -400,6 +435,8 @@ export interface Monitor {
   latency_ms: number | null;
   last_checked_at: string | null;
   uptime_24h: number | null;
+  /** How much of the last 24 hours it was watched. Checks only run while FundaOS does. Older servers leave it out. */
+  watched_24h_minutes?: number;
 }
 
 export interface IncidentLogEntry {
@@ -427,6 +464,8 @@ export interface BriefItem {
   kind: "email" | "metric" | "system" | "code" | "meeting" | "connect" | "other";
   priority: "high" | "medium" | "low";
   ref_id: string | null;
+  /** Every email in a line about several. */
+  refs?: string[];
 }
 
 export interface Brief {
@@ -435,6 +474,11 @@ export interface Brief {
   headline: string;
   items: BriefItem[];
   written_by: "ai" | "rules" | "ai_failed" | null;
+  /** What the brief looked at, in words such as "email". Null or left out by servers and briefs from before this was kept. */
+  checked?: string[] | null;
+  missing?: string[];
+  /** The names of the accounts that didn't answer. */
+  failed?: string[];
 }
 
 export interface InvestorUpdate {
@@ -454,6 +498,8 @@ export type Provider = "gmail" | "stripe" | "github" | "mercury" | "calendar";
 export interface KeyResult {
   status: "ok" | "rejected" | "unchecked";
   detail: string;
+  /** Said when the key can do more than read. */
+  warning?: string;
 }
 
 export type Connections = Record<Provider, { connected: boolean; via: string | null }>;
@@ -466,6 +512,8 @@ export interface ChatTurn {
   team?: TeamMember[];
   /** Not an answer: the server has no AI key. */
   needsKey?: boolean;
+  /** Put together from the founder's data without AI, and the page it comes from. */
+  lookedUp?: { to: string; label: string };
 }
 
 export interface MeetingPrep {
@@ -491,6 +539,18 @@ export interface AIPrep {
   watch_out: string | null;
 }
 
+/** What the server keeps for this account. */
+export interface StoredData {
+  emails: number;
+  briefs: number;
+  updates: number;
+  sites: number;
+  /** Names of the apps and AI companies with a key or a sign-in stored there. */
+  access: string[];
+  /** The database file, when the server is the founder's own. */
+  file: string | null;
+}
+
 // Minutes east of UTC, which is what the server expects.
 const tzOffset = () => -new Date().getTimezoneOffset();
 
@@ -499,6 +559,11 @@ const tzOffset = () => -new Date().getTimezoneOffset();
 export const api = {
   me: () => request<Me>("GET", "/me"),
   updateMe: (patch: Partial<Me>) => request<Me>("PATCH", "/me", patch),
+  myData: () => request<StoredData>("GET", "/me/data"),
+  /** Deletes the stored copy of the mail. Nothing changes in Gmail. */
+  deleteMyMail: () => request<{ deleted: number }>("DELETE", "/me/mail"),
+  /** Deletes the account and everything stored for it, keys and sign-ins included. */
+  deleteMe: () => request<{ ok: boolean }>("DELETE", "/me", { keys_too: true }),
   connections: () => request<{ providers: Connections; nango_enabled: boolean }>("GET", "/connections"),
   connectSession: (provider: Provider) =>
     request<{ connect_link: string; token: string }>("POST", "/connections/session", { provider }),
@@ -518,7 +583,7 @@ export const api = {
   email: (id: string) => request<EmailFull>("GET", `/inbox/${encodeURIComponent(id)}`),
   draft: (id: string, fix?: FixChanges) =>
     request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/draft`, fix && { fix }),
-  patchEmail: (id: string, patch: Partial<Pick<EmailFull, "draft" | "status" | "lane" | "snoozed_until">>) =>
+  patchEmail: (id: string, patch: Partial<Pick<EmailFull, "draft" | "draft_sources" | "status" | "lane" | "snoozed_until">>) =>
     request<EmailFull>("PATCH", `/inbox/${encodeURIComponent(id)}`, patch),
   rewrite: (id: string, text: string, how: "shorter" | "warmer" | "custom", instruction = "") =>
     request<{ text: string }>("POST", `/inbox/${encodeURIComponent(id)}/rewrite`, { text, how, instruction }),
@@ -535,6 +600,8 @@ export const api = {
   checkNow: () => request<{ checked: number }>("POST", "/systems/check"),
   incident: (id: number) => request<Incident>("GET", `/systems/incidents/${id}`),
   explainIncident: (id: number) => request<Incident>("POST", `/systems/incidents/${id}/summarize`),
+  /** Puts back an earlier explanation. */
+  restoreIncident: (id: number, summary: string) => request<Incident>("PATCH", `/systems/incidents/${id}`, { summary }),
 
   /** Today's brief. The server writes it on the first call of the founder's day, and only once. */
   brief: () => request<{ brief: Brief }>("POST", `/brief/today?tz_offset=${tzOffset()}`),
@@ -573,7 +640,7 @@ export const api = {
   watchFor: (words: string | null) => request<{ watch: string | null }>("PUT", "/media/watch", { words }),
   writePosts: (about: string, networks: string[]) => request<{ posts: { network: string; text: string; added: string[] }[] }>("POST", "/media/write", { about, networks }),
   /** Only the Post button calls this. */
-  publishPosts: (body: PublishRequest) => request<{ results: { channel: string; ok: boolean; error: string | null }[] }>("POST", "/media/post", body),
+  publishPosts: (body: PublishRequest) => request<{ results: PostResult[] }>("POST", "/media/post", body),
 
   raise: () => request<Raise>("GET", "/raise"),
   scanRaise: () => request<Raise>("POST", "/raise/scan"),

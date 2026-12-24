@@ -1,21 +1,23 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AiAccess, AiLoading, ModelPicker, useAi } from "../components/AiModels";
 import AppPicker from "../components/AppPicker";
 import LinkApps, { useApps } from "../components/LinkApps";
-import { Brand, Button, ErrorNote, fieldClass, Spinner } from "../components/ui";
+import { Brand, Button, ErrorNote, fieldClass, pickClass, Spinner } from "../components/ui";
 import { api, type BusinessType, type Metrics, type Role } from "../lib/api";
 import { useApp } from "../lib/app";
-import { runwaySource } from "../lib/runway";
+import { EMPTY_PLAN, forecast, forecastText, runwaySource, untilText } from "../lib/runway";
 import { usingLocal } from "../lib/server";
 import { cn, money, parseAmount, parseEmails } from "../lib/utils";
 import { BUSINESS_TYPES } from "../workspace/catalog";
 import { roleOf, ROLES } from "../workspace/roles";
 
-const STEPS = ["You", "Business", "Apps", "Link", "AI models", "Website", "Money", "Investors"] as const;
-type Step = (typeof STEPS)[number];
+const ALL = ["You", "Money", "Business", "Apps", "Link", "AI models", "Website", "Investors"] as const;
+type Step = (typeof ALL)[number];
+/** A new company sees its runway from two numbers first, then links apps. The other steps wait in Settings and on the screens that need them. */
+const FIRST: readonly Step[] = ["You", "Money", "Business", "Apps", "Link"];
 /** These have forms of their own, where Enter saves. */
 const OWN_FORMS: Step[] = ["Apps", "Link", "AI models"];
 
@@ -30,7 +32,7 @@ function Field({ label, children, hint }: { label: string; children: React.React
 }
 
 const input = fieldClass;
-const choice = (on: boolean) => cn("rounded-lg border px-3 py-2.5 text-left transition-colors", on ? "border-[rgb(var(--fg-3))] bg-base-3" : "border-transparent bg-base-2 hover:bg-base-3");
+const choice = (on: boolean) => cn("rounded-lg px-3 py-2.5 text-left transition-colors", pickClass(on), !on && "bg-base-2 hover:bg-base-3");
 
 /** For a step without a field of its own to start in. Kept outside, so it only runs when the step opens. */
 const startHere = (el: HTMLElement | null) => el?.focus();
@@ -47,9 +49,10 @@ function Title({ children }: { children: React.ReactNode }) {
 export default function Onboarding() {
   const { me, setMe, refreshMe, switchRole } = useApp();
   const navigate = useNavigate();
-  const again = Boolean(me?.onboarded);
+  const [again] = useState(Boolean(me?.onboarded)); // finishing the first run must not turn it into the longer one
+  const steps: readonly Step[] = again ? ALL : FIRST;
   const [step, setStep] = useState(0);
-  const [name, setName] = useState(me?.name || "");
+  const [name, setName] = useState(me?.name === "Founder" ? "" : me?.name || "");
   const [company, setCompany] = useState(me?.company_name || "");
   const [role, setRole] = useState<Role | null>(again ? roleOf(me) : (me?.role ?? null));
   const [business, setBusiness] = useState<BusinessType | null>(me?.business_type ?? null);
@@ -63,8 +66,8 @@ export default function Onboarding() {
   const [error, setError] = useState<Error | null>(null);
   const apps = useApps();
   const ai = useAi();
-  const at = STEPS[step];
-  const last = step === STEPS.length - 1;
+  const at = steps[step];
+  const last = step === steps.length - 1;
 
   const onTyped = useCallback((typed: boolean) => {
     setUnsaved(typed);
@@ -78,8 +81,10 @@ export default function Onboarding() {
 
   const save: Record<Step, () => Promise<unknown>> = {
     You: async () => {
+      if (!name.trim()) throw new Error("Add your name. Your replies are signed with it.");
+      if (!company.trim()) throw new Error("Add your company. It's in the subject of your investor update.");
       if (!role) throw new Error("Pick what you do. It decides what your home board shows.");
-      await update({ name, company_name: company });
+      await update({ name: name.trim(), company_name: company.trim() });
       if (again) await switchRole(role);
       else await update({ role });
     },
@@ -103,7 +108,7 @@ export default function Onboarding() {
     Investors: async () => {
       const { valid, invalid } = parseEmails(investors);
       if (invalid.length) throw new Error(`Check this email: ${invalid.join(", ")}`);
-      await update({ investor_emails: valid, onboarded: true });
+      await update({ investor_emails: valid });
     },
   };
 
@@ -113,9 +118,12 @@ export default function Onboarding() {
     setBusy(true);
     setError(null);
     try {
-      await save[at]();
-      if (to === "done") navigate("/", { replace: true });
-      else setStep(to);
+      // Leaving early skips the question on screen when it has no answer yet.
+      if (!(to === "done" && at === "Business" && !business)) await save[at]();
+      if (to === "done") {
+        if (!again) await update({ onboarded: true });
+        navigate("/", { replace: true });
+      } else setStep(to);
     } catch (e) {
       setError(e as Error);
     } finally {
@@ -142,8 +150,8 @@ export default function Onboarding() {
             </Button>
           )}
         </div>
-        <div className="mb-6 flex gap-1.5" {...(!again && { role: "progressbar", "aria-label": "Setup", "aria-valuemin": 1, "aria-valuemax": STEPS.length, "aria-valuenow": step + 1, "aria-valuetext": `Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}` })}>
-          {STEPS.map((s, i) => {
+        <div className="mb-6 flex gap-1.5" {...(!again && { role: "progressbar", "aria-label": "Setup", "aria-valuemin": 1, "aria-valuemax": steps.length, "aria-valuenow": step + 1, "aria-valuetext": `Step ${step + 1} of ${steps.length}: ${at}` })}>
+          {steps.map((s, i) => {
             const bar = cn("block h-1 rounded-full", i <= step ? "bg-fg" : "bg-base-3");
             return again ? (
               <button key={s} type="button" onClick={() => i !== step && void go(i)} aria-current={i === step ? "step" : undefined} className="group min-w-0 flex-1 text-left">
@@ -151,8 +159,9 @@ export default function Onboarding() {
                 <span className={cn("mt-1.5 block truncate text-2xs", i === step ? "text-fg" : "text-subtle group-hover:text-fg")}>{s}</span>
               </button>
             ) : (
-              <div key={s} className="flex-1">
+              <div key={s} className="min-w-0 flex-1">
                 <span className={bar} />
+                <span className={cn("mt-1.5 block truncate text-2xs", i === step ? "text-fg" : "text-subtle")}>{s}</span>
               </div>
             );
           })}
@@ -186,7 +195,7 @@ export default function Onboarding() {
                   </span>
                   <div className="mt-1.5 grid grid-cols-3 gap-2">
                     {ROLES.map((r) => (
-                      <button key={r.id} type="button" onClick={() => setRole(r.id)} aria-pressed={role === r.id} className={choice(role === r.id)}>
+                      <button key={r.id} type="button" onClick={() => { setRole(r.id); setError(null); }} aria-pressed={role === r.id} className={choice(role === r.id)}>
                         <div className="text-sm font-medium text-fg">{r.name}</div>
                         <div className="mt-0.5 text-xs leading-snug text-muted">{r.blurb}</div>
                       </button>
@@ -204,7 +213,7 @@ export default function Onboarding() {
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   {BUSINESS_TYPES.map((b) => (
-                    <button key={b.id} onClick={() => setBusiness(b.id)} aria-pressed={business === b.id} className={choice(business === b.id)}>
+                    <button key={b.id} onClick={() => { setBusiness(b.id); setError(null); }} aria-pressed={business === b.id} className={choice(business === b.id)}>
                       <div className="text-sm font-medium text-fg">{b.name}</div>
                       <div className="mt-0.5 text-xs leading-snug text-muted">{b.blurb}</div>
                     </button>
@@ -216,7 +225,7 @@ export default function Onboarding() {
               <>
                 <Title>Which apps do you use?</Title>
                 <p className="text-sm text-muted">Pick as many as you like. You link them on the next page, and can add more later in Settings.</p>
-                {apps.data ? <AppPicker apps={apps.data.apps} picked={picked} onChange={setPicked} /> : <Loading error={apps.error} />}
+                {apps.data ? <AppPicker apps={apps.data.apps} picked={picked} onChange={setPicked} /> : <Loading error={apps.error} retry={apps.load} />}
               </>
             )}
             {at === "Link" && (
@@ -224,6 +233,7 @@ export default function Onboarding() {
                 <Title>Link your apps.</Title>
                 <p className="text-sm text-muted">
                   Sign in, and your browser opens the app's own page. Some apps take a key instead, which is {usingLocal() ? "kept on this computer" : "kept on your server"}. FundaOS reads from them, and only sends email when you press Send. Skip any you want.
+                  {!again && " AI is off until you pick a company under AI models."}
                 </p>
                 {apps.data ? (
                   <LinkApps
@@ -234,21 +244,21 @@ export default function Onboarding() {
                     onTyped={onTyped}
                   />
                 ) : (
-                  <Loading error={apps.error} />
+                  <Loading error={apps.error} retry={apps.load} />
                 )}
               </>
             )}
             {at === "AI models" && (
               <>
                 <Title>Which AI should do the work?</Title>
-                <p className="text-sm text-muted">Sign in to one or more companies, or paste a key, then choose who does what. An Anthropic model can lead while a GPT model does the small work, or any other mix.</p>
+                <p className="text-sm text-muted">Skip this and nothing goes to an AI company. Turn it on, and FundaOS sends the company you pick each new email to sort, urgent ones to draft a reply, and the numbers a question or your brief needs.</p>
                 {ai.state ? (
                   <>
                     <ModelPicker state={ai.state} change={ai.change} />
                     <AiAccess state={ai.state} change={ai.change} onTyped={onTyped} />
                   </>
                 ) : (
-                  <AiLoading error={ai.error} />
+                  <AiLoading error={ai.error} retry={ai.load} />
                 )}
               </>
             )}
@@ -260,7 +270,7 @@ export default function Onboarding() {
                 </Field>
               </>
             )}
-            {at === "Money" && <Money cash={cash} setCash={setCash} expenses={expenses} setExpenses={setExpenses} toLink={() => { setPicked((p) => [...new Set([...p, "mercury"])]); setStep(STEPS.indexOf("Link")); }} />}
+            {at === "Money" && <Money cash={cash} setCash={setCash} expenses={expenses} setExpenses={setExpenses} toLink={() => { setPicked((p) => [...new Set([...p, "mercury"])]); setStep(again ? steps.indexOf("Link") : step + 1); }} />}
             {at === "Investors" && (
               <>
                 <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">Who gets your investor update?</h1>
@@ -272,10 +282,15 @@ export default function Onboarding() {
           </motion.div>
         </AnimatePresence>
         <ErrorNote error={error} className="mt-4" />
-        <div className="mt-8 flex justify-between">
-          <Button variant="ghost" onClick={back} disabled={step === 0 || busy}>
+        <div className="mt-8 flex items-center gap-2">
+          <Button variant="ghost" className="mr-auto" onClick={back} disabled={step === 0 || busy}>
             Back
           </Button>
+          {!again && step > 0 && !last && (
+            <Button variant="ghost" onClick={() => void go("done")} disabled={busy}>
+              Finish later
+            </Button>
+          )}
           <Button variant="primary" onClick={() => void go(next)} loading={busy}>
             {last ? (again ? "Done" : "Open FundaOS") : "Next"} <ArrowRight className="h-4 w-4" />
           </Button>
@@ -285,8 +300,8 @@ export default function Onboarding() {
   );
 }
 
-function Loading({ error }: { error: Error | null }) {
-  return error ? <ErrorNote error={error} /> : <Spinner />;
+function Loading({ error, retry }: { error: Error | null; retry: () => unknown }) {
+  return error ? <ErrorNote error={error} action={{ label: "Try again", run: () => void retry() }} /> : <Spinner />;
 }
 
 /** With a bank linked there is nothing to type. The two fields are for everyone else. */
@@ -299,6 +314,16 @@ function Money({ cash, setCash, expenses, setExpenses, toLink }: { cash: string;
       .then(setMetrics, () => undefined)
       .finally(() => setLoaded(true));
   }, []);
+  const today = useMemo(() => new Date(), []);
+  const typed = useMemo(() => {
+    try {
+      const [inBank, spent] = [parseAmount(cash, "Cash"), parseAmount(expenses, "Expenses")];
+      if (inBank === null || !spent) return null;
+      return forecast({ cash: inBank, burn: spent - (metrics?.mrr ?? 0), mrr: metrics?.mrr ?? null }, EMPTY_PLAN, today);
+    } catch {
+      return null; // half typed. Saving says what is wrong with it
+    }
+  }, [cash, expenses, metrics, today]);
   if (!loaded) return <Spinner />;
   if (metrics?.cash_source === "mercury") {
     return (
@@ -316,10 +341,11 @@ function Money({ cash, setCash, expenses, setExpenses, toLink }: { cash: string;
     <>
       <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">How long will your cash last?</h1>
       <p className="text-sm text-muted">
-        <button type="button" onClick={toLink} className="text-fg underline underline-offset-4">
-          Link Mercury
-        </button>{" "}
-        and runway follows what you really spend. With another bank, type two numbers. Leave both empty to skip.
+        With Mercury,{" "}
+        <button type="button" onClick={toLink} className="hit text-fg underline underline-offset-4">
+          skip this and link it
+        </button>
+        . Runway then follows what you really spend. With another bank, type two numbers. Leave both empty to skip.
       </p>
       <Field label="Cash in the bank (USD)">
         <input className={input} value={cash} onChange={(e) => setCash(e.target.value)} placeholder="1,200,000" inputMode="decimal" autoFocus />
@@ -327,6 +353,14 @@ function Money({ cash, setCash, expenses, setExpenses, toLink }: { cash: string;
       <Field label="Monthly expenses (USD)" hint="If your sales don't go through Stripe, take what you earn in a month off this.">
         <input className={input} value={expenses} onChange={(e) => setExpenses(e.target.value)} placeholder="85,000" inputMode="decimal" />
       </Field>
+      <div role="status" className="min-h-14">
+        {typed && (
+          <>
+            <div className="tabular text-3xl font-medium tracking-[-0.03em] text-fg">{forecastText(typed)}</div>
+            <div className="text-sm text-muted">{untilText(typed, today)}, if nothing changes.</div>
+          </>
+        )}
+      </div>
     </>
   );
 }

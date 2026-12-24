@@ -15,7 +15,7 @@ from ..integrations import github, gmail, key_check, nango
 from ..integrations.apps import APPS
 from ..integrations.client import _integration_key, connection_status
 from ..models import User
-from ..services import meetings
+from ..services import meetings, stored
 from ..services.metrics import business_metrics
 from ..integrations.client import NotConnected, ProviderError
 
@@ -93,6 +93,33 @@ async def update_me(patch: ProfilePatch, user: User = Depends(current_user), db:
     db.add(user)
     await db.commit()
     return user_out(user)
+
+
+# ---- What is stored about the founder ----
+
+
+@router.get("/me/data")
+async def my_data(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """How much is stored for this account, and where. Names of linked apps, never their keys."""
+    return await stored.overview(db, user)
+
+
+@router.delete("/me/mail")
+async def delete_my_mail(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Delete the stored copy of the mail. Nothing changes in Gmail itself."""
+    return {"deleted": await stored.forget_mail(db, user)}
+
+
+class Forget(BaseModel):
+    # Has to be said in so many words, so no caller deletes keys without knowing it does.
+    keys_too: Literal[True]
+
+
+@router.delete("/me")
+async def delete_me(_: Forget, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Delete this account and everything stored for it, with the keys and sign-ins saved in the app."""
+    await stored.forget_everything(db, user)
+    return {"ok": True}
 
 
 @router.get("/connections")

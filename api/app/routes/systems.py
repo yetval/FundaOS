@@ -43,6 +43,7 @@ async def overview(user: User = Depends(current_user), db: AsyncSession = Depend
         )
     ).scalars().all()
     names = {m.id: m.name for m in monitors}
+    up = {m.id: await uptime.uptime(db, m.id) for m in monitors}
     return {
         "monitors": [
             {
@@ -52,7 +53,9 @@ async def overview(user: User = Depends(current_user), db: AsyncSession = Depend
                 "status": m.last_status,
                 "latency_ms": m.last_latency_ms,
                 "last_checked_at": m.last_checked_at.isoformat() if m.last_checked_at else None,
-                "uptime_24h": await uptime.uptime_pct(db, m.id),
+                "uptime_24h": up[m.id][0],
+                # Checks only run while FundaOS does. The app says so when this is much less than a day.
+                "watched_24h_minutes": up[m.id][1],
             }
             for m in monitors
         ],
@@ -127,6 +130,20 @@ async def _incident(db: AsyncSession, user: User, incident_id: int) -> Incident:
 @router.get("/incidents/{incident_id}")
 async def get_incident(incident_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     i = await _incident(db, user, incident_id)
+    m = await db.get(Monitor, i.monitor_id)
+    return incident_out(i, {i.monitor_id: m.name if m else "?"}, full=True)
+
+
+class IncidentIn(BaseModel):
+    summary: str = Field(min_length=1, max_length=8000)
+
+
+@router.patch("/incidents/{incident_id}")
+async def edit_incident(incident_id: int, body: IncidentIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Puts back the explanation the founder had, when a new one is worse."""
+    i = await _incident(db, user, incident_id)
+    i.summary = body.summary
+    await db.commit()
     m = await db.get(Monitor, i.monitor_id)
     return incident_out(i, {i.monitor_id: m.name if m else "?"}, full=True)
 

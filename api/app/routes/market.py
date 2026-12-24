@@ -37,7 +37,7 @@ async def get_market(user: User = Depends(current_user), db: AsyncSession = Depe
     stack = list(user.stack or [])
     return {
         "agents": [{**a, "logo": logo(a["logo"])} for a in market.AGENTS],
-        "skills": [{**{k: s[k] for k in ("id", "name", "maker", "about", "topic", "url")}, "logo": market.picture(s)} for s in skills],
+        "skills": [{**{k: s[k] for k in ("id", "name", "maker", "about", "topic", "url")}, "logo": market.picture(s), "can": market.can_change(s)} for s in skills],
         "for_you": market.for_you(user.role or "ceo", user.business_type, await _linked(db, user), skills, set(stack)),
         "stack": stack,
         "live": live,

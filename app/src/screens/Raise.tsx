@@ -1,13 +1,17 @@
 import { Plus, RefreshCw, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bone, Button, Card, CardTitle, ErrorNote, PageHeader } from "../components/ui";
+import UndoToast from "../components/UndoToast";
 import { api, isOffline, type Investor, type Raise as RaiseData, type Round, type Stage } from "../lib/api";
+import { useApp } from "../lib/app";
+import { useKeys } from "../lib/keys";
 import { dateAfter, EMPTY_PLAN, forecast, forecastText, monthKey, startingPoint } from "../lib/runway";
 import { settingsLink } from "../lib/settings";
 import { useAsync } from "../lib/useAsync";
 import { cn, money, parseAmount, timeAgo } from "../lib/utils";
 import { openInvestors, useRaise } from "../workspace/panels/RolePanels";
+import { LONG_UNDO_MS } from "../workspace/undo";
 
 const ROUNDS: Round[] = ["Pre-seed", "Seed", "Series A", "Series B", "Series C", "Bridge"];
 const STAGES: { id: Stage; name: string }[] = [
@@ -21,21 +25,21 @@ const STAGES: { id: Stage; name: string }[] = [
 // A round rarely closes in less than half a year, so that much cash should be left when it starts.
 const MONTHS_TO_RAISE = 6;
 
-const field = "h-8 rounded-md bg-base-3 px-2 text-sm text-fg outline-none placeholder:text-subtle focus:ring-1 focus:ring-[rgb(var(--ring))]";
+const field = "h-8 rounded-md border border-edge bg-transparent px-2 text-sm text-fg outline-none placeholder:text-subtle focus:ring-1 focus:ring-[rgb(var(--ring))]";
 
 /** Where a value comes from, so nobody has to trust it blindly. */
-function Origin({ of, reset }: { of: RaiseData["round"] | RaiseData["target"]; reset: () => void }) {
+function Origin({ of, reset, noMail }: { of: RaiseData["round"] | RaiseData["target"]; reset: () => void; noMail: boolean }) {
   if (of.by === "you")
     return (
       <span>
         Set by you.{" "}
-        <button onClick={reset} className="underline underline-offset-2 hover:text-fg">
+        <button onClick={reset} className="hit underline underline-offset-2 hover:text-fg">
           Use what's in the email
         </button>
       </span>
     );
   if (of.from) return <span>From {of.from.who}'s email{of.from.at ? `, ${timeAgo(of.from.at)}` : ""}</span>;
-  return <span>{of.value === null ? "Not found in your email" : "From your email"}</span>;
+  return <span>{of.value !== null ? "From your email" : noMail ? "" : "Not found in your email"}</span>;
 }
 
 /** An amount that saves when the field is left, not on every key. */
@@ -72,6 +76,7 @@ function Amount({ value, label, onSave, className }: { value: number | null; lab
 
 export default function Raise() {
   const navigate = useNavigate();
+  const { me, chatOpen, commandOpen } = useApp();
   const { data, setData, error, scan, scanning, problem, noMail } = useRaise();
   const metrics = useAsync("metrics", () => api.metrics());
   const [saveError, setSaveError] = useState<Error | null>(null);
@@ -89,12 +94,30 @@ export default function Raise() {
     }
   }
 
+  // Taken off the list, newest last. Each can come back for a while, with its stage and amount as they were.
+  const [removed, setRemoved] = useState<{ email: string; who: string }[]>([]);
+  const timers = useRef<number[]>([]);
+  useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
+  const last = removed[removed.length - 1];
+
+  async function remove(i: Investor) {
+    if (!(await save(() => api.changeInvestor({ email: i.email, hidden: true })))) return;
+    const gone = { email: i.email, who: i.name || i.email };
+    setRemoved((all) => [...all, gone]);
+    timers.current.push(window.setTimeout(() => setRemoved((all) => all.filter((r) => r !== gone)), LONG_UNDO_MS));
+  }
+
+  async function putBack() {
+    if (last && (await save(() => api.changeInvestor({ email: last.email, hidden: false })))) setRemoved((all) => all.filter((r) => r !== last));
+  }
+  useKeys({ z: () => void putBack() }, !chatOpen && !commandOpen);
+
   if (!data) {
     return (
       <div>
         <PageHeader title="Raise" />
         <div className="mx-8 max-w-xl">
-          {error ? <ErrorNote error={isOffline(error) ? "Your raise shows up here when the server is back." : error} /> : <Bone className="h-40 w-full rounded-lg" />}
+          {error ? <ErrorNote error={isOffline(error) ? "Your raise shows up here when the server is back." : error} /> : <Card className="appear-late space-y-4 p-6"><Bone className="w-32" /><Bone className="w-2/3" /><Bone className="w-1/2" /></Card>}
         </div>
       </div>
     );
@@ -110,17 +133,19 @@ export default function Raise() {
     <div className="pb-16">
       <PageHeader
         title="Raise"
-        subtitle={scanning ? "Reading your investor emails…" : data.scanned_at ? `Read from your email ${timeAgo(data.scanned_at)}` : undefined}
+        subtitle={scanning ? "Reading your investor emails…" : noMail ? undefined : data.scanned_at ? `Read from ${me?.server?.demo_mode ? "sample" : "your"} email ${timeAgo(data.scanned_at)}` : undefined}
         actions={
-          <Button onClick={() => void scan()} loading={scanning}>
-            {!scanning && <RefreshCw className="h-3.5 w-3.5" />} Read my email again
-          </Button>
+          !noMail && (
+            <Button onClick={() => void scan()} loading={scanning}>
+              {!scanning && <RefreshCw className="h-3.5 w-3.5" />} Read my email again
+            </Button>
+          )
         }
       />
-      <div className="mx-8 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="mx-8 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="grid min-w-0 gap-4">
           {noMail && (
-            <Card className="p-5">
+            <Card className="p-6">
               <p className="mb-3 max-w-lg text-sm leading-relaxed text-muted">Link Gmail, and FundaOS finds your investors, the round and where each conversation stands. Until then you can add them by hand.</p>
               <Button variant="primary" onClick={() => navigate(settingsLink("gmail"))}>
                 Link Gmail
@@ -128,8 +153,8 @@ export default function Raise() {
             </Card>
           )}
           <ErrorNote error={saveError ?? problem} />
-          <Card className="py-5">
-            <div className="flex items-center justify-between pl-6 pr-4">
+          <Card className="py-6">
+            <div className="flex items-center justify-between pl-6 pr-3">
               <CardTitle>Who is likely to invest</CardTitle>
               <Button variant="ghost" onClick={() => setAdding(!adding)} aria-expanded={adding}>
                 <Plus className="h-3.5 w-3.5" /> Add an investor
@@ -139,7 +164,7 @@ export default function Raise() {
             {open.length === 0 && <p className="px-6 pt-3 text-sm text-subtle">{scanning ? "Looking through your email…" : "No investors yet. They show up here when they write to you."}</p>}
             <ul className="mt-2 px-3">
               {open.map((i) => (
-                <InvestorRow key={i.email} investor={i} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
+                <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
               ))}
             </ul>
             <p className="px-6 pt-3 text-xs leading-relaxed text-subtle">
@@ -147,13 +172,13 @@ export default function Raise() {
             </p>
           </Card>
           {passed.length > 0 && (
-            <Card className="py-5">
+            <Card className="py-6">
               <div className="px-6">
                 <CardTitle>Passed this time</CardTitle>
               </div>
               <ul className="mt-2 px-3">
                 {passed.map((i) => (
-                  <InvestorRow key={i.email} investor={i} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
+                  <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
                 ))}
               </ul>
             </Card>
@@ -172,14 +197,14 @@ export default function Raise() {
             </select>
           </label>
           <p className="mt-1 text-xs text-subtle">
-            <Origin of={data.round} reset={() => void save(() => api.changeRaise({ round: null }))} />
+            <Origin noMail={noMail} of={data.round} reset={() => void save(() => api.changeRaise({ round: null }))} />
           </p>
           <div className="mt-4 text-xs text-subtle">
             Target
             <Amount value={data.target.value} label="Target" onSave={(target) => void save(() => api.changeRaise({ target }))} className="mt-1 block w-full" />
           </div>
           <p className="mt-1 text-xs text-subtle">
-            <Origin of={data.target} reset={() => void save(() => api.changeRaise({ target: null }))} />
+            <Origin noMail={noMail} of={data.target} reset={() => void save(() => api.changeRaise({ target: null }))} />
           </p>
 
           <div className="mt-7">
@@ -209,45 +234,54 @@ export default function Raise() {
                     : `A round often takes six months, so start by ${dateAfter(left.months - MONTHS_TO_RAISE, today).toLocaleDateString(undefined, { month: "long", year: "numeric" })}.`}
                 </p>
               )}
-              <button onClick={() => navigate("/runway")} className="text-xs text-muted underline underline-offset-4 hover:text-fg">
+              <button onClick={() => navigate("/runway")} className="hit text-xs text-muted underline underline-offset-4 hover:text-fg">
                 Plan it on the runway page
               </button>
             </div>
           )}
         </Card>
       </div>
+      <UndoToast label={last ? `${last.who} removed` : null} onUndo={() => void putBack()} />
     </div>
   );
 }
 
 type Patch = Omit<Parameters<typeof api.changeInvestor>[0], "email">;
 
-function InvestorRow({ investor: i, onChange }: { investor: Investor; onChange: (patch: Patch) => void }) {
+function InvestorRow({ investor: i, onChange, onRemove }: { investor: Investor; onChange: (patch: Patch) => void; onRemove: () => void }) {
   const navigate = useNavigate();
   const who = i.name || i.email;
   return (
-    <li className="group/row flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl py-2.5 pl-3 pr-1 transition-colors duration-150 focus-within:bg-base-3 hover:bg-base-3">
+    <li className="group/row flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl px-3 py-2.5 transition-colors duration-150 row-hover">
       <div className="min-w-48 flex-1">
         <div className="truncate text-sm font-medium text-fg" title={i.email}>
           {who}
           {i.firm && <span className="font-normal text-subtle"> · {i.firm}</span>}
         </div>
-        <div className="truncate text-xs text-subtle" title={i.next_step ?? i.last?.subject ?? undefined}>
+        <div className="flex gap-1 text-xs text-subtle" title={i.next_step ?? i.last?.subject ?? undefined}>
           {i.last ? (
-            <button onClick={() => navigate(`/inbox?id=${encodeURIComponent(i.last!.id)}`)} title="Open the email" className="hover:text-fg hover:underline hover:underline-offset-4">
+            <button onClick={() => navigate(`/inbox?id=${encodeURIComponent(i.last!.id)}`)} title="Open the email" className="-my-[3px] min-w-0 truncate py-[3px] text-left hover:text-fg hover:underline hover:underline-offset-4">
               {i.next_step ? `Next: ${i.next_step}` : (i.last.subject ?? "No subject")}
             </button>
-          ) : i.next_step ? (
-            `Next: ${i.next_step}`
           ) : (
-            i.email
+            <span className="min-w-0 truncate">{i.next_step ? `Next: ${i.next_step}` : i.email}</span>
           )}
-          {i.last?.at && ` · ${timeAgo(i.last.at)}`}
+          {i.last?.at && <span className="shrink-0">· {timeAgo(i.last.at)}</span>}
         </div>
       </div>
-      <span className="w-20 text-xs text-muted">{i.stage === "passed" || i.stage === "committed" ? "" : i.likelihood}</span>
-      {i.stage === "committed" && <Amount value={i.amount ?? null} label={`Amount from ${who}`} onSave={(amount) => onChange({ amount: amount ?? 0 })} className="w-28 text-right" />}
-      {i.stage !== "committed" && <span aria-hidden className="hidden w-28 lg:block" />}
+      <button
+        onClick={onRemove}
+        title="Not an investor"
+        aria-label={`${who} is not an investor`}
+        className="rounded-md p-1.5 text-subtle opacity-0 hover:bg-base-4 hover:text-fg focus-visible:opacity-100 group-hover/row:opacity-100"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+      {i.stage === "committed" ? (
+        <Amount value={i.amount ?? null} label={`Amount from ${who}`} onSave={(amount) => onChange({ amount: amount ?? 0 })} className="w-28 text-right" />
+      ) : (
+        <span className="w-28 px-2 text-right text-xs text-muted">{i.stage === "passed" ? "" : i.likelihood}</span>
+      )}
       <select value={i.stage} onChange={(e) => onChange({ stage: e.target.value as Stage })} aria-label={`Stage of ${who}`} className={cn(field, "w-36")}>
         {STAGES.map((s) => (
           <option key={s.id} value={s.id}>
@@ -255,14 +289,6 @@ function InvestorRow({ investor: i, onChange }: { investor: Investor; onChange: 
           </option>
         ))}
       </select>
-      <button
-        onClick={() => onChange({ hidden: true })}
-        title="Not an investor"
-        aria-label={`${who} is not an investor`}
-        className="rounded-md p-1.5 text-subtle opacity-0 hover:bg-base-4 hover:text-fg focus-visible:opacity-100 group-hover/row:opacity-100"
-      >
-        <X className="h-3.5 w-3.5" />
-      </button>
     </li>
   );
 }

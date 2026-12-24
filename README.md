@@ -10,7 +10,7 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | Customizable home | Boards of cards you add, drag, resize, rename, copy and remove, with undo. Make one board or several, and switch in one click. Track your own to-dos and numbers. Pick your kind of business and it starts with the cards that fit (SaaS, dev tools, AI, marketplace, e-commerce, hardware, services) | Everything |
 | Terminal card | A real terminal inside the app. One click starts Claude Code, Codex, Gemini CLI or a shell in any folder, using the tools and sign-ins already on your computer. Keeps running while you switch screens | Your computer |
 | Morning brief | Ranked list of what needs you today, with your meetings and what changed since the last one. Written for your local day by the time you open the app, and again on demand | Everything |
-| Smart inbox | Triages email into Urgent / Reply / FYI, drafts replies with Stripe and GitHub context, sends on approval (⌘↵). Snooze (S), search all mail (/), see what was sent, and reword a draft in one click | Gmail |
+| Smart inbox | Triages email into Urgent / Reply / FYI, drafts replies with Stripe and GitHub context, sends on approval (⌘↵). Snooze (S), search the mail FundaOS has synced (/), see every shortcut (?), see what was sent, and reword a draft in one click | Gmail |
 | Command bar (⌘K) | Ask anything about the business; the agent calls tools and cites sources | Everything |
 | Revenue card | MRR and weekly change, new customers, churn, runway | Stripe + your cash number |
 | Automated runway | Cash across your Mercury accounts, what you spend in an average month, and where that is heading over the next six. The runway page plans hires, growth, one-off costs and a raise month by month | Mercury |

@@ -12,6 +12,7 @@ from ..models import User
 
 router = APIRouter(tags=["runway"])
 
+# The app has the same limits, so a plan it accepts can always be saved (app/src/lib/runway.ts).
 MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
 
 

@@ -144,6 +144,34 @@ def picture(skill: dict[str, Any]) -> str:
     return logo(ours) if ours else f"https://github.com/{skill['owner']}.png?size=80"
 
 
+# ---- What a skill can change ----
+
+# Read from the skill's own description, the weightiest first. Nothing is said when the description doesn't.
+_DOES = r"(?:updat(?:e|es|ing)|edit(?:s|ing)?|manag(?:e|es|ing)|modify(?:ing)?|delet(?:e|es|ing)|deploy(?:s|ing)?|configur(?:e|es|ing)|provision(?:s|ing)?|import(?:s|ing)?)"
+_RECORDS = (
+    "issues|pull requests|tasks|contacts|campaigns|deals|records|documents|pages|databases|bases|designs|orders|invoices|tickets|boards|audiences|experiments"
+)
+_THINGS = f"{_RECORDS}|deployments|domains|projects|sites|apps|infrastructure|repositories|customers|products|assets|clusters"
+_CHANGES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bpayroll\b[^.;:]{0,40}\bchanges\b|\brun(?:s|ning)? payroll\b", re.I), "change payroll"),
+    (re.compile(r"\bbuy\b", re.I), "spend money"),
+    (re.compile(r"\b(?:schedul|publish)(?:e|es|ing)? (?:\w+ ){0,2}posts\b", re.I), "publish posts"),
+    (re.compile(r"\bsend(?:s|ing)? (?:and receive )?(?:\w+ )?e?mails?\b", re.I), "send email"),
+)
+# "Create an app" is often new code on this computer, so creating only counts for things that live in an account.
+_CHANGES_THINGS = re.compile(rf"\b{_DOES}\b[^.;:]{{0,50}}?\b({_THINGS})\b|\bcreat(?:e|es|ing)\b[^.;:]{{0,20}}?\b({_RECORDS})\b", re.I)
+
+
+def can_change(skill: dict[str, Any]) -> str:
+    """What a skill can do besides reading, such as "change payroll". Empty when its description doesn't say."""
+    about = skill["about"]
+    for words, does in _CHANGES:
+        if words.search(about):
+            return does
+    found = _CHANGES_THINGS.search(about)
+    return f"change your {(found[1] or found[2]).lower()}" if found else ""
+
+
 # ---- What fits this founder ----
 
 OFFICIAL, ANTHROPIC = "claude-plugins-official", "anthropic-agent-skills"

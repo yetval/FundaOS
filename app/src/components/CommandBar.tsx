@@ -1,55 +1,66 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, Blocks, Bot, Gauge, Handshake, Inbox, LayoutDashboard, ListRestart, type LucideIcon, Mail, Megaphone, PanelsTopLeft, PenLine, Plus, Search, Send, Settings, Sparkles, Store, UserRound } from "lucide-react";
+import { Activity, Blocks, Cpu, Gauge, Handshake, Inbox, Keyboard, LayoutDashboard, ListRestart, type LucideIcon, Mail, Megaphone, MessageSquare, Moon, PanelsTopLeft, PenLine, Plus, Search, Send, Settings, Store, Sun, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { Role } from "../lib/api";
 import { useApp } from "../lib/app";
-import { matches, order } from "../lib/commands";
+import { matches, order, start } from "../lib/commands";
 import { useDialogFocus } from "../lib/dialog";
 import { useInbox } from "../lib/inbox";
+import { canLookUp } from "../lib/lookup";
 import { navFor, PAGES } from "../lib/nav";
+import { setDark, useDark } from "../lib/theme";
 import { cn, modKey } from "../lib/utils";
 import { toBoards } from "../workspace/boards";
 import { ROLES, roleDef, roleOf } from "../workspace/roles";
 import { saver } from "../workspace/saver";
 import { Kbd } from "./ui";
 
-const ICONS: Record<string, LucideIcon> = { "/": LayoutDashboard, "/inbox": Inbox, "/systems": Activity, "/updates": Send, "/runway": Gauge, "/raise": Handshake, "/models": Bot, "/market": Store, "/media": Megaphone };
+const ICONS: Record<string, LucideIcon> = { "/": LayoutDashboard, "/inbox": Inbox, "/systems": Activity, "/updates": Send, "/runway": Gauge, "/raise": Handshake, "/models": Cpu, "/market": Store, "/media": Megaphone };
 
 interface Command {
   label: string;
-  to: string;
   icon: LucideIcon;
+  /** What typing finds it by, when that is more than the label. */
+  find?: string;
+  to?: string;
+  run?: () => void;
   keys?: string;
   /** Opens this role's view first. */
   role?: Role;
 }
 
-const COMMANDS: Command[] = [
-  { label: "Draft this month's investor update", to: "/updates?new=1", icon: PenLine },
+const ACTIONS: Command[] = [
   { label: "Add a card to Home", to: "/?add=1", icon: Plus },
   { label: "New board", to: "/?newboard=1", icon: PanelsTopLeft },
+  { label: "Draft this month's investor update", to: "/updates?new=1", icon: PenLine },
   { label: "Link more apps", to: "/settings?open=apps", icon: Blocks },
+];
+const LAST_ACTIONS: Command[] = [
+  // Shell shows the list of them.
+  { label: "Keyboard shortcuts", run: () => window.dispatchEvent(new Event("fundaos:shortcuts")), icon: Keyboard },
   { label: "Go through setup again", to: "/setup", icon: ListRestart },
-  { label: "Open Settings", to: "/settings", icon: Settings, keys: "," },
 ];
 
 /** Every screen, first the ones in this role's top bar, which have a shortcut. */
 function pages(role: Role): Command[] {
   const nav = navFor(role);
-  return [...nav, ...PAGES.filter((p) => !nav.includes(p))].map((p) => {
+  const all = [...nav, ...PAGES.filter((p) => !nav.includes(p))].map((p) => {
     const at = nav.indexOf(p);
-    return { label: `Go to ${p.label}`, to: p.to, icon: ICONS[p.to], keys: at < 0 ? undefined : String(at + 1) };
+    return { label: p.label, find: `Go to ${p.label}`, to: p.to, icon: ICONS[p.to], keys: at < 0 ? undefined : String(at + 1) };
   });
+  return [...all, { label: "Settings", find: "Go to open Settings", to: "/settings", icon: Settings, keys: "," }];
 }
 
-type Option = (Command & { kind: "nav" }) | { kind: "mail"; label: string; to: string; icon: LucideIcon } | { kind: "ask"; label: string; icon: LucideIcon };
+type Option = (Command & { kind: "page" | "action" }) | { kind: "mail"; label: string; to: string; icon: LucideIcon } | { kind: "ask"; label: string; icon: LucideIcon };
 
-const HEADING = { nav: "Go to", mail: "Mail", ask: "Ask" };
+const HEADING = { page: "Go to", action: "Actions", mail: "Mail", ask: "Ask" };
 
 export default function CommandBar() {
   const { me, switchRole, commandOpen, setCommandOpen, ask } = useApp();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const dark = useDark();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const [problem, setProblem] = useState("");
@@ -64,20 +75,22 @@ export default function CommandBar() {
     const q = query.trim().toLowerCase();
     // Read when the bar opens, so a board made a moment ago is there before it is saved.
     const saved = commandOpen && me ? saver.current(me) : null;
-    const boards = saved ? toBoards(saved).boards : [];
+    const { boards, active } = saved ? toBoards(saved) : { boards: [], active: "" };
     const role = roleOf(me);
-    const switches: Command[] = boards.length > 1 ? boards.map((b) => ({ label: `Open board: ${b.name}`, to: `/?board=${encodeURIComponent(b.id)}`, icon: LayoutDashboard })) : [];
+    const others = boards.length > 1 ? boards.filter((b) => pathname !== "/" || b.id !== active) : [];
+    const switches: Command[] = others.map((b) => ({ label: `${b.name} board`, find: `Open board: ${b.name}`, to: `/?board=${encodeURIComponent(b.id)}`, icon: LayoutDashboard }));
     const views: Command[] = ROLES.filter((r) => r.id !== role).map((r) => ({ label: `Switch to the ${r.name} view`, to: "/", icon: UserRound, role: r.id }));
-    const commands = [...pages(role), ...switches, ...COMMANDS, ...views].filter((c) => !q || matches(c.label, q)).map((c) => ({ kind: "nav" as const, ...c }));
-    const mail = (q ? inbox ?? [] : [])
+    const theme: Command = { label: dark ? "Use the light theme" : "Use the dark theme", find: `Use the ${dark ? "light" : "dark"} theme appearance mode`, run: () => setDark(!dark), icon: dark ? Sun : Moon };
+    const places = [...pages(role), ...switches].map((c) => ({ kind: "page" as const, ...c }));
+    const actions = [...ACTIONS, ...views, theme, ...LAST_ACTIONS].map((c) => ({ kind: "action" as const, ...c }));
+    const asking = (label: string) => ({ kind: "ask" as const, label, icon: MessageSquare });
+    if (!q) return start<Option, Command & { kind: "page" }, Option>(pathname, { ask: roleDef(role).questions.map(asking), pages: places, actions });
+    const mail = (inbox ?? [])
       .filter((e) => matches(`${e.from_name ?? ""} ${e.from_email ?? ""} ${e.subject ?? ""}`, q))
       .slice(0, 5)
       .map((e) => ({ kind: "mail" as const, label: `${e.from_name || e.from_email}: ${e.subject || "(no subject)"}`, to: `/inbox?id=${encodeURIComponent(e.id)}`, icon: Mail }));
-    const asks = q
-      ? [{ kind: "ask" as const, label: query.trim(), icon: Sparkles }]
-      : roleDef(role).questions.map((s) => ({ kind: "ask" as const, label: s, icon: Sparkles }));
-    return q ? order<Option>(q, { commands, mail, ask: asks }) : [...commands, ...asks];
-  }, [query, commandOpen, me, inbox]);
+    return order<Option>(q, { commands: [...places, ...actions].filter((c) => matches(c.find ?? c.label, q)), mail, ask: [asking(query.trim())] });
+  }, [query, commandOpen, me, inbox, pathname, dark]);
 
   useEffect(() => {
     if (commandOpen) {
@@ -100,12 +113,12 @@ export default function CommandBar() {
   function run(i: number) {
     const opt = options[i];
     if (!opt) return;
-    if (opt.kind === "nav" && opt.role) {
+    if (opt.kind === "action" && opt.role) {
       setProblem("");
       void switchRole(opt.role).then(
         () => {
           setCommandOpen(false);
-          navigate(opt.to);
+          navigate("/");
         },
         (e: Error) => setProblem(e.message),
       );
@@ -113,7 +126,8 @@ export default function CommandBar() {
     }
     setCommandOpen(false);
     if (opt.kind === "ask") void ask(opt.label);
-    else navigate(opt.to);
+    else if (opt.kind === "action" && opt.run) opt.run();
+    else if (opt.to) navigate(opt.to);
   }
 
   function onKey(e: React.KeyboardEvent) {
@@ -177,13 +191,14 @@ export default function CommandBar() {
             <div ref={listRef} id="command-options" role="listbox" aria-label="Commands" className="max-h-[56vh] overflow-y-auto p-2">
               {options.map((opt, i) => {
                 const Icon = opt.icon;
+                const keys = "keys" in opt ? opt.keys : undefined;
                 const heading = i === 0 || options[i - 1].kind !== opt.kind;
                 return (
                   <div key={`${opt.kind}-${i}`} role="presentation">
                   {heading && (
                     <div role="presentation" className={cn("px-3 pb-1 text-xs text-subtle", i === 0 ? "pt-1" : "pt-3")}>
                       {HEADING[opt.kind]}
-                      {opt.kind === "ask" && aiOff && ". Answers need an AI model, which you set up under AI models"}
+                      {opt.kind === "ask" && query && aiOff && !canLookUp(opt.label) && ". This one needs an AI model, which you set up under AI models"}
                     </div>
                   )}
                   <button
@@ -198,10 +213,10 @@ export default function CommandBar() {
                       i === index ? "bg-base-3 text-fg" : "text-muted",
                     )}
                   >
-                    <Icon className={cn("h-4 w-4 shrink-0", "text-subtle")} />
+                    <Icon className="h-4 w-4 shrink-0 text-subtle" />
                     <span className="flex-1 truncate">{opt.kind === "ask" && query ? `Ask: ${opt.label}` : opt.label}</span>
-                    {opt.kind === "nav" && opt.keys && <span className="text-2xs text-subtle">{modKey}{opt.keys}</span>}
-                    {i === index && !(opt.kind === "nav" && opt.keys) && <Kbd>↵</Kbd>}
+                    {keys && <span className="text-2xs text-subtle">{modKey}{keys}</span>}
+                    {i === index && !keys && <Kbd>↵</Kbd>}
                   </button>
                   </div>
                 );

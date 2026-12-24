@@ -151,13 +151,13 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                     value={custom}
                     onChange={(e) => setCustom(e.target.value)}
                     placeholder="Or run a command, e.g. npm run dev"
-                    className="min-w-0 flex-1 rounded-lg bg-base-3 px-3 py-1.5 font-mono text-xs text-fg placeholder:text-subtle"
+                    className="min-w-0 flex-1 rounded-lg border border-edge bg-transparent px-3 py-1.5 font-mono text-xs text-fg placeholder:text-subtle"
                   />
                   <button type="submit" disabled={!custom.trim()} className="rounded-lg bg-base-3 px-3 text-xs font-medium text-fg hover:bg-base-4 disabled:opacity-40">
                     Run
                   </button>
                 </form>
-                <label className="flex w-full max-w-sm items-center gap-2 rounded-lg bg-base-3 px-3 py-1.5 ring-[rgb(var(--ring))] focus-within:ring-1">
+                <label className="flex w-full max-w-sm items-center gap-2 rounded-lg border border-edge bg-transparent px-3 py-1.5 ring-[rgb(var(--ring))] focus-within:ring-1">
                   <FolderOpen className="h-3.5 w-3.5 shrink-0 text-subtle" />
                   <input
                     value={cwd}
@@ -168,7 +168,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                 </label>
                 <p className="max-w-sm text-center text-2xs text-subtle">
                   Runs on this computer with your own sign-ins. If a tool isn't found, install it from the{" "}
-                  <button type="button" onClick={() => navigate("/market?show=agents")} className="text-muted underline underline-offset-2 hover:text-fg">
+                  <button type="button" onClick={() => navigate("/market?show=agents")} className="hit text-muted underline underline-offset-2 hover:text-fg">
                     Marketplace
                   </button>
                   .

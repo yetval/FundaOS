@@ -1,18 +1,21 @@
 import { Search, Settings } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api, type Monitor, type Role } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
-import { loadInbox, useInbox } from "../lib/inbox";
+import { loadInbox, retryDrafts, useInbox } from "../lib/inbox";
 import { useAsync } from "../lib/useAsync";
-import { navFor, shortcutTarget } from "../lib/nav";
+import { navFor, PAGES, shortcutTarget } from "../lib/nav";
 import { useReachable, useReconnect } from "../lib/online";
 import { savePlan } from "../lib/runwayPlan";
+import { settingsLink } from "../lib/settings";
 import { cn, isMac, modKey } from "../lib/utils";
 import { ROLES, roleOf } from "../workspace/roles";
 import AskOverlay from "./AskOverlay";
 import CommandBar from "./CommandBar";
+import Notices from "./Notices";
+import Shortcuts from "./Shortcuts";
 import { Brand } from "./ui";
 
 /** What is down right now. The top bar names it and turns its bottom edge red. */
@@ -28,7 +31,7 @@ function useHealth(pathname: string): Monitor[] {
 }
 
 export default function Shell({ children }: { children: ReactNode }) {
-  const { me, switchRole, commandOpen, setCommandOpen, setChatOpen } = useApp();
+  const { me, switchRole, chatOpen, commandOpen, setCommandOpen, setChatOpen } = useApp();
   const location = useLocation();
   const navigate = useNavigate();
   const role = roleOf(me);
@@ -59,6 +62,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     return () => window.clearInterval(t);
   }, []);
   useReconnect(() => {
+    retryDrafts();
     void loadInbox(true).catch(() => undefined);
     void savePlan().catch(() => undefined);
   });
@@ -93,10 +97,26 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   const outage = down.length > 0;
 
+  // One scroller holds every screen, so a new screen or view starts at its top.
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    main.current?.scrollTo(0, 0);
+    const page = PAGES.find((p) => p.to === location.pathname)?.label ?? (location.pathname === "/settings" ? "Settings" : "");
+    document.title = page ? `${page} · FundaOS` : "FundaOS";
+  }, [location.pathname, role]);
+
+  // On Windows and Linux the arrow keys change a closed list at once. The view follows on Enter or on leaving it.
+  const [choosing, setChoosing] = useState<Role | null>(null);
+  const byKey = useRef(false);
+  const choose = () => {
+    if (choosing && choosing !== role) void openView(choosing);
+    setChoosing(null);
+  };
+
   return (
     <div className="flex h-full flex-col overflow-hidden bg-base">
       <header className="relative z-20 shrink-0 bg-base">
-        <div className="flex h-14 items-center gap-5 px-8 xl:gap-7">
+        <div className="flex h-14 items-center gap-4 px-8 xl:gap-7">
           <button
             onClick={() => navigate("/")}
             aria-label="FundaOS home"
@@ -106,7 +126,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             <Brand className="h-[22px]" />
           </button>
 
-          <nav className="flex h-full items-stretch gap-4 whitespace-nowrap xl:gap-6" aria-label="Main">
+          <nav className="flex h-full items-stretch gap-3 whitespace-nowrap xl:gap-6" aria-label="Main">
             {navFor(role).map(({ to, label }, i) => (
               <NavLink key={to} to={to} end={to === "/"} title={`${label} (${modKey}${i + 1})`} className="group relative flex items-center -outline-offset-4">
                 {({ isActive }) => (
@@ -133,10 +153,12 @@ export default function Shell({ children }: { children: ReactNode }) {
             {outage && (
               <button
                 onClick={() => navigate("/systems")}
-                className="mr-2 flex items-center gap-2 rounded-md text-sm font-medium text-bad"
+                title={`${down.map((m) => m.name).join(", ")} down`}
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium text-bad xl:mr-2"
               >
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-bad" />
-                <span className="max-w-24 truncate xl:max-w-56">{down.map((m) => m.name).join(", ")}</span> down
+                <span className="hidden truncate xl:inline xl:max-w-56">{down.map((m) => m.name).join(", ")}</span>
+                <span className="xl:hidden">{down.length}</span> down
               </button>
             )}
             {!reachable && (
@@ -150,9 +172,19 @@ export default function Shell({ children }: { children: ReactNode }) {
               </span>
             )}
             <select
-              value={role}
+              value={choosing ?? role}
               disabled={switching}
-              onChange={(e) => void openView(e.target.value as Role)}
+              onPointerDown={() => (byKey.current = false)}
+              onKeyDown={(e) => {
+                byKey.current = !isMac;
+                if (e.key === "Enter" && choosing) {
+                  e.preventDefault();
+                  choose();
+                }
+                if (e.key === "Escape") setChoosing(null);
+              }}
+              onBlur={choose}
+              onChange={(e) => (byKey.current ? setChoosing(e.target.value as Role) : void openView(e.target.value as Role))}
               aria-label="View"
               title="Whose view to show"
               className="mr-1 cursor-pointer text-right [field-sizing:content] rounded-lg bg-transparent px-2 py-1.5 text-sm text-muted outline-none transition-colors duration-150 hover:bg-base-3 hover:text-fg focus-visible:ring-1 focus-visible:ring-[rgb(var(--ring))]"
@@ -163,7 +195,15 @@ export default function Shell({ children }: { children: ReactNode }) {
                 </option>
               ))}
             </select>
-            {me?.server?.demo_mode && <span className="mr-2 text-xs text-subtle">Demo</span>}
+            {me?.server?.demo_mode && (
+              <button
+                onClick={() => navigate(settingsLink("server"))}
+                title="Everything here is made up, and nothing is sent. Open your own company in Settings."
+                className="mr-1 whitespace-nowrap rounded-lg bg-base-3 px-2 py-1 text-xs font-medium text-muted transition-colors duration-150 hover:bg-base-4 hover:text-fg"
+              >
+                Sample<span className="hidden xl:inline"> company</span>
+              </button>
+            )}
             <button
               onClick={() => setCommandOpen(true)}
               title={`Ask or jump (${modKey}K)`}
@@ -187,10 +227,12 @@ export default function Shell({ children }: { children: ReactNode }) {
         {outage && <div className="absolute inset-x-0 -bottom-px h-0.5 bg-bad" />}
       </header>
 
-      <main className="[scrollbar-gutter:stable] min-h-0 flex-1 overflow-y-auto">{children}</main>
+      <main ref={main} className="[scrollbar-gutter:stable] min-h-0 flex-1 overflow-y-auto">{children}</main>
 
+      <Notices />
       <CommandBar />
       <AskOverlay />
+      <Shortcuts role={role} off={chatOpen || commandOpen} />
     </div>
   );
 }

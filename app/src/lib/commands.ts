@@ -1,5 +1,6 @@
 /*
- * What ⌘K offers for what was typed. Places and actions that match come first, then mail, and asking last,
+ * What ⌘K offers. Before anything is typed: a few questions, then places, then things to do.
+ * For what was typed, places and actions that match come first, then mail, and asking last,
  * so "inbox" and Enter opens the inbox. A question is the exception: then asking leads.
  */
 
@@ -16,4 +17,11 @@ export function matches(label: string, q: string): boolean {
 
 export function order<T>(q: string, { commands, mail, ask }: { commands: T[]; mail: T[]; ask: T[] }): T[] {
   return isQuestion(q) ? [...ask, ...commands, ...mail] : [...commands, ...mail, ...ask];
+}
+
+export const FIRST_QUESTIONS = 3;
+
+/** The list before anything is typed. The page that is open already isn't a place to go. */
+export function start<A, P extends { to?: string }, C>(here: string, { ask, pages, actions }: { ask: A[]; pages: P[]; actions: C[] }): (A | P | C)[] {
+  return [...ask.slice(0, FIRST_QUESTIONS), ...pages.filter((p) => p.to !== here), ...actions];
 }

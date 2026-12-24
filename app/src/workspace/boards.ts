@@ -145,6 +145,16 @@ export function putBackPanels(board: Board, before: Board, removed: WorkspacePan
   };
 }
 
+/** Puts one panel back where it was, and leaves the cards that were moved since where they are now. */
+export function insertPanel(board: Board, before: Board, panel: WorkspacePanel): Board {
+  const spot = before.layout.find((l) => l.i === panel.id);
+  if (!spot || isFull(board) || board.panels.some((p) => p.id === panel.id)) return board;
+  // Everything from there on makes way together, so nothing overlaps. The grid lifts what has room again.
+  const layout = board.layout.map((l) => (l.y + l.h > spot.y ? { ...l, y: l.y + spot.y + spot.h } : l));
+  const at = before.panels.findIndex((p) => p.id === panel.id);
+  return { ...board, panels: [...board.panels.slice(0, at), panel, ...board.panels.slice(at)], layout: [...layout, spot] };
+}
+
 /** Takes new positions from the grid. It can be a moment behind, so only panels on both sides count. */
 export function applyLayout(board: Board, next: readonly WorkspaceLayoutItem[]): Board {
   const now = new Map(board.layout.map((l) => [l.i, l]));

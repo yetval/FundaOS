@@ -6,6 +6,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from email import message_from_bytes, policy
 
+import httpx
 import pytest
 
 from app.config import get_settings
@@ -482,6 +483,44 @@ def test_other_keys_get_one_read(client, google, monkeypatch, code, status):
     monkeypatch.setitem(key_check.READS, "STRIPE_API_KEY", ("Stripe", google.url, "More access."))
     assert check(client, STRIPE_API_KEY="rk_x") == {"STRIPE_API_KEY": status}
     assert google.downloads == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "key", "scopes", "says"),
+    [
+        ("STRIPE_API_KEY", "sk_live_x", "", "move money"),
+        ("STRIPE_API_KEY", "rk_live_x", "", ""),
+        ("STRIPE_API_KEY", "sk_test_x", "", ""),
+        ("GITHUB_TOKEN", "ghp_x", "read:org, repo, workflow", "(repo, workflow)"),
+        ("GITHUB_TOKEN", "ghp_x", "read:org, read:user, user:email", ""),
+        ("GITHUB_TOKEN", "github_pat_x", None, ""),
+    ],
+)
+def test_a_key_that_can_do_more_than_read_says_so(client, google, monkeypatch, name, key, scopes, says):
+    """With the same single read as before, and nothing written to find out."""
+    seen = []
+
+    class Client:
+        def __init__(self, **_): ...
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_): ...
+        async def get(self, url, headers):
+            seen.append(url)
+            return httpx.Response(200, headers={} if scopes is None else {"X-OAuth-Scopes": scopes})
+
+    monkeypatch.setattr(key_check.httpx, "AsyncClient", Client)
+    answer = client.post("/connections/check", headers=AUTH, json={"values": {name: key}})
+    assert key not in answer.text and len(seen) == 1
+    result = answer.json()["results"][name]
+    assert result["status"] == "ok" and (says in result["warning"] if says else "warning" not in result)
+
+
+def test_a_full_stripe_key_is_noticed_offline_too(client, google, monkeypatch):
+    monkeypatch.setitem(key_check.READS, "STRIPE_API_KEY", ("Stripe", "https://localhost:1/", ""))
+    result = client.post("/connections/check", headers=AUTH, json={"values": {"STRIPE_API_KEY": "sk_live_x"}}).json()["results"]["STRIPE_API_KEY"]
+    assert result["status"] == "unchecked" and "move money" in result["warning"]
 
 
 def test_the_sample_company_checks_nothing(client, google, monkeypatch):

@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 
 /** The parts of Settings another screen can open directly. "company" holds cash and monthly expenses. */
-export type SettingsPart = "gmail" | "stripe" | "github" | "mercury" | "calendar" | "company" | "ai" | "apps";
+export type SettingsPart = "gmail" | "stripe" | "github" | "mercury" | "calendar" | "company" | "ai" | "apps" | "server";
 
 export const settingsLink = (part: SettingsPart) => (part === "ai" ? "/models" : `/settings?open=${part}`);
 

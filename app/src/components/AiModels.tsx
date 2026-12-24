@@ -28,9 +28,11 @@ export function useAi() {
     cache.put("ai", next);
     setState(next);
   }, []);
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null);
     api.ai().then(keep, setError);
   }, [keep]);
+  useEffect(load, [load]);
   /** Runs a change, shows what came back, and tells the rest of the app whether there is AI now. */
   const change = useCallback(
     async <T extends AiState>(work: () => Promise<T>): Promise<T> => {
@@ -41,7 +43,7 @@ export function useAi() {
     },
     [keep, refreshMe],
   );
-  return { state, error, change };
+  return { state, error, load, change };
 }
 
 type Change = ReturnType<typeof useAi>["change"];
@@ -136,7 +138,7 @@ const SIGN_IN: Partial<Record<AiProvider, string>> = { openai: "Continue with Ch
 const USAGE = "https://chatgpt.com/settings/usage";
 const WELCOMED = "fundaos.chatgpt-welcomed";
 const onWindows = /win/i.test(navigator.platform);
-const linkClass = "text-muted underline underline-offset-2 hover:text-fg";
+const linkClass = "hit text-muted underline underline-offset-2 hover:text-fg";
 
 /** How FundaOS gets into each company: by signing in where that is possible, or with a key. Neither is ever shown again. */
 export function AiAccess({ state, change, onTyped }: { state: AiState; change: Change; onTyped?: (typed: boolean) => void }) {
@@ -219,18 +221,18 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
               {how?.on ? (
                 <span className="flex items-center gap-3">
                   {p.id === "openai" && (
-                    <button type="button" onClick={() => void openExternal(USAGE)} className="hover:text-fg">
+                    <button type="button" onClick={() => void openExternal(USAGE)} className="hit hover:text-fg">
                       Manage usage
                     </button>
                   )}
-                  <button type="button" disabled={busy !== null} onClick={() => signOut(p)} className="hover:text-fg" aria-label={`Sign out of ${p.id === "openai" ? "ChatGPT" : "Claude"}`}>
+                  <button type="button" disabled={busy !== null} onClick={() => signOut(p)} className="hit hover:text-fg" aria-label={`Sign out of ${p.id === "openai" ? "ChatGPT" : "Claude"}`}>
                     Sign out
                   </button>
                 </span>
               ) : waiting === p.id ? (
                 <span className="flex items-center gap-2" role="status">
                   <Spinner /> Finish in your browser…
-                  <button type="button" onClick={() => setWaiting(null)} className="hover:text-fg">
+                  <button type="button" onClick={() => setWaiting(null)} className="hit hover:text-fg">
                     Cancel
                   </button>
                 </span>
@@ -355,6 +357,6 @@ function PlanWelcome({ logo, onClose }: { logo: string; onClose: () => void }) {
   );
 }
 
-export function AiLoading({ error }: { error: Error | null }) {
-  return error ? <ErrorNote error={error} /> : <Spinner />;
+export function AiLoading({ error, retry }: { error: Error | null; retry: () => void }) {
+  return error ? <ErrorNote error={error} action={{ label: "Try again", run: retry }} /> : <Spinner />;
 }
