@@ -2,7 +2,8 @@ import { MotionConfig } from "framer-motion";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { ServerCrash } from "lucide-react";
+import { ServerCrash, TriangleAlert } from "lucide-react";
+import Boundary from "./components/Boundary";
 import Shell from "./components/Shell";
 import StatusPanel from "./components/StatusPanel";
 import { Button, fieldClass } from "./components/ui";
@@ -41,25 +42,40 @@ function Center({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** In place of one screen, with the top bar still there, or of the whole window. */
+const broken = (error: Error, retry: () => void) => (
+  <Center>
+    <StatusPanel
+      icon={<TriangleAlert className="h-5 w-5" />}
+      title="This screen stopped working"
+      detail={error.message}
+      primaryAction={{ label: "Try again", onClick: retry }}
+      secondaryAction={{ label: "Reload FundaOS", onClick: () => window.location.reload() }}
+    />
+  </Center>
+);
+
 function Workspace() {
   const { me } = useApp();
   const { pathname } = useLocation();
   if (me && (!me.onboarded || pathname === "/setup")) return <Onboarding />;
   return (
     <Shell>
-      <Routes>
-        <Route path="/" element={<Home key={roleOf(me)} />} />
-        <Route path="/inbox" element={<Inbox />} />
-        <Route path="/systems" element={<Systems />} />
-        <Route path="/updates" element={<Updates />} />
-        <Route path="/runway" element={<Runway />} />
-        <Route path="/raise" element={<Raise />} />
-        <Route path="/media" element={<Media />} />
-        <Route path="/market" element={<Market />} />
-        <Route path="/models" element={<Models />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Boundary key={pathname} instead={broken}>
+        <Routes>
+          <Route path="/" element={<Home key={roleOf(me)} />} />
+          <Route path="/inbox" element={<Inbox />} />
+          <Route path="/systems" element={<Systems />} />
+          <Route path="/updates" element={<Updates />} />
+          <Route path="/runway" element={<Runway />} />
+          <Route path="/raise" element={<Raise />} />
+          <Route path="/media" element={<Media />} />
+          <Route path="/market" element={<Market />} />
+          <Route path="/models" element={<Models />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Boundary>
     </Shell>
   );
 }
@@ -212,7 +228,9 @@ createRoot(document.getElementById("root")!).render(
     <MotionConfig reducedMotion="user">
       <AuthProvider>
         <HashRouter>
-          <Boot />
+          <Boundary instead={broken}>
+            <Boot />
+          </Boundary>
         </HashRouter>
       </AuthProvider>
     </MotionConfig>

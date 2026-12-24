@@ -88,7 +88,9 @@ export default function Market() {
   const yours = [...everything.values()].filter((i) => m.stack.includes(i.id) || isInstalled(i.id, here));
   const suggested = m.for_you.filter((s) => everything.has(s.id) && !yours.some((y) => y.id === s.id));
   const usable = agent ? m.skills.filter((s) => worksWith(s.id, agent)) : m.skills;
-  const all: Item[] = kind === "agents" ? m.agents : usable.filter((s) => !topic || s.topic === topic);
+  // What they have is at the top already.
+  const agents = typed ? m.agents : m.agents.filter((a) => !yours.some((y) => y.id === a.id));
+  const all: Item[] = kind === "agents" ? agents : usable.filter((s) => !topic || s.topic === topic);
   const found = search(all, typed);
   const current = open ? everything.get(open) : undefined;
   const mine = agentsHere(m, here);
@@ -151,7 +153,7 @@ export default function Market() {
                   }}
                   className={cn("rounded-lg px-3 py-1.5 text-sm font-medium transition-colors", pickClass(kind === k))}
                 >
-                  {k === "skills" ? "Skills" : "Agents"} <span className="tabular font-normal text-subtle">{k === "skills" ? usable.length : m.agents.length}</span>
+                  {k === "skills" ? "Skills" : "Agents"} <span className="tabular font-normal text-subtle">{k === "skills" ? usable.length : agents.length}</span>
                 </button>
               ))}
             </div>
@@ -253,7 +255,7 @@ function ItemCard({ item, why, state, onOpen }: { item: Item; why?: string; stat
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-fg">{nameOf(item)}</span>
           <span className="block truncate text-xs text-subtle">
-            {madeBy(item)}
+            {why ? madeBy(item) : `By ${item.maker}`}
           </span>
         </span>
         {state && (

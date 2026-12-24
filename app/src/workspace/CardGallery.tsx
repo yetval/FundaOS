@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
 import { Check, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import Boundary from "../components/Boundary";
 import { fieldClass } from "../components/ui";
 import type { BusinessType, Role } from "../lib/api";
 import * as cache from "../lib/cache";
@@ -162,7 +163,9 @@ function Preview({ def }: { def: PanelDef }) {
     <div ref={box} aria-hidden inert className="card relative h-32 overflow-hidden rounded-xl">
       {/* Laid out at 10/7 of the size it is shown in, and scaled to fit. */}
       <div className="absolute left-0 top-0 h-[142.86%] w-[142.86%] origin-top-left scale-70 overflow-hidden pt-5">
-        <CardKind value={def.type}>{content}</CardKind>
+        <CardKind value={def.type}>
+          <Boundary instead={() => null}>{content}</Boundary>
+        </CardKind>
       </div>
       <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[rgb(var(--bg-2))] to-transparent" />
     </div>

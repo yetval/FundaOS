@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import ReactGridLayout, { useContainerWidth, type Layout, type ResizeHandleAxis } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import Boundary from "../components/Boundary";
 import { Button, cardTitle, ErrorNote, pickClass } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { api, isOffline, type BusinessType, type WorkspacePanel } from "../lib/api";
@@ -45,6 +46,7 @@ import {
 } from "../workspace/boards";
 import { GRID_COLS, PANEL_BY_TYPE, buildWorkspace, newPanelId, type PanelDef } from "../workspace/catalog";
 import { COMPONENTS } from "../workspace/panels";
+import CardError from "../workspace/panels/CardError";
 import type { PanelProps } from "../workspace/panels/types";
 import { roleOf } from "../workspace/roles";
 import { saver } from "../workspace/saver";
@@ -205,7 +207,15 @@ function PanelFrame({
       </div>
       {/* While customizing, the layer below takes the mouse, so the keyboard doesn't get in either. */}
       <div ref={body} inert={customizing} className={cn("panel-no-drag relative min-h-0 flex-1", more && "card-more")}>
-        {Body ? <CardKind value={panel.type}><Body panel={panel} setConfig={setConfig} offerUndo={offerUndo} /></CardKind> : <div className="px-6 text-sm text-subtle">This card isn't available in this version.</div>}
+        {Body ? (
+          <CardKind value={panel.type}>
+            <Boundary instead={(_, retry) => <CardError error="This card stopped working." retry={retry} />}>
+              <Body panel={panel} setConfig={setConfig} offerUndo={offerUndo} />
+            </Boundary>
+          </CardKind>
+        ) : (
+          <div className="px-6 text-sm text-subtle">This card isn't available in this version.</div>
+        )}
       </div>
       {customizing && (
         <>
