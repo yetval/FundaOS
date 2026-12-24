@@ -125,9 +125,9 @@ def build_server(ctx: FounderContext) -> MCPServer:
         from ..services.metrics import business_metrics
 
         async with SessionLocal() as db:
-            user = await db.get(User, ctx.user_id)
+            user = await db.get(User, ctx.user_id) or User(id=ctx.user_id, cash_on_hand=ctx.cash_on_hand, monthly_expenses=ctx.monthly_expenses)
         # The same numbers as on Home, so an answer never disagrees with the card beside it.
-        m = await business_metrics(user) if user else {"connected": False}
+        m = await business_metrics(user)
         if not m["connected"]:
             raise NotConnected("stripe")
         if m.get("error"):

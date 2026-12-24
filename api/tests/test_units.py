@@ -2,6 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 from mcp import Client
 
+import pytest
+
 from app.agent.toolbox import FounderContext, build_server, runway
 from app.integrations.gmail import parse_message
 from app.integrations.stripe import compute_metrics, subscription_mrr
@@ -58,6 +60,7 @@ def test_parse_gmail_message():
     assert e.body == "Hello there" and e.snippet == "Hello & welcome"
 
 
+@pytest.mark.usefixtures("client")
 async def test_mcp_toolbox_lists_and_calls_tools():
     server = build_server(FounderContext(user_id="nobody", cash_on_hand=1000, monthly_expenses=500))
     async with Client(server) as client:
