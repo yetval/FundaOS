@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -21,10 +22,26 @@ def _reason(exc: BaseException, name: str) -> str:
     raise exc
 
 
+def _runway_notes(m: dict[str, Any], bank: list[str]) -> list[str]:
+    """What the runway leaves out, or stands on, that the founder can't see in the number."""
+    if m["cash_source"] == "mercury":
+        return bank
+    notes = ["Mercury didn't answer, so this is from the numbers you entered."] if m.get("bank_error") else []
+    if m["error"]:
+        notes.append("Stripe didn't answer, so revenue counts as zero.")
+    return notes
+
+
+def runway_is_solid(m: dict[str, Any]) -> bool:
+    """Whether the runway can be told to somebody else. Not when an account it needs didn't answer."""
+    return not m.get("bank_error") and not (m.get("cash_source") == "manual" and m.get("error"))
+
+
 async def business_metrics(user: User) -> dict[str, Any]:
     """Stripe metrics plus runway. Uses Mercury cash and burn when connected. Never raises for a missing connection."""
     out: dict[str, Any] = {"connected": True, "error": None}
-    revenue, bank = await asyncio.gather(stripe.metrics(user.id), mercury.summary(user.id), return_exceptions=True)
+    offset = user.tz_offset or 0
+    revenue, bank = await asyncio.gather(stripe.metrics(user.id), mercury.summary(user.id, offset), return_exceptions=True)
     if isinstance(revenue, NotConnected):
         out.update({"connected": False, "mrr": None})
     elif isinstance(revenue, BaseException):
@@ -38,7 +55,7 @@ async def business_metrics(user: User) -> dict[str, Any]:
         bank = None
 
     if bank:
-        out.update(bank_runway(bank))
+        out.update(bank_runway(bank, (datetime.now(timezone.utc) + timedelta(minutes=offset)).date()))
         out["cash_on_hand"] = bank["cash"]
         out["monthly_expenses"] = bank["monthly_out"]
         out["cash_source"] = "mercury"
@@ -49,4 +66,5 @@ async def business_metrics(user: User) -> dict[str, Any]:
         out["cash_on_hand"] = user.cash_on_hand
         out["monthly_expenses"] = user.monthly_expenses
         out["cash_source"] = "manual"
+    out["runway_notes"] = _runway_notes(out, (bank or {}).get("notes") or [])
     return out

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { numbersUsed, partsLeft, unfilled } from "../src/lib/updates.ts";
+import { numbersMissing, numbersUsed, partsLeft, unfilled } from "../src/lib/updates.ts";
 
 test("an outline counts the parts only the founder can write, by the server's own words", () => {
   const server = readFileSync(new URL("../../api/app/services/updates.py", import.meta.url), "utf8");
@@ -20,4 +20,15 @@ test("only the numbers that are in the text are listed", () => {
   assert.deepEqual(names("It went well."), []);
   // The same digits in another number, or about something else.
   assert.deepEqual(names("Revenue is $118,420 and 17 pull requests shipped. 117 customers. Growth was 14.1%. Runway is 15.55 months."), []);
+});
+
+test("a whole number is found the way the server writes it", () => {
+  assert.deepEqual(numbersUsed("- Runway: 5.0 months\nUp 3.0% this week", { runway_months: 5, mrr_change_pct: 3 }).map(([name]) => name), ["This week", "Runway"]);
+  assert.deepEqual(numbersUsed("- Runway: 10+ years", { runway_months: 500 }), [["Runway", "10+ years"]]);
+});
+
+test("a draft says which numbers it couldn't get", () => {
+  assert.deepEqual(numbersMissing({ error: null }), []);
+  assert.match(numbersMissing({ error: "x", bank_error: "y" })[0], /^Stripe and Mercury didn't answer/);
+  assert.deepEqual(numbersMissing({ error: null, mrr_notes: ["Usage-based prices aren't in MRR."] }), ["Usage-based prices aren't in MRR."]);
 });

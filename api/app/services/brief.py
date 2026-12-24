@@ -22,6 +22,8 @@ from ..integrations.client import NotConnected, ProviderError, connection_status
 from ..models import Brief, Email, Incident, Monitor, User
 from . import inbox
 from .metrics import business_metrics
+from .spending import months_text
+from .uptime import outage
 
 MAX_ITEMS = 6
 # What each role reads first among things that matter equally. The CEO's order is the one the items are written in.
@@ -55,6 +57,8 @@ items: at most 6, most important first. Each needs a short title and a one-sente
 Put things that need the founder's action first (outages, urgent emails, low runway, churn), then today's meetings. Good news (revenue up, shipped work) goes after.
 "since_last_brief" holds what changed since the brief before this one. Mention it when it is there.
 For emails set kind=email and ref_id to the email id. For incidents set kind=system and ref_id to the incident id.
+An incident with "watched" false lasted at least "minutes_down": FundaOS was closed for part of it. Say "at least".
+Repeat what "mrr_notes" and "runway_notes" say when you give MRR or runway.
 For runway set kind=metric and ref_id to "runway". For meetings set kind=meeting. Never use kind=connect.
 Sources in "missing" or "failed" were not checked. Never say that all is well there.
 Only use facts from the data given. Do not invent anything.
@@ -85,7 +89,8 @@ def _clock(at: datetime, offset: int) -> str:
 
 
 def _money(value: float, currency: str = "usd") -> str:
-    return f"${value:,.0f}" if currency == "usd" else f"{value:,.0f} {currency.upper()}"
+    sign = "-" if round(value) < 0 else ""
+    return f"{sign}${abs(value):,.0f}" if currency == "usd" else f"{sign}{abs(value):,.0f} {currency.upper()}"
 
 
 def _names(names: list[str], most: int = 3) -> str:
@@ -229,7 +234,8 @@ async def gather(db: AsyncSession, user: User, offset: int, mail: str, now: date
                 "id": str(i.id),
                 "site": name,
                 "started": _clock(i.started_at, offset) + ("" if i.started_at >= start else " yesterday" if i.started_at >= start - timedelta(days=1) else f" on {_since(i.started_at, offset, now)}"),
-                "minutes_down": max(1, round(((i.resolved_at or now) - i.started_at).total_seconds() / 60)),
+                "minutes_down": outage(i, now)[0],
+                "watched": outage(i, now)[1],
                 "resolved": i.resolved_at is not None,
                 "cause": i.cause,
                 "summary": i.summary,
@@ -246,7 +252,8 @@ async def gather(db: AsyncSession, user: User, offset: int, mail: str, now: date
 
 def checked(data: dict[str, Any]) -> list[str]:
     """What the brief really looked at, in words. Empty when nothing is linked."""
-    off = {*data["missing"], *data["failed"], *(["company"] if data["metrics"].get("cash_on_hand") is None else [])}
+    unknown = data["metrics"].get("cash_on_hand") is None or "mercury" in data["failed"]  # then the cash is what was typed in once
+    off = {*data["missing"], *data["failed"], *(["company"] if unknown else [])}
     return [word for k, word in CHECKED.items() if k not in off and (k != "sites" or data["monitors"])]
 
 
@@ -277,7 +284,9 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
     m = data["metrics"]
     months = m.get("runway_months")
     burn = m.get("net_burn") or 0
-    cash = f"{_money(m.get('cash_on_hand') or 0)} in the bank, {_money(burn)} net burn a month."
+    going = f"{_money(burn)} net burn a month" if burn > 0 else "and money in covers money out"
+    cash = " ".join([f"{_money(m.get('cash_on_hand') or 0)} in the bank, {going}.", *m.get("runway_notes", [])])
+    left = f"{months_text(months)} of runway left" if months is not None else ""
 
     for i in data["incidents"]:
         if not i["resolved"]:
@@ -289,27 +298,27 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
             detail += f"{'' if detail[-1] in '.?!' else '.'} You meet at {meets[e['from_email']]}."
         add("high", "email", f"Reply to {e['from']}", detail, e["id"])
     if months is not None and months < 6:
-        add("high", "metric", f"{months} months of runway left", cash, "runway")
+        add("high", "metric", left, cash, "runway")
     if len(urgent) > 3:
         items.append(_group("urgent", [(e["id"], e["from"]) for e in urgent[3:]]))
     if months is not None and 6 <= months < 9:
-        add("medium", "metric", f"{months} months of runway left", cash, "runway")
+        add("medium", "metric", left, cash, "runway")
     change = m.get("mrr_change_pct")
     if change is not None and change < 0:
-        add("medium", "metric", f"MRR is down {abs(change)}% this week", f"It's {_money(m['mrr'], m.get('currency') or 'usd')} now.")
+        add("medium", "metric", f"MRR is down {abs(change)}% this week", f"It's {_money(m['mrr'], m.get('currency') or 'usd')} now. {' '.join(m.get('mrr_notes', []))}".strip())
     if data["meetings"]:
         listed = [f"{e['title']} at {e['at']}" for e in data["meetings"]]
         add("medium", "meeting", f"{_count(len(listed), 'meeting')} today", f"{_names(listed)}.")
     for i in data["incidents"]:
         if i["resolved"]:
-            add("medium", "system", f"{i['site']} was down for {_count(i['minutes_down'], 'minute')}", f"From {i['started']}. It's back up.", i["id"])
+            add("medium", "system", f"{i['site']} was down for {'' if i.get('watched', True) else 'at least '}{_count(i['minutes_down'], 'minute')}", f"From {i['started']}. It's back up.", i["id"])
     waiting = [e for e in data["emails"] if e["lane"] == "reply"]
     if waiting:
         items.append(_group("reply", [(e["id"], e["from"]) for e in waiting]))
     if data["since_last_brief"]:
         add("low", "metric", f"Since {data['since_last_brief']['since']}", " ".join(data["since_last_brief"]["changes"]))
     elif m.get("mrr") is not None and (change is None or change >= 0):
-        add("low", "metric", "Revenue", f"MRR is {_money(m['mrr'], m.get('currency') or 'usd')}{f', up {change}% this week' if change else ''}.")
+        add("low", "metric", "Revenue", f"MRR is {_money(m['mrr'], m.get('currency') or 'usd')}{f', up {change}% this week' if change else ''}. {' '.join(m.get('mrr_notes', []))}".strip())
     shipped = [p["title"] for r in (data["github"] or {}).get("repos", []) for p in r["merged_pull_requests"]]
     if shipped:
         add("low", "code", f"{_count(len(shipped), 'pull request')} merged", f"{_names(shipped)}.")

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..integrations import stripe
 from ..integrations.client import NotConnected, ProviderError
 from ..models import Email, User
+from .inbox import OPEN
 from .raising import _AUTOMATED, _FUND_DOMAIN
 
 DAYS = 45
@@ -64,6 +65,7 @@ async def find(db: AsyncSession, user: User) -> list[dict[str, Any]]:
             "subject": e.subject,
             "at": e.received_at.isoformat() if e.received_at else None,
             "answered": e.status == "sent",
+            "waiting": e.status in OPEN,  # marked done is not answered, but nobody is waiting either
         }
     for lead, plan in zip(out.values(), await asyncio.gather(*(_plan(user, a) for a in out)), strict=True):
         lead["plan"] = plan
