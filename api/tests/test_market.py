@@ -1,10 +1,13 @@
 """The marketplace: what is in it, what fits whom, and what ends up in the stack."""
 
+import json
 import re
+from pathlib import Path
 
 import pytest
 
 from app import market
+from app.market import anywhere
 from tests.conftest import AUTH
 
 
@@ -17,12 +20,72 @@ def stack(client):
 
 def test_everything_has_a_name_a_maker_and_a_real_logo(client):
     shown = client.get("/market", headers=AUTH).json()
-    assert len(shown["agents"]) == 8 and len(shown["skills"]) > 200
+    assert len(shown["agents"]) == 21 and len(shown["skills"]) > 200
     for item in shown["agents"] + shown["skills"]:
         assert item["name"] and item["maker"] and item["about"], item["id"]
         assert item["logo"].startswith(("data:image/", "https://github.com/")) and item["url"].startswith("https://")
     ids = [i["id"] for i in shown["agents"] + shown["skills"]]
     assert len(ids) == len(set(ids))
+
+
+def test_the_app_can_install_every_agent_that_is_shown():
+    app = Path(__file__).parents[2] / "app" / "src" / "workspace"
+    assert re.findall(r'^  \{ id: "([a-z]+)"', (app / "agents.ts").read_text(encoding="utf-8"), re.M) == market.AGENT_IDS
+    assert len({market.logo(a["logo"]) for a in market.AGENTS}) == len(market.AGENTS)  # no two look the same
+    free = json.loads((app / "skills.json").read_text(encoding="utf-8"))
+    assert len(free) > 40 and set(free) <= {s["id"] for s in market.saved()["skills"]}
+
+
+class Files:
+    """A repository that isn't there: its files, by name."""
+
+    def __init__(self, **files):
+        self.files = {k.replace("__", "/"): v for k, v in files.items()}
+
+    def read(self, paths):
+        return {p: self.files[p] for p in paths if p in self.files}
+
+
+def skill(name="one", more=""):
+    return f"---\nname: {name}\ndescription: d\n---\n{more}"
+
+
+def test_only_plain_skills_go_to_other_agents():
+    def names(files, plugin=None, folder=""):
+        repo = Files()
+        repo.files = files
+        return anywhere.skills_in(plugin or {"name": "x"}, folder, repo)
+
+    plain = {"skills/one/SKILL.md": skill(), "skills/one/scripts/a.py": "", "README.md": "", ".claude-plugin/plugin.json": '{"name": "x"}'}
+    assert names(plain) == ["one"]
+    assert names({"SKILL.md": skill("alone")}) == ["alone"]
+    assert names({f"plugins/x/{k}": v for k, v in plain.items()}, folder="plugins/x") == ["one"]
+    assert names({"README.md": ""}) == []
+    # Anything else in the plugin only Claude Code can use, so it would arrive half.
+    for extra in ("hooks/hooks.json", "commands/go.md", "agents/a.md", ".mcp.json", ".lsp.json", "bin/run"):
+        assert names({**plain, extra: "{}"}) == [], extra
+    for key in ("mcpServers", "hooks", "commands", "agents", "lspServers"):
+        assert names({**plain, ".claude-plugin/plugin.json": json.dumps({key: {"a": 1}})}) == [], key
+        assert names(plain, {"name": "x", key: ["a"]}) == [], key
+    assert names({**plain, ".claude-plugin/plugin.json": "not json"}) == []
+    for text in ("Run ${CLAUDE_PLUGIN_ROOT}/a", "Fix $ARGUMENTS", "Now: !`git status`", "Call mcp__x__y", "See ../../docs", "Run claude -p"):
+        assert names({**plain, "skills/one/SKILL.md": skill(more=text)}) == [], text
+    for name in ("x;id", "a b", "-g", "$(id)", "../x", "*", ""):
+        assert names({**plain, "skills/one/SKILL.md": skill(name)}) == [], name
+
+
+def test_a_place_is_a_github_repository_at_a_fixed_commit():
+    where = lambda **source: anywhere._where({"source": source}, "acme/home")  # noqa: E731
+    sha = "a" * 40
+    assert where(url="https://github.com/acme/x.git", sha=sha) == ("acme/x", sha, "")
+    assert where(url="acme/x", sha=sha, path="./a/b/") == ("acme/x", sha, "a/b")
+    assert anywhere._where({"source": "./plugins/x"}, "acme/home") == ("acme/home", "HEAD", "plugins/x")
+    assert where(url="https://github.com/acme/x", sha="main") is None and where(url="https://github.com/acme/x") is None
+    for url in ("https://evil.com/a/b", "https://github.com/acme/x;id", "https://github.com/acme", "--upload-pack=id", "git@github.com:a/b"):
+        assert where(url=url, sha=sha) is None, url
+    for path in ("../up", "a/../../b", "a b", "a;id", "-x"):
+        assert where(url="acme/x", sha=sha, path=path) is None, path
+    assert where(source="command", command="id") is None
 
 
 def test_suggestions_exist_and_fit_the_role():

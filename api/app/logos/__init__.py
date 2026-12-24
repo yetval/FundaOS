@@ -1,6 +1,6 @@
 """The logos of the apps and AI companies FundaOS works with, each a trademark of its owner.
 
-They come from svgl.app, Simple Icons, and Mercury's and Ramp's own sites. The app and the sign-in pages in the
+They come from svgl.app, Simple Icons, and the makers' own sites. The app and the sign-in pages in the
 browser both show these files, sent as data URIs, so nothing is loaded from anyone else's server.
 """
 

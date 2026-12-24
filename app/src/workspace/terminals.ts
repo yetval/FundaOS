@@ -1,7 +1,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { AGENTS } from "./agents";
+import { agentsFor, onWindows } from "./agents";
 import { isDesktop } from "./catalog";
 
 /*
@@ -18,11 +18,11 @@ export interface TerminalPreset {
 }
 
 const SHELL: TerminalPreset = { id: "shell", label: "Shell", command: "" };
-const ALWAYS = ["claude", "codex", "gemini"];
+const ALWAYS = ["claude", "codex", "antigravity"];
 
 /** What a terminal can start: the three best-known agents, the ones in the founder's stack, and a plain shell. */
 export const presets = (stack: string[]): TerminalPreset[] => [
-  ...AGENTS.filter((a) => ALWAYS.includes(a.id) || stack.includes(a.id)).map((a) => ({ id: a.id, label: a.name, command: a.program })),
+  ...agentsFor(onWindows()).filter((a) => ALWAYS.includes(a.id) || stack.includes(a.id)).map((a) => ({ id: a.id, label: a.name, command: a.program })),
   SHELL,
 ];
 

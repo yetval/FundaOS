@@ -83,7 +83,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
             <button
               type="button"
               onClick={() => (running ? setLeaving(true) : back())}
-              title="Back to the list of agents and commands"
+              title="Back"
               className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg"
             >
               <ArrowLeft className="h-3 w-3" /> Commands
@@ -120,62 +120,66 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
           }}
         />
         {showLauncher && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 overflow-y-auto bg-base-2 px-6 py-4">
-            <SquareTerminal className="h-5 w-5 text-subtle" />
-            {!desktop ? (
-              <p className="max-w-xs text-center text-sm text-muted">The terminal runs in the FundaOS desktop app, where it can use the tools on your computer.</p>
-            ) : (
-              <>
-                <div className="flex flex-wrap justify-center gap-2">
-                  {presets.map((p) => (
-                    <button
-                      key={p.id}
-                      onClick={() => launch(p.id, p.command)}
-                      className={cn(
-                        "flex items-center gap-1.5 rounded-lg bg-base-3 px-3 py-1.5 text-sm text-fg transition-colors duration-150 hover:bg-base-4",
-                        p.id === "claude" && "bg-fg text-bg hover:bg-fg hover:opacity-90",
-                      )}
-                    >
-                      <Play className="h-3 w-3" /> {p.label}
+          <div className="absolute inset-0 flex overflow-y-auto bg-base-2 px-4 py-4">
+            <div className="m-auto flex w-full min-w-0 flex-col items-center gap-4">
+              <SquareTerminal className="h-5 w-5 shrink-0 text-subtle" />
+              {!desktop ? (
+                <p className="max-w-xs text-center text-sm text-muted">Only in the desktop app.</p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {presets.map((p) => (
+                      <button
+                        key={p.id}
+                        onClick={() => launch(p.id, p.command)}
+                        className={cn(
+                          "flex items-center gap-1.5 rounded-lg bg-base-3 px-3 py-1.5 text-sm text-fg transition-colors duration-150 hover:bg-base-4",
+                          p.id === "claude" && "bg-fg text-bg hover:bg-fg hover:opacity-90",
+                        )}
+                      >
+                        <Play className="h-3 w-3" /> {p.label}
+                      </button>
+                    ))}
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (custom.trim()) launch("custom", custom.trim());
+                    }}
+                    className="flex w-full max-w-sm gap-2"
+                  >
+                    <input
+                      value={custom}
+                      onChange={(e) => setCustom(e.target.value)}
+                      placeholder="Or a command, like npm run dev"
+                      aria-label="Command"
+                      className="min-w-0 flex-1 rounded-lg border border-edge bg-transparent px-3 py-1.5 font-mono text-xs text-fg placeholder:text-subtle"
+                    />
+                    <button type="submit" disabled={!custom.trim()} className="rounded-lg bg-base-3 px-3 text-xs font-medium text-fg hover:bg-base-4 disabled:opacity-40">
+                      Run
                     </button>
-                  ))}
-                </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (custom.trim()) launch("custom", custom.trim());
-                  }}
-                  className="flex w-full max-w-sm gap-2"
-                >
-                  <input
-                    value={custom}
-                    onChange={(e) => setCustom(e.target.value)}
-                    placeholder="Or run a command, e.g. npm run dev"
-                    className="min-w-0 flex-1 rounded-lg border border-edge bg-transparent px-3 py-1.5 font-mono text-xs text-fg placeholder:text-subtle"
-                  />
-                  <button type="submit" disabled={!custom.trim()} className="rounded-lg bg-base-3 px-3 text-xs font-medium text-fg hover:bg-base-4 disabled:opacity-40">
-                    Run
-                  </button>
-                </form>
-                <label className="flex w-full max-w-sm items-center gap-2 rounded-lg border border-edge bg-transparent px-3 py-1.5 ring-[rgb(var(--ring))] focus-within:ring-1">
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-subtle" />
-                  <input
-                    value={cwd}
-                    onChange={(e) => setCwd(e.target.value)}
-                    placeholder="Folder (defaults to your home folder)"
-                    className="min-w-0 flex-1 bg-transparent font-mono text-xs text-fg outline-none placeholder:text-subtle"
-                  />
-                </label>
-                <p className="max-w-sm text-center text-2xs text-subtle">
-                  Runs on this computer with your own sign-ins. If a tool isn't found, install it from the{" "}
-                  <button type="button" onClick={() => navigate("/market?show=agents")} className="hit text-muted underline underline-offset-2 hover:text-fg">
-                    Marketplace
-                  </button>
-                  .
-                </p>
-              </>
-            )}
-            {error && desktop && <p className="text-center text-xs text-bad">{error}</p>}
+                  </form>
+                  <label className="flex w-full max-w-sm items-center gap-2 rounded-lg border border-edge bg-transparent px-3 py-1.5 ring-[rgb(var(--ring))] focus-within:ring-1">
+                    <FolderOpen className="h-3.5 w-3.5 shrink-0 text-subtle" />
+                    <input
+                      value={cwd}
+                      onChange={(e) => setCwd(e.target.value)}
+                      placeholder="Folder (home by default)"
+                      aria-label="Folder"
+                      className="min-w-0 flex-1 bg-transparent font-mono text-xs text-fg outline-none placeholder:text-subtle"
+                    />
+                  </label>
+                  <p className="max-w-sm text-center text-2xs text-subtle">
+                    Tool not found? Install it from the{" "}
+                    <button type="button" onClick={() => navigate("/market?show=agents")} className="hit text-muted underline underline-offset-2 hover:text-fg">
+                      Marketplace
+                    </button>
+                    .
+                  </p>
+                </>
+              )}
+              {error && desktop && <p className="text-center text-xs text-bad">{error}</p>}
+            </div>
           </div>
         )}
       </div>

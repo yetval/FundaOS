@@ -3,18 +3,31 @@ import { Check, Copy, ExternalLink, Puzzle, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AppMark } from "../components/AppPicker";
+import SubTabs from "../components/SubTabs";
 import { Bone, Button, Card, CardTitle, ErrorNote, fieldClass, PageHeader, pickClass } from "../components/ui";
 import { api, isOffline, type Market as MarketData, type MarketItem } from "../lib/api";
 import { useDialogFocus } from "../lib/dialog";
+import { AI } from "../lib/nav";
 import { useAsync } from "../lib/useAsync";
 import { cn, openExternal } from "../lib/utils";
-import { installCommand, installed, isInstalled, isSkill, readable, search, uninstallCommand, type Installed } from "../workspace/agents";
+import {
+  addSkillCommand, agentsFor, hasSkill, installCommand, installed, inTheWay, isInstalled, isSkill, onWindows, placeOf, readable, removeSkillCommand, search, WELL_KNOWN, worksWith,
+  type Installed,
+} from "../workspace/agents";
 import { isDesktop } from "../workspace/catalog";
 import * as terminals from "../workspace/terminals";
 
 type Item = MarketItem & { topic?: string; can?: string };
 const PAGE = 24;
 const nameOf = (i: MarketItem) => (isSkill(i.id) ? readable(i.name) : i.name);
+const windows = onWindows();
+const RUNS_HERE = new Set(agentsFor(windows).map((a) => a.id));
+const madeBy = (i: MarketItem) => `${isSkill(i.id) ? "Skill" : "Agent"} by ${i.maker}`;
+
+/** The agents on this computer. When nobody can know, the ones in the stack and the best-known ones. */
+function agentsHere(m: MarketData, here: Installed | null): MarketItem[] {
+  return m.agents.filter((a) => (here ? isInstalled(a.id, here) : m.stack.includes(a.id) || WELL_KNOWN.includes(a.id)));
+}
 
 /** The maker's logo. Ours are drawn on white, a GitHub picture fills the whole square. */
 function Mark({ item, className }: { item: MarketItem; className?: string }) {
@@ -45,8 +58,9 @@ export default function Market() {
   const [typed, setTyped] = useState("");
   const [topic, setTopic] = useState("");
   const [shown, setShown] = useState(PAGE);
-  const kind = params.get("show") === "agents" ? "agents" : "skills";
-  const m = market.data;
+  const [agent, setAgent] = useState("");
+  const kind = params.get("show") === "skills" ? "skills" : "agents";
+  const m = useMemo(() => market.data && { ...market.data, agents: market.data.agents.filter((a) => RUNS_HERE.has(a.id)) }, [market.data]);
 
   const everything = useMemo(() => new Map<string, Item>(m ? [...m.agents, ...m.skills].map((i) => [i.id, i]) : []), [m]);
   const topics = useMemo(() => [...new Set((m?.skills ?? []).map((s) => s.topic))].sort((a, b) => (a === "More" ? 1 : b === "More" ? -1 : a.localeCompare(b))), [m]);
@@ -54,7 +68,7 @@ export default function Market() {
   if (!m) {
     return (
       <div>
-        <PageHeader title="Marketplace" />
+        <PageHeader title="AI" beside={<SubTabs of={AI} />} />
         <div className="mx-8">
           {market.error ? (
             <ErrorNote error={isOffline(market.error) ? "The marketplace shows up here when the server is back." : market.error} action={{ label: "Try again", run: () => void market.reload() }} className="max-w-xl" />
@@ -73,19 +87,21 @@ export default function Market() {
   // The stack is what they picked, and what is on this computer anyway.
   const yours = [...everything.values()].filter((i) => m.stack.includes(i.id) || isInstalled(i.id, here));
   const suggested = m.for_you.filter((s) => everything.has(s.id) && !yours.some((y) => y.id === s.id));
-  const all: Item[] = kind === "agents" ? m.agents : m.skills.filter((s) => !topic || s.topic === topic);
+  const usable = agent ? m.skills.filter((s) => worksWith(s.id, agent)) : m.skills;
+  const all: Item[] = kind === "agents" ? m.agents : usable.filter((s) => !topic || s.topic === topic);
   const found = search(all, typed);
   const current = open ? everything.get(open) : undefined;
+  const mine = agentsHere(m, here);
 
   const changeStack = async (id: string, on: boolean) => {
     const { stack } = await api.changeStack(id, on);
-    market.setData({ ...m, stack });
+    market.setData({ ...market.data!, stack });
   };
   const card = (i: Item, why?: string) => <ItemCard key={i.id} item={i} why={why} state={stateOf(i, m, here)} onOpen={() => setOpen(i.id)} />;
 
   return (
     <div className="pb-16">
-      <PageHeader title="Marketplace" />
+      <PageHeader title="AI" beside={<SubTabs of={AI} />} />
       <div className="mx-8 grid gap-10">
         {yours.length > 0 && (
         <section aria-labelledby="stack-title">
@@ -115,7 +131,7 @@ export default function Market() {
         {suggested.length > 0 && (
           <section aria-labelledby="for-you-title">
             <div className="mb-3">
-              <CardTitle id="for-you-title">Suggested for your role and linked apps</CardTitle>
+              <CardTitle id="for-you-title">Suggested</CardTitle>
             </div>
             <div className={rows}>{suggested.map((s) => card(everything.get(s.id)!, s.why))}</div>
           </section>
@@ -124,22 +140,42 @@ export default function Market() {
         <section aria-label="Everything">
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div className="flex gap-1" role="tablist" aria-label="What to show">
-              {(["skills", "agents"] as const).map((k) => (
+              {(["agents", "skills"] as const).map((k) => (
                 <button
                   key={k}
                   role="tab"
                   aria-selected={kind === k}
                   onClick={() => {
-                    setParams(k === "agents" ? { show: "agents" } : {}, { replace: true });
+                    setParams(k === "skills" ? { show: "skills" } : {}, { replace: true });
                     setShown(PAGE);
                   }}
                   className={cn("rounded-lg px-3 py-1.5 text-sm font-medium transition-colors", pickClass(kind === k))}
                 >
-                  {k === "skills" ? "Claude skills" : "AI agents"} <span className="tabular font-normal text-subtle">{k === "skills" ? m.skills.length : m.agents.length}</span>
+                  {k === "skills" ? "Skills" : "Agents"} <span className="tabular font-normal text-subtle">{k === "skills" ? usable.length : m.agents.length}</span>
                 </button>
               ))}
             </div>
-            <label className="relative ml-auto w-72">
+            {kind === "skills" && mine.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Works with">
+                <span className="mr-1 text-xs text-subtle">Works with</span>
+                {mine.map((a) => (
+                  <button
+                    key={a.id}
+                    title={a.name}
+                    aria-label={a.name}
+                    aria-pressed={agent === a.id}
+                    onClick={() => {
+                      setAgent(agent === a.id ? "" : a.id);
+                      setShown(PAGE);
+                    }}
+                    className={cn("rounded-lg p-1 transition-[background-color,opacity]", pickClass(agent === a.id), agent && agent !== a.id && "opacity-50 hover:opacity-100")}
+                  >
+                    <Mark item={a} className="h-6 w-6 rounded-md" />
+                  </button>
+                ))}
+              </div>
+            )}
+            <label className="relative ml-auto w-64">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" aria-hidden />
               <input
                 value={typed}
@@ -179,16 +215,17 @@ export default function Market() {
               Show more
             </Button>
           )}
-          <p className="mt-6 max-w-2xl text-xs leading-relaxed text-subtle">
-            Skills come from the two catalogs Anthropic publishes for Claude Code, and most are written by the company named on them.
-            {!m.live && " This is the list that came with FundaOS. The newest one shows up when it can be reached."}
-          </p>
+          {kind === "skills" && (
+            <p className="mt-6 text-xs text-subtle">
+              Skills come from Anthropic's two Claude Code catalogs.{!m.live && " This list may be out of date."}
+            </p>
+          )}
         </section>
       </div>
 
       <AnimatePresence>
         {current && (
-          <Details key={current.id} item={current} market={m} here={here} check={check} changeStack={changeStack} onOpen={setOpen} onClose={() => setOpen(null)} />
+          <Details key={current.id} item={current} market={m} here={here} agent={agent} check={check} changeStack={changeStack} onOpen={setOpen} onClose={() => setOpen(null)} />
         )}
       </AnimatePresence>
     </div>
@@ -216,7 +253,7 @@ function ItemCard({ item, why, state, onOpen }: { item: Item; why?: string; stat
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-fg">{nameOf(item)}</span>
           <span className="block truncate text-xs text-subtle">
-            {isSkill(item.id) ? "Skill" : "Agent"} by {item.maker}
+            {madeBy(item)}
           </span>
         </span>
         {state && (
@@ -238,11 +275,66 @@ function useTerminal(id: string) {
   );
 }
 
+/** One place a skill can go: Claude Code, or the folder every other agent reads. */
+interface Target {
+  id: "claude" | "shared";
+  agents: MarketItem[];
+  has: boolean | null;
+  /** Someone else's skill has the same name there, and would be replaced. */
+  blocked: boolean;
+}
+
+function targetsOf(id: string, m: MarketData, here: Installed | null): Target[] {
+  const mine = agentsHere(m, here);
+  const claude = mine.filter((a) => a.id === "claude");
+  const others = placeOf(id) ? mine.filter((a) => a.id !== "claude") : [];
+  return [
+    ...(claude.length ? [{ id: "claude" as const, agents: claude, has: hasSkill(id, "claude", here), blocked: false }] : []),
+    ...(others.length ? [{ id: "shared" as const, agents: others, has: hasSkill(id, others[0].id, here), blocked: inTheWay(id, here).length > 0 }] : []),
+  ];
+}
+
+const listed = (agents: MarketItem[]) => {
+  const names = agents.map((a) => a.name);
+  return names.length > 4 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ").replace(/, ([^,]*)$/, " and $1");
+};
+
+/** Which agents get the skill. The ones that share a folder go together, because that is how it works out. */
+function Targets({ targets, off, onChange }: { targets: Target[]; off: string[]; onChange: (off: string[]) => void }) {
+  return (
+    <div role="group" aria-label="Agents" className="flex flex-col gap-1">
+      {targets.map((t) => {
+        const on = !!t.has || (!t.blocked && !off.includes(t.id));
+        return (
+          <button
+            key={t.id}
+            aria-pressed={on}
+            disabled={!!t.has || t.blocked || targets.length === 1}
+            title={t.agents.length > 1 ? `${t.agents.map((a) => a.name).join(", ")}. They share one folder.` : undefined}
+            onClick={() => onChange(on ? [...off, t.id] : off.filter((o) => o !== t.id))}
+            className={cn("flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors", on ? "bg-base-3 text-fg" : "text-muted hover:bg-base-3 hover:text-fg")}
+          >
+            <span className={cn("flex shrink-0 -space-x-1.5", !on && "opacity-50")}>
+              {t.agents.slice(0, 5).map((a) => (
+                <Mark key={a.id} item={a} className="h-6 w-6 rounded-md" />
+              ))}
+            </span>
+            <span className="min-w-0 flex-1 truncate">{listed(t.agents)}</span>
+            {t.has && <span className="text-xs text-subtle">Installed</span>}
+            {on && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** One agent or skill: what it is, what adding it runs, and the terminal it runs in. */
 function Details({
   item,
   market: m,
   here,
+  agent,
   check,
   changeStack,
   onOpen,
@@ -251,7 +343,9 @@ function Details({
   item: Item;
   market: MarketData;
   here: Installed | null;
-  check: () => Promise<unknown>;
+  /** The agent whose skills are being looked at, or "". */
+  agent: string;
+  check: () => Promise<Installed | null>;
   changeStack: (id: string, on: boolean) => Promise<void>;
   onOpen: (id: string) => void;
   onClose: () => void;
@@ -260,20 +354,27 @@ function Details({
   const screen = useRef<HTMLDivElement>(null);
   const terminal = `market-${item.id}`;
   const status = useTerminal(terminal);
-  const [job, setJob] = useState<"add" | "remove">("add");
+  const [job, setJob] = useState<{ add: boolean; to: Target["id"][] }>({ add: true, to: [] });
   const [checked, setChecked] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [copied, setCopied] = useState(false);
+  const [off, setOff] = useState<string[]>(agent && placeOf(item.id) ? [agent === "claude" ? "shared" : "claude"] : []);
   useDialogFocus(box, true);
 
   const desktop = isDesktop();
   const skill = isSkill(item.id);
-  const there = isInstalled(item.id, here);
   const inStack = m.stack.includes(item.id);
-  const command = installCommand(item.id);
+  const targets = skill ? targetsOf(item.id, m, here) : [];
+  const blocked = targets.some((t) => t.blocked) ? inTheWay(item.id, here) : [];
+  const has = targets.filter((t) => t.has);
+  const missing = targets.filter((t) => !t.has);
+  const chosen = missing.filter((t) => !t.blocked && !off.includes(t.id));
+  const there = skill ? (has.length > 0 && !missing.length ? true : isInstalled(item.id, here) === null ? null : false) : isInstalled(item.id, here);
+  const command = skill ? addSkillCommand(item.id, chosen.flatMap((t) => t.agents.map((a) => a.id)), windows) : installCommand(item.id, windows);
   const running = status === "running" || status === "starting";
   const used = running || status === "exited";
-  const needsClaude = desktop && skill && here !== null && !here.programs.includes("claude");
+  const needsAgent = desktop && skill && here !== null && !targets.length;
+  const needsNode = !!command && /\b(npm|npx)\b/.test(command);
 
   const close = useCallback(() => {
     if (terminals.status(terminal).status === "exited") void terminals.dispose(terminal);
@@ -307,9 +408,9 @@ function Details({
     };
   }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function run(what: "add" | "remove", text: string | null) {
+  async function run(add: boolean, to: Target[], text: string | null) {
     if (!text) return;
-    setJob(what);
+    setJob({ add, to: to.map((t) => t.id) });
     setChecked(false);
     // `exit` closes the shell when the command is done, which is how FundaOS knows.
     await terminals.start(terminal, { command: `${text}; exit` });
@@ -327,17 +428,22 @@ function Details({
   const add = () =>
     act(async () => {
       if (!inStack) await changeStack(item.id, true);
-      if (desktop && there !== true) await run("add", command);
+      if (desktop && there !== true) await run(true, chosen, command);
     });
   const remove = () =>
     act(async () => {
       if (inStack) await changeStack(item.id, false);
-      if (desktop && skill && there !== false) await run("remove", uninstallCommand(item.id));
+      const from = has.length ? has : targets.filter((t) => t.has === null);
+      const text = skill ? removeSkillCommand(item.id, { claude: from.some((t) => t.id === "claude"), shared: from.some((t) => t.id === "shared") }, windows) : null;
+      if (desktop && text) await run(false, from, text);
       else close();
     });
 
   const done = status === "exited" && checked;
-  const worked = job === "add" ? there === true : there === false;
+  // What was asked for, as it is on the computer now. Null when that can't be told.
+  const results = skill ? targets.filter((t) => job.to.includes(t.id)).map((t) => t.has) : [there];
+  const worked = results.includes(!job.add) ? false : results.includes(null) ? null : true;
+  const removable = skill && desktop && (has.length > 0 || targets.some((t) => t.has === null));
 
   return (
     <>
@@ -359,7 +465,8 @@ function Details({
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-lg font-medium text-fg">{nameOf(item)}</h2>
             <p className="truncate text-sm text-subtle">
-              {skill ? "Skill" : "Agent"} by {item.maker}
+              {madeBy(item)}
+              {skill && !placeOf(item.id) && " · Claude Code only"}
               {there ? " · Installed" : inStack ? " · In your stack" : ""}
             </p>
           </div>
@@ -370,18 +477,19 @@ function Details({
 
         <div className="selectable text-sm leading-relaxed text-muted">
           <p>{item.about}</p>
-          {item.can && <p className="mt-2 text-fg">By its own description, it can {item.can}, not only read.</p>}
+          {item.can && <p className="mt-2 text-fg">It can {item.can}, not only read.</p>}
         </div>
 
+        {skill && placeOf(item.id) && targets.length > 0 && <Targets targets={targets} off={off} onChange={setOff} />}
+        {blocked.length > 0 && <p className="text-sm text-muted">You have another skill called {blocked.join(", ")}. Adding this would replace it, so remove that one first.</p>}
+
         {there ? (
-          <p className="text-sm leading-relaxed text-muted">
-            {skill ? "Claude Code uses it by itself when it fits, in your terminals and in Fix with AI. Start a new session to pick it up." : "Start it from any Terminal card on Home."}
-          </p>
+          <p className="text-sm text-muted">{skill ? "Start a new session to use it." : "Start it from any Terminal card on Home."}</p>
         ) : (
           command && (
             <div>
               <div className="mb-1.5 flex items-center justify-between text-xs text-subtle">
-                {desktop ? "Adding it runs this on your computer" : "To install it, run this in a terminal"}
+                {desktop ? "Runs this on your computer" : "Run this in a terminal"}
                 {!desktop && (
                   <button
                     onClick={() => void navigator.clipboard.writeText(command).then(() => setCopied(true))}
@@ -391,40 +499,39 @@ function Details({
                   </button>
                 )}
               </div>
-              <code className="selectable block whitespace-pre-wrap break-words rounded-lg bg-base px-3 py-2.5 font-mono text-xs leading-relaxed text-fg">{command.replace("; ", "\n")}</code>
+              <code className="selectable block max-h-36 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-base px-3 py-2.5 font-mono text-xs leading-relaxed text-fg">{command}</code>
               <p className="mt-2 text-xs leading-relaxed text-subtle">
-                {skill
-                  ? "A skill can tell Claude Code to run commands and connect to its maker's service. Add the ones whose maker you trust."
-                  : "It runs with your access to this computer and your own sign-in. Needs Node.js."}
+                {skill ? "It can run commands and connect to its maker's service. Only add makers you trust." : "Runs with your access to this computer."}
+                {needsNode && " Needs Node.js."}
               </p>
             </div>
           )
         )}
 
         {used && <div ref={screen} className="h-52 shrink-0 overflow-hidden rounded-lg bg-base p-2" onMouseDown={() => terminals.focus(terminal)} />}
-        <div role="status" className={cn("text-sm", done && !worked ? "text-bad" : "text-muted")}>
-          {running && (job === "add" ? "Installing. Answer in the terminal if it asks something." : "Removing.")}
-          {status === "exited" && !checked && "Checking what's installed."}
-          {done && (worked ? (job === "add" ? "Installed." : "Removed.") : there === null ? "Claude Code couldn't say whether that worked. The terminal has the details." : job === "add" ? "It didn't install. The terminal says why." : "It's still installed. The terminal says why.")}
+        <div role="status" className={cn("text-sm", done && worked === false ? "text-bad" : "text-muted")}>
+          {running && (job.add ? "Installing. The terminal may ask you something." : "Removing.")}
+          {status === "exited" && !checked && "Checking."}
+          {done && (worked === null ? "Couldn't tell if that worked. See the terminal." : job.add ? (worked ? "Installed." : "It didn't install. The terminal says why.") : worked ? "Removed." : "It's still installed. The terminal says why.")}
         </div>
         <ErrorNote error={error ?? (status === "error" ? terminals.status(terminal).error : null)} />
 
         <div className="flex items-center gap-2">
-          {needsClaude && !there ? (
+          {needsAgent ? (
             <Button variant="primary" onClick={() => onOpen("claude")}>
               Get Claude Code first
             </Button>
           ) : (
             there !== true &&
             (!inStack || desktop) && (
-              <Button variant="primary" onClick={() => void add()} loading={running && job === "add"}>
-                {inStack ? "Install" : "Add to tech stack"}
+              <Button variant="primary" onClick={() => void add()} loading={running && job.add} disabled={running || (desktop && !command)}>
+                {inStack || has.length ? "Install" : "Add to tech stack"}
               </Button>
             )
           )}
-          {(inStack || (skill && there === true && desktop)) && (
+          {(inStack || removable) && (
             <Button onClick={() => void remove()} disabled={running}>
-              {skill && desktop && there !== false ? "Remove" : "Take off the stack"}
+              {removable ? "Remove" : "Take off the stack"}
             </Button>
           )}
           <Button variant="ghost" onClick={() => void openExternal(item.url)} className="ml-auto">
@@ -435,4 +542,3 @@ function Details({
     </>
   );
 }
-
