@@ -3,17 +3,24 @@ import type { SocialPost } from "./api";
 const URL = /https?:\/\/\S+/g;
 const EMOJI = /\p{Extended_Pictographic}(?:\u200d\p{Extended_Pictographic}|\ufe0f|\p{Emoji_Modifier})*/gu;
 
+/** X counts a letter as one, and everything outside the Latin, Greek, Cyrillic, Hebrew and Arabic ranges as two. */
+const onX = (text: string) => [...text].reduce((n, c) => n + (/[\u0000-\u10ff\u2000-\u200d\u2010-\u201f\u2032-\u2037]/.test(c) ? 1 : 2), 0);
+
+/** What a reader sees as one character. A family emoji is one, and not five. */
+const graphemes = (text: string) => [...new Intl.Segmenter().segment(text)].length;
+
 /** How long a post is, the way its network counts. X and Mastodon count a link as 23, whatever its length. */
 export function postLength(network: string, text: string): number {
   switch (network) {
     case "x":
-      return [...text.replace(URL, "x".repeat(23)).replace(EMOJI, "xx")].length;
+      return onX(text.replace(URL, "x".repeat(23)).replace(EMOJI, "xx"));
     case "mastodon":
       return text.replace(URL, "x".repeat(23)).length;
     case "linkedin":
       return text.replace(URL, "x".repeat(24)).length;
-    case "threads":
     case "bluesky":
+      return graphemes(text);
+    case "threads":
       return [...text].length;
     case "instagram":
       return text.length + (text.match(/\n/g)?.length ?? 0);

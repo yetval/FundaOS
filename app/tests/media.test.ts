@@ -8,6 +8,9 @@ test("each network counts a post its own way", () => {
   assert.equal(postLength("linkedin", link), 28);
   assert.equal(postLength("bluesky", link), link.length);
   assert.equal(postLength("x", "Hi 👨‍👩‍👧"), 5);
+  assert.equal(postLength("x", "新しい機能を公開"), 16);
+  assert.equal(postLength("x", "שלום, привет, “hi”"), 18);
+  assert.equal(postLength("bluesky", "Hi 👨‍👩‍👧"), 4);
   assert.equal(postLength("instagram", "a\nb"), 4);
   assert.equal(postLength("facebook", "a\nb"), 3);
 });
