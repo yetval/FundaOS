@@ -24,6 +24,14 @@ const INBOX: Line[] = [
   [["Esc"], "Close the email"],
 ];
 
+const CARDS: Line[] = [
+  [["↑", "↓", "←", "→"], "Move the card"],
+  [["⇧←", "⇧→"], "Narrower or wider"],
+  [["⇧↑", "⇧↓"], "Shorter or taller"],
+  [["⌫"], "Remove the card"],
+  [["Z", "⇧Z"], "Undo, redo"],
+];
+
 const anywhere = (role: Role): Line[] => [
   ...navFor(role).map(({ label }, i): Line => [[`${modKey}${i + 1}`], label]),
   [[`${modKey}K`], "Ask or jump"],
@@ -108,7 +116,10 @@ export default function Shortcuts({ role, off }: { role: Role; off: boolean }) {
               </button>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-x-10">
-              <List title="Anywhere" lines={anywhere(role)} />
+              <div className="space-y-5">
+                <List title="Anywhere" lines={anywhere(role)} />
+                <List title="On a card, in Customize" lines={CARDS} />
+              </div>
               <List title="In the inbox" lines={INBOX} />
             </div>
           </motion.div>

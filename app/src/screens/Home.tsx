@@ -1,25 +1,27 @@
-import { AnimatePresence, motion } from "framer-motion";
-import { Check, LayoutGrid, Plus, SlidersHorizontal, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
-import ReactGridLayout, { useContainerWidth, verticalCompactor, type Layout } from "react-grid-layout";
+import { AnimatePresence } from "framer-motion";
+import { LayoutGrid, Plus, Redo2, SlidersHorizontal, Undo2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import ReactGridLayout, { useContainerWidth, type Layout, type ResizeHandleAxis } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Button, cardTitle, ErrorNote, fieldClass } from "../components/ui";
+import { Button, cardTitle, ErrorNote, pickClass } from "../components/ui";
 import UndoToast from "../components/UndoToast";
-import { api, isOffline, type BusinessType, type Role, type WorkspacePanel } from "../lib/api";
+import { api, isOffline, type BusinessType, type WorkspacePanel } from "../lib/api";
 import { useApp } from "../lib/app";
 import { isTyping, useKeys } from "../lib/keys";
 import { useReconnect } from "../lib/online";
-import { cn } from "../lib/utils";
+import { cn, modKey } from "../lib/utils";
+import CardGallery, { GALLERY_HEIGHT } from "../workspace/CardGallery";
 import CardMenu from "../workspace/CardMenu";
-import { canMove, moved, readingOrder, resized, tidied, type Direction } from "../workspace/arrange";
+import { canMove, moved, nextStop, readingOrder, stretched, tidied, whole, without, type Direction } from "../workspace/arrange";
 import { CardKind, OnBoard } from "../workspace/onBoard";
-import { tintOf, titleHidden } from "../workspace/look";
+import * as history from "../workspace/history";
+import { tintOf, titleHidden, WIDTHS } from "../workspace/look";
+import { GAP, ROW, useArranging } from "../workspace/useArranging";
 import { useMoreBelow } from "../workspace/useMoreBelow";
 import { BoardBar, NewBoard } from "../workspace/BoardBar";
 import {
   MAX_BOARDS,
-  MAX_PANELS,
   activeBoard,
   addBoard,
   addPanel,
@@ -41,59 +43,13 @@ import {
   type Boards,
   type Config,
 } from "../workspace/boards";
-import {
-  BUSINESS_TYPES,
-  GRID_COLS,
-  PANEL_BY_TYPE,
-  PANELS,
-  buildWorkspace,
-  newPanelId,
-  suggestedPanels,
-  type PanelDef,
-} from "../workspace/catalog";
-import {
-  AskPanel,
-  GithubPanel,
-  InboxPanel,
-  MeetingsPanel,
-  InvestorsPanel,
-  MetricsPanel,
-  RunwayPanel,
-  SystemsPanel,
-} from "../workspace/panels/DataPanels";
-import { AiUsagePanel, IssuesPanel, LeadsPanel, RaisePanel } from "../workspace/panels/RolePanels";
-import { BriefPanel } from "../workspace/panels/BriefPanel";
-import { LinksPanel } from "../workspace/panels/LinksPanel";
-import { NotesPanel } from "../workspace/panels/NotesPanel";
-import { NumbersPanel } from "../workspace/panels/NumbersPanel";
-import { TerminalPanel } from "../workspace/panels/TerminalPanel";
-import { TodoPanel } from "../workspace/panels/TodoPanel";
+import { GRID_COLS, PANEL_BY_TYPE, buildWorkspace, newPanelId, type PanelDef } from "../workspace/catalog";
+import { COMPONENTS } from "../workspace/panels";
 import type { PanelProps } from "../workspace/panels/types";
 import { roleOf } from "../workspace/roles";
 import { saver } from "../workspace/saver";
 import * as terminals from "../workspace/terminals";
 import * as undo from "../workspace/undo";
-
-const COMPONENTS: Record<string, ComponentType<PanelProps>> = {
-  brief: BriefPanel,
-  metrics: MetricsPanel,
-  runway: RunwayPanel,
-  inbox: InboxPanel,
-  meetings: MeetingsPanel,
-  systems: SystemsPanel,
-  github: GithubPanel,
-  investors: InvestorsPanel,
-  ask: AskPanel,
-  raise: RaisePanel,
-  leads: LeadsPanel,
-  issues: IssuesPanel,
-  ai_usage: AiUsagePanel,
-  todo: TodoPanel,
-  numbers: NumbersPanel,
-  notes: NotesPanel,
-  links: LinksPanel,
-  terminal: TerminalPanel,
-};
 
 const sameLayout = (a: Board["layout"], b: Board["layout"]) => {
   const spots = new Map(a.map((l) => [l.i, l]));
@@ -103,7 +59,15 @@ const sameLayout = (a: Board["layout"], b: Board["layout"]) => {
   });
 };
 
+/** Scrolls just enough to show a card, without gliding for someone who asked for less motion. */
+const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
+
 const TYPE_FIRST = new Set(["todo", "numbers", "notes", "ask"]);
+
+// One of each, so the grid isn't told about new settings every time something here changes.
+const GRID = { cols: GRID_COLS, rowHeight: ROW, margin: [GAP, GAP] as [number, number], containerPadding: [0, 0] as [number, number] };
+const DRAG = { enabled: true, handle: ".panel-drag", cancel: ".panel-no-drag", enableUserSelectHack: false };
+const RESIZE = { enabled: true, enableUserSelectHack: false };
 
 const FULL_PAGE: Record<string, string> = { inbox: "/inbox", systems: "/systems", investors: "/updates", runway: "/runway", raise: "/raise", ai_usage: "/models" };
 
@@ -120,6 +84,7 @@ function PanelFrame({
   canMove,
   onMove,
   onLook,
+  sizing,
   setConfig,
   offerUndo,
 }: PanelProps & {
@@ -134,6 +99,8 @@ function PanelFrame({
   onMove: (to: Direction) => void;
   /** Called before the color, title or name changes. */
   onLook: () => void;
+  /** The width its edge is being pulled to. */
+  sizing?: number;
 }) {
   const navigate = useNavigate();
   const def = PANEL_BY_TYPE[panel.type];
@@ -179,8 +146,20 @@ function PanelFrame({
     />
   );
 
+  const sized = WIDTHS.find((s) => s.w === sizing);
+
   return (
-    <div ref={frame} data-tint={tintOf(panel)} className="card group/panel relative flex h-full flex-col overflow-hidden rounded-2xl">
+    <div
+      ref={frame}
+      data-tint={tintOf(panel)}
+      // The same menu as the dots, from the card's top, or from anywhere on it while customizing.
+      onContextMenu={(e) => {
+        if (editing || !(e.target as Element).closest(".panel-drag")) return;
+        e.preventDefault();
+        frame.current?.querySelector<HTMLElement>("[data-card-menu]")?.click();
+      }}
+      className="card group/panel relative flex h-full flex-col overflow-hidden rounded-2xl"
+    >
       {/* The whole card moves while customizing. Otherwise its top does. */}
       <div className={cn("panel-drag flex shrink-0 cursor-grab items-center gap-2 pl-6 pr-3 active:cursor-grabbing", bare ? "h-6" : "h-13 pt-1")}>
         {editing ? (
@@ -215,117 +194,38 @@ function PanelFrame({
             {title}
           </h2>
         )}
-        <div className={cn("panel-no-drag z-20", bare ? "absolute right-3 top-3" : "relative")}>{menu}</div>
+        <div className={cn("panel-no-drag z-20 flex items-center", bare ? "absolute right-3 top-3" : "relative")}>
+          {menu}
+          {customizing && (
+            <button onClick={onRemove} aria-label={`Remove ${title}`} title="Remove" className="rounded-lg p-1.5 text-subtle transition-colors duration-150 hover:bg-base-4 hover:text-fg">
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       </div>
       {/* While customizing, the layer below takes the mouse, so the keyboard doesn't get in either. */}
       <div ref={body} inert={customizing} className={cn("panel-no-drag relative min-h-0 flex-1", more && "card-more")}>
         {Body ? <CardKind value={panel.type}><Body panel={panel} setConfig={setConfig} offerUndo={offerUndo} /></CardKind> : <div className="px-6 text-sm text-subtle">This card isn't available in this version.</div>}
       </div>
-      {customizing && <div aria-hidden className="panel-drag absolute inset-0 z-10 cursor-grab active:cursor-grabbing" />}
-    </div>
-  );
-}
-
-// ---- Panel library (inline, above the board) ----
-
-function PanelLibrary({
-  board,
-  business,
-  role,
-  onBusiness,
-  onAdd,
-  onReset,
-  onClose,
-}: {
-  board: Board;
-  business: BusinessType;
-  role: Role;
-  onBusiness: (b: BusinessType) => void;
-  onAdd: (def: PanelDef) => void;
-  onReset: () => void;
-  onClose: () => void;
-}) {
-  const full = isFull(board);
-  const present = new Set(board.panels.map((p) => p.type));
-  const suggestedTypes = suggestedPanels(business, role);
-  const isAdded = (d: PanelDef) => !d.multiple && present.has(d.type);
-  // What can be added comes first, suggestions before the rest.
-  const rank = (d: PanelDef) => (isAdded(d) ? 2 : suggestedTypes.has(d.type) ? 0 : 1);
-  const ordered = [...PANELS].sort((x, y) => rank(x) - rank(y));
-
-  return (
-    <motion.section
-      initial={{ opacity: 0, height: 0 }}
-      animate={{ opacity: 1, height: "auto" }}
-      exit={{ opacity: 0, height: 0 }}
-      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-      className="overflow-hidden"
-      aria-label="Add a card"
-    >
-      <div className="mb-8 rounded-2xl bg-base-2 p-2">
-        <div className="flex flex-wrap items-center gap-3 px-4 pb-2 pt-3">
-          <h2 className="text-sm font-semibold text-fg">Add a card</h2>
-          <label className="ml-2 flex items-center gap-2 text-sm text-subtle">
-            Suggestions for
-            <select
-              value={business}
-              onKeyDown={(e) => e.key === "Escape" && onClose()}
-              onChange={(e) => onBusiness(e.target.value as BusinessType)}
-              className={cn(fieldClass, "w-auto py-1 pl-2")}
-            >
-              {BUSINESS_TYPES.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="ml-auto flex items-center gap-2">
-            {full && <span className="text-sm text-muted">This board has {MAX_PANELS} cards, the most it can hold.</span>}
-            <Button variant="ghost" onClick={onReset} title="Swaps every card on this board for the suggested ones. You can undo it.">
-              Replace all cards
-            </Button>
-            <button onClick={onClose} title="Close" aria-label="Close" className="rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
-              <X className="h-4 w-4" />
-            </button>
+      {customizing && (
+        <>
+          <div
+            aria-hidden
+            onDoubleClick={(e) => e.nativeEvent.offsetY < 52 && setEditing(true)}
+            className="panel-drag absolute inset-0 z-10 cursor-grab active:cursor-grabbing"
+          />
+          {/* The keyboard has the same in the menu, and on the card with Shift and the arrows. */}
+          <div aria-hidden className={cn("card-sizes panel-no-drag absolute left-1/2 z-20 flex -translate-x-1/2 rounded-lg bg-base-3 p-0.5 opacity-0 transition-opacity duration-150 group-hover/panel:opacity-100", width < 6 ? "bottom-4" : "top-2.5")}>
+            {WIDTHS.filter((s) => s.w >= (def?.minW ?? 2)).map((s) => (
+              <button key={s.w} tabIndex={-1} title={s.name} onClick={() => onWidth(s.w)} className={cn("h-7 min-w-7 rounded-md px-1.5 text-sm", pickClass(width === s.w))}>
+                {s.short}
+              </button>
+            ))}
           </div>
-        </div>
-        <ul className="grid grid-cols-2 gap-1 xl:grid-cols-3">
-          {ordered.map((d) => {
-            const Icon = d.icon;
-            const added = isAdded(d);
-            const suggested = suggestedTypes.has(d.type);
-            return (
-              <li key={d.type}>
-                <button
-                  onClick={() => onAdd(d)}
-                  disabled={added || full}
-                  className="group flex h-full w-full items-start gap-3 rounded-xl px-4 py-3 text-left transition-colors duration-150 hover:bg-base-3 disabled:cursor-default disabled:hover:bg-transparent"
-                >
-                  <Icon className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2 text-sm font-medium text-fg">
-                      {d.name}
-                      {suggested && !added && <span className="text-2xs font-normal text-subtle">Suggested</span>}
-                    </span>
-                    <span className="mt-0.5 block text-xs leading-snug text-subtle">{d.description}</span>
-                  </span>
-                  <span className="mt-0.5 shrink-0 text-xs text-subtle group-enabled:group-hover:text-fg">
-                    {added ? (
-                      <span className="flex items-center gap-1">
-                        <Check className="h-3.5 w-3.5" /> On board
-                      </span>
-                    ) : (
-                      <Plus className="h-4 w-4" />
-                    )}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-    </motion.section>
+        </>
+      )}
+      {sized && <div className="pointer-events-none absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-fg px-3 py-1.5 text-sm font-medium text-bg">{sized.name}</div>}
+    </div>
   );
 }
 
@@ -341,6 +241,8 @@ export default function Home() {
   const [error, setError] = useState<Error | null>(null);
   const { width, containerRef, mounted } = useContainerWidth();
   const [customizing, setCustomizing] = useState(false);
+  // The card that was just added or looked for, lit up for a moment.
+  const [lit, setLit] = useState<string | null>(null);
   const removal = useSyncExternalStore(undo.subscribe, undo.latest);
   const board = activeBoard(doc);
 
@@ -401,7 +303,7 @@ export default function Home() {
   useEffect(() => {
     const to = params.get("board");
     if (to) openBoard(to);
-    if (params.get("add") === "1") setSheet("panels");
+    if (params.get("add") === "1") openGallery();
     if (params.get("newboard") === "1") setSheet("board");
     if (params.size > 0) setParams({}, { replace: true });
   }, [params, setParams]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -412,37 +314,64 @@ export default function Home() {
     return [...board.panels].sort((a, b) => (at.get(a.id) ?? 99) - (at.get(b.id) ?? 99));
   }, [board]);
 
+  const minOf = useCallback((id: string) => PANEL_BY_TYPE[board.panels.find((p) => p.id === id)?.type ?? ""]?.minW ?? 2, [board.panels]);
+  const lowOf = useCallback((id: string) => PANEL_BY_TYPE[board.panels.find((p) => p.id === id)?.type ?? ""]?.minH ?? 2, [board.panels]);
+  const gallery = useRef<HTMLElement>(null);
+  const hand = useArranging({ board: containerRef, layout: board.layout, min: minOf, low: lowOf, onDrop: (def, id, at) => add(def, id, at) });
+  const { carried } = hand;
+
   const layout = useMemo(
     () =>
-      board.layout.map((l) => {
-        const def = PANEL_BY_TYPE[board.panels.find((p) => p.id === l.i)?.type ?? ""];
-        return { ...l, minW: def?.minW ?? 2, minH: def?.minH ?? 2 };
+      (carried?.layout ?? board.layout).map((l) => {
+        // The line between two cards is the left one's right edge, and the last card in a row has the one before it.
+        const side = l.x + l.w < GRID_COLS || l.x === 0 ? "e" : "w";
+        const fresh = l.i === carried?.id;
+        return { ...l, minW: fresh ? 1 : minOf(l.i), minH: fresh ? 1 : lowOf(l.i), resizeHandles: [side, "s", `s${side}`] as ResizeHandleAxis[] };
       }),
-    [board],
+    [board.layout, carried?.layout, carried?.id, minOf, lowOf],
   );
 
-  /** Brings a new panel into view, ready to type in when that is what it's for. */
+  /** Brings a card into view, ready to type in when that is what it's for. */
   const showPanel = (id: string, type = "") =>
     window.setTimeout(() => {
       const el = document.getElementById(`panel-${id}`);
       const field = TYPE_FIRST.has(type) && !customizing ? el?.querySelector<HTMLElement>("input:not([type=checkbox]), textarea") : null;
       if (type) (field ?? el)?.focus({ preventScroll: true });
+      setLit(id);
       // The board is still growing to fit it. Scrolling now would stop short.
-      if (type) window.setTimeout(() => el?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 200);
-    }, 150);
+      window.setTimeout(() => reveal(el), 220);
+    }, 60);
+  useEffect(() => {
+    if (!lit) return;
+    const t = window.setTimeout(() => setLit(null), 1400);
+    return () => window.clearTimeout(t);
+  }, [lit]);
 
   // ---- Panels ----
 
-  function add(def: PanelDef) {
-    const id = newPanelId(def.type);
-    update((d) => changeBoard(d, d.active, (b) => addPanel(b, { id, type: def.type, title: null, config: {} }, def)));
-    // The list stays open, for the next one. What was added gets its tick there.
-    showPanel(id);
+  function add(def: PanelDef, id = newPanelId(def.type), at?: Board["layout"]) {
+    if (isFull(activeBoard(docRef.current))) return;
+    note([id]);
+    update((d) =>
+      changeBoard(d, d.active, (b) => {
+        const next = addPanel(b, { id, type: def.type, title: null, config: {} }, def);
+        return at ? { ...next, layout: at } : next;
+      }),
+    );
+    // The gallery stays open, for the next one.
+    if (at) setLit(id);
+    else showPanel(id);
   }
 
   function duplicate(panel: WorkspacePanel) {
     const id = newPanelId(panel.type);
-    update((d) => changeBoard(d, d.active, (b) => duplicatePanel(b, panel.id, id)));
+    note([id]);
+    update((d) =>
+      changeBoard(d, d.active, (b) => {
+        const next = duplicatePanel(b, panel.id, id);
+        return next === b ? b : { ...next, layout: whole(next.layout, (i) => (i === id ? minOf(panel.id) : minOf(i))) };
+      }),
+    );
     showPanel(id, panel.type);
   }
 
@@ -453,49 +382,86 @@ export default function Home() {
 
   const setConfig = (id: string, patch: Config) => patchPanel(id, (p) => ({ ...p, config: { ...p.config, ...patch } }));
 
-  // ---- Taking back a change to how the board looks: a move, a size, a color or a name ----
+  // ---- Undo and redo for how the board is arranged ----
 
-  type Looks = { boardId: string; at: number; layout: Board["layout"]; looks: Map<string, { title?: string | null; tint: unknown; bare: unknown }> };
-  const history = useRef<Looks[]>([]);
-  const looksNow = (): Looks => {
-    const b = activeBoard(docRef.current);
-    return { boardId: b.id, at: performance.now(), layout: b.layout, looks: new Map(b.panels.map((p) => [p.id, { title: p.title, tint: p.config.tint, bare: p.config.bare }])) };
+  const steps = useRef(history.EMPTY);
+  const [can, setCan] = useState({ undo: false, redo: false });
+  function setSteps(next: history.History) {
+    steps.current = next;
+    setCan({ undo: next.past.length > 0, redo: next.future.length > 0 });
+  }
+  /** Remembers the board as it is, right before it changes. */
+  const note = (added: string[] = [], offer?: number, before = activeBoard(docRef.current)) =>
+    setSteps(history.record(steps.current, { boardId: before.id, before, added, offer, at: performance.now() }));
+
+  const arrange = (fn: (layout: Board["layout"]) => Board["layout"]) => {
+    const before = activeBoard(docRef.current);
+    const next = applyLayout(before, fn(before.layout));
+    if (next === before) return false;
+    note();
+    update((d) => changeBoard(d, before.id, () => next));
+    return true;
   };
-  const remember = (before = looksNow()) => void (history.current = [...history.current.slice(-29), { ...before, at: performance.now() }]);
+  const size = (id: string, to: (l: Board["layout"][number]) => { w: number; h: number }) =>
+    arrange((l) => {
+      const card = l.find((c) => c.i === id);
+      if (!card) return l;
+      return stretched(l, id, to(card), minOf, lowOf, card.x > 0 && card.x + card.w === GRID_COLS);
+    });
+  const widen = (id: string, w: number) => size(id, (c) => ({ w, h: c.h }));
+  const shift = (id: string, to: Direction) => canMove(board.layout, id, to, minOf) && arrange((l) => whole(moved(l, id, to, minOf), minOf, id));
 
-  const minOf = (id: string) => PANEL_BY_TYPE[board.panels.find((p) => p.id === id)?.type ?? ""]?.minW ?? 2;
-  const arrange = (fn: (layout: Board["layout"]) => Board["layout"]) => update((d) => changeBoard(d, d.active, (b) => applyLayout(b, fn(b.layout))));
-  function widen(id: string, w: number) {
-    remember();
-    arrange((l) => resized(l, id, w, minOf));
-  }
-  function shift(id: string, to: Direction) {
-    if (!canMove(board.layout, id, to, minOf)) return;
-    remember();
-    arrange((l) => moved(l, id, to, minOf));
-  }
-
-  // Dragging changes the board as it goes. What it looked like before is kept when it really changed.
-  const held = useRef<Looks | null>(null);
-  const grab = () => void (held.current = looksNow());
+  // A drag changes the board when it ends. What it looked like before is kept when it really changed.
+  const held = useRef<Board | null>(null);
+  const grab = (how: "move" | "size", id: string | undefined, cards: Layout, node?: HTMLElement) => {
+    if (!id) return;
+    held.current = activeBoard(docRef.current);
+    hand.pickUp(how, id, cards, node);
+  };
   function drop() {
     const before = held.current;
     held.current = null;
+    hand.letGo();
     // The grid reports the new places right after this.
     window.setTimeout(() => {
       const now = activeBoard(docRef.current);
-      if (before && now.id === before.boardId && now.layout !== before.layout) remember(before);
+      if (before && now.id === before.id && !sameLayout(now.layout, before.layout)) note([], undefined, before);
     }, 0);
   }
 
-  /** Closes every gap, with a way back to how it was. */
-  function tidy() {
-    const { id, layout: before } = activeBoard(docRef.current);
-    undo.offer({ label: "Cards tidied up", panels: [], putBack: (d) => changeBoard(setActive(d, id), id, (b) => applyLayout(b, before)) });
-    update((d) => changeBoard(d, id, (b) => applyLayout(b, tidied(b.layout, minOf))));
+  const tidy = () => arrange((l) => tidied(l, minOf));
+  const untidy = useMemo(() => !sameLayout(tidied(board.layout, minOf), board.layout), [board.layout, minOf]);
+
+  /** The keys for the card that has the focus, while customizing. */
+  function onCardKey(e: React.KeyboardEvent, p: WorkspacePanel) {
+    if (!customizing || e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
+    const to = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" }[e.key] as Direction | undefined;
+    if (e.key === "Backspace" || e.key === "Delete") {
+      const at = inOrder.indexOf(p);
+      const next = inOrder[at + 1] ?? inOrder[at - 1];
+      e.preventDefault();
+      remove(p);
+      if (next) document.getElementById(`panel-${next.id}`)?.focus();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      e.currentTarget.querySelector<HTMLElement>("[data-card-menu]")?.click();
+    } else if (to) {
+      e.preventDefault();
+      const by = to === "right" || to === "down" ? 1 : -1;
+      if (!e.shiftKey) shift(p.id, to);
+      else size(p.id, (c) => (to === "left" || to === "right" ? { w: nextStop(c.w, by, minOf(p.id)), h: c.h } : { w: c.w, h: Math.max(lowOf(p.id), c.h + by) }));
+      // Moving it in the list can drop the focus.
+      window.setTimeout(() => {
+        const el = document.getElementById(`panel-${p.id}`);
+        el?.focus({ preventScroll: true });
+        window.setTimeout(() => reveal(el), 220);
+      }, 0);
+    }
   }
 
   function onLayoutChange(boardId: string, next: Layout) {
+    // With a card from the gallery over it, the grid shows a board that isn't there yet.
+    if (carried || next.some((l) => !activeBoard(docRef.current).panels.some((p) => p.id === l.i))) return;
     update((d) => changeBoard(d, boardId, (b) => applyLayout(b, next)));
   }
 
@@ -507,30 +473,33 @@ export default function Home() {
     const before = activeBoard(docRef.current);
     if (!before.panels.some((p) => p.id === panel.id)) return;
     const at = performance.now();
-    undo.offer(
+    const offer = undo.offer(
       {
         label: `${panel.title || PANEL_BY_TYPE[panel.type]?.name || "Card"} removed`,
         panels: before.panels.filter((p) => p.id === panel.id),
         putBack: (d, panels) =>
           changeBoard(setActive(d, before.id), before.id, (b) => {
             // Cards moved or resized since then keep their new places.
-            const since = history.current.find((l) => l.boardId === before.id && l.at > at);
-            return since && !sameLayout(since.layout, b.layout) ? insertPanel(b, before, panels[0]) : putBackPanels(b, before, panels);
+            const since = steps.current.past.find((s) => s.boardId === before.id && s.at > at && s.offer !== offer);
+            if (!since || sameLayout(since.before.layout, b.layout)) return putBackPanels(b, before, panels);
+            const next = insertPanel(b, before, panels[0]);
+            return { ...next, layout: whole(next.layout, (i) => PANEL_BY_TYPE[next.panels.find((p) => p.id === i)?.type ?? ""]?.minW ?? 2) };
           }),
       },
       forget,
       undo.LONG_UNDO_MS,
     );
-    update((d) => changeBoard(d, before.id, (b) => removePanel(b, panel.id)));
+    note([], offer);
+    update((d) => changeBoard(d, before.id, (b) => ({ ...removePanel(b, panel.id), layout: without(b.layout, panel.id, minOf) })));
   }
 
   function startOver() {
     const before = activeBoard(docRef.current);
     const { panels, layout: fresh } = buildWorkspace(business, role);
     const added = new Set(panels.map((p) => p.id));
-    undo.offer(
+    const offer = undo.offer(
       {
-        label: "Board replaced",
+        label: "Board reset",
         panels: before.panels,
         putBack: (d, old) =>
           changeBoard(setActive(d, before.id), before.id, (b) =>
@@ -540,8 +509,8 @@ export default function Home() {
       forget,
       undo.LONG_UNDO_MS,
     );
+    note([...added], offer);
     update((d) => changeBoard(d, before.id, (b) => ({ ...b, panels, layout: fresh })));
-    closeSheet();
   }
 
   function removeWholeBoard(id: string) {
@@ -563,29 +532,37 @@ export default function Home() {
 
   /** Exactly what the toast names, whatever else has changed since. */
   function takeBack(id: number) {
+    if (steps.current.past.at(-1)?.offer === id) return stepBack();
     const before = docRef.current.boards.flatMap((b) => b.panels);
     update((d) => undo.take(d, id) ?? d);
     const here = new Set(docRef.current.boards.flatMap((b) => b.panels.map((p) => p.id)));
     forget(before.filter((p) => !here.has(p.id)));
+    setSteps(history.forget(steps.current, id));
   }
 
-  /** Z: the newest change, whether that was a removal or how a card looks. */
+  /** One step back, or forward again. */
+  function step(from: "past" | "future") {
+    const last = steps.current[from].at(-1);
+    if (!last) return;
+    const now = docRef.current.boards.find((b) => b.id === last.boardId);
+    const { past, future } = steps.current;
+    const rest = from === "past" ? { past: past.slice(0, -1), future } : { past, future: future.slice(0, -1) };
+    if (!now) return setSteps(rest); // its board is gone
+    const next = history.restored(now, last, undo.withdraw(last.offer));
+    const back = history.opposite(now, next, performance.now());
+    const gone = now.panels.filter((p) => !next.panels.some((n) => n.id === p.id));
+    // A program in one of them runs on for a while, in case this is redone.
+    if (gone.length) back.offer = undo.offer({ label: "", panels: gone, putBack: (d) => d, quiet: true }, forget, undo.LONG_UNDO_MS);
+    update((d) => changeBoard(setActive(d, now.id), now.id, () => next));
+    setSteps(from === "past" ? { ...rest, future: [...future, back] } : { ...rest, past: [...past, back] });
+  }
+  const stepBack = () => step("past");
+
+  /** Z: the newest change, whether that was to the board or to a list in a card. */
   function undoLast() {
-    const last = history.current[history.current.length - 1];
+    const last = steps.current.past.at(-1);
     const removal = undo.latest();
-    if (last && (!removal || last.at > removal.at)) {
-      history.current = history.current.slice(0, -1);
-      update((d) =>
-        changeBoard(setActive(d, last.boardId), last.boardId, (b) => ({
-          ...applyLayout(b, last.layout),
-          panels: b.panels.map((p) => {
-            const was = last.looks.get(p.id);
-            return was ? { ...p, title: was.title, config: { ...p.config, tint: was.tint, bare: was.bare } } : p;
-          }),
-        })),
-      );
-      return;
-    }
+    if (last && (!removal || removal.id === last.offer || last.at > removal.at)) return stepBack();
     if (removal) takeBack(removal.id);
   }
 
@@ -593,29 +570,29 @@ export default function Home() {
   useKeys({ z: undoLast, Escape: () => (sheet ? closeSheet() : setCustomizing(false)) }, quiet);
   const undoRef = useRef(undoLast);
   undoRef.current = undoLast;
+  const redoRef = useRef(() => step("future"));
+  redoRef.current = () => step("future");
   useEffect(() => {
     if (!quiet) return;
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || isTyping(e.target)) return;
+      const z = e.key.toLowerCase() === "z";
+      const redo = (z && e.shiftKey) || (e.ctrlKey && e.key.toLowerCase() === "y");
+      if (e.altKey || isTyping(e.target) || !(redo || (z && (e.metaKey || e.ctrlKey)))) return;
       e.preventDefault();
-      undoRef.current();
+      e.stopImmediatePropagation(); // or a plain Shift and Z would also be the Z above
+      (redo ? redoRef : undoRef).current();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [quiet]);
 
-  // Outside Customize, the three grips on each card are only for the mouse. In it, each says which card it is on.
+  // The grips are for the mouse. On the keyboard a card has its own keys, and the same sizes in its menu.
   useEffect(() => {
-    for (const p of board.panels) {
-      const title = p.title || PANEL_BY_TYPE[p.type]?.name || "card";
-      document.querySelectorAll<HTMLElement>(`#panel-${CSS.escape(p.id)} > .react-resizable-handle`).forEach((grip) => {
-        const side = grip.classList.contains("react-resizable-handle-se") ? "corner" : grip.classList.contains("react-resizable-handle-e") ? "right edge" : "bottom edge";
-        grip.tabIndex = customizing ? 0 : -1;
-        grip.ariaHidden = customizing ? null : "true";
-        grip.setAttribute("aria-label", `Resize ${title}, ${side}`);
-      });
-    }
-  }, [customizing, board.panels, mounted]);
+    containerRef.current?.querySelectorAll<HTMLElement>(".react-resizable-handle").forEach((grip) => {
+      grip.tabIndex = -1;
+      grip.ariaHidden = "true";
+    });
+  }, [layout, mounted, containerRef]);
 
   // ---- Boards ----
 
@@ -646,28 +623,46 @@ export default function Home() {
   // Closing Add card or New board gives the focus back to what opened it.
   const opener = useRef<HTMLElement | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+  // Opened from outside Customize, the gallery closes back to there.
+  const visiting = useRef(false);
+  function openGallery() {
+    visiting.current ||= !customizing;
+    setCustomizing(true);
+    setSheet("panels");
+  }
   function closeSheet() {
     setSheet(null);
+    if (visiting.current) setCustomizing(false);
+    visiting.current = false;
     (opener.current?.isConnected ? opener.current : addButton.current)?.focus();
   }
   function toggle(which: "panels" | "board") {
     if (sheet === which) return closeSheet();
     opener.current = document.activeElement as HTMLElement | null;
-    setSheet(which);
+    if (which === "panels") openGallery();
+    else setSheet(which);
   }
 
   return (
-    <div className={cn("px-8 pb-20 pt-5", customizing && "customizing")}>
-      <div className="mb-4 flex min-h-9 items-center justify-between gap-4">
+    <div className={cn("flex min-h-full flex-col px-8 pt-5", customizing && "customizing")}>
+      <div className={cn("mb-4 flex min-h-9 items-center justify-between gap-4", customizing && "sticky top-0 z-20 -mx-8 -mt-5 mb-0 min-h-18 bg-base px-8 pb-4 pt-5")}>
         <div className="flex min-w-0 items-baseline gap-3">
           <h1 className="shrink-0 text-base font-medium text-fg">{customizing ? "Customize" : new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</h1>
-          {customizing && <p className="text-sm text-subtle">Drag a card, or pull its edge. The dots have color and more. Z undoes.</p>}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {customizing && (
             <>
-              <Button variant="ghost" onClick={tidy}>
+              <Button variant="ghost" onClick={undoLast} disabled={!can.undo && !removal} aria-label="Undo" title={`Undo (${modKey}Z)`} className="px-2">
+                <Undo2 className="h-4 w-4" />
+              </Button>
+              <Button variant="ghost" onClick={() => step("future")} disabled={!can.redo} aria-label="Redo" title={`Redo (⇧${modKey}Z)`} className="mr-2 px-2">
+                <Redo2 className="h-4 w-4" />
+              </Button>
+              <Button variant="ghost" onClick={tidy} disabled={!untidy} title="Close the gaps">
                 Tidy up
+              </Button>
+              <Button variant="ghost" onClick={startOver} title="Back to the suggested cards">
+                Reset
               </Button>
               <Button variant="ghost" onClick={() => toggle("board")} aria-expanded={sheet === "board"}>
                 New board
@@ -682,6 +677,7 @@ export default function Home() {
             aria-pressed={customizing}
             onClick={() => {
               setCustomizing(!customizing);
+              visiting.current = false;
               setSheet(null);
             }}
           >
@@ -700,51 +696,50 @@ export default function Home() {
         />
       )}
       {sheet === "board" && <NewBoard onCreate={createBoard} onClose={closeSheet} />}
-      <AnimatePresence initial={false}>
-        {sheet === "panels" && (
-          <PanelLibrary
-            board={board}
-            business={business}
-            role={role}
-            onBusiness={(b) => void changeBusiness(b)}
-            onAdd={add}
-            onReset={startOver}
-            onClose={closeSheet}
-          />
-        )}
-      </AnimatePresence>
       {/* Offline changes are kept and saved later, and the top bar already says so. */}
       <ErrorNote error={isOffline(error) ? null : error} className="mb-3" />
 
       <div ref={containerRef} id="board" className="select-none" {...(several && { role: "tabpanel", "aria-labelledby": `tab-${board.id}` })}>
-        {board.panels.length === 0 && (
-          <button
-            onClick={() => toggle("panels")}
-            className="flex h-60 w-full flex-col items-center justify-center gap-2 rounded-2xl bg-base-2 text-sm text-subtle transition-colors duration-150 hover:text-fg"
-          >
+        {board.panels.length === 0 && !carried?.layout && (
+          <div className="flex h-60 w-full flex-col items-center justify-center gap-4 rounded-2xl bg-base-2 text-subtle">
             <LayoutGrid className="h-5 w-5" />
-            This board is empty. Add the cards you check every day, like to-dos, your numbers or your inbox.
-          </button>
+            <div className="flex gap-2">
+              <Button onClick={() => sheet !== "panels" && toggle("panels")}>Add a card</Button>
+              <Button variant="ghost" onClick={startOver}>
+                Use the suggested cards
+              </Button>
+            </div>
+          </div>
         )}
-        {mounted && board.panels.length > 0 && (
+        {mounted && (board.panels.length > 0 || carried?.layout) && (
           <OnBoard value={types}>
           <ReactGridLayout
             key={board.id}
             width={width}
             layout={layout}
-            gridConfig={{ cols: GRID_COLS, rowHeight: 36, margin: [16, 16], containerPadding: [0, 0] }}
-            dragConfig={{ enabled: true, handle: ".panel-drag", cancel: ".panel-no-drag", enableUserSelectHack: false }}
-            resizeConfig={{ enabled: true, handles: ["e", "s", "se"], enableUserSelectHack: false }}
-            compactor={verticalCompactor}
-            onDragStart={grab}
+            gridConfig={GRID}
+            dragConfig={DRAG}
+            resizeConfig={RESIZE}
+            compactor={hand.compactor}
+            constraints={hand.constraints}
+            onDragStart={(cards, item) => grab("move", item?.i, cards)}
             onDragStop={drop}
-            onResizeStart={grab}
+            onResizeStart={(cards, item, _new, _slot, _e, node) => grab("size", item?.i, cards, node ?? undefined)}
+            onResize={(_cards, item) => item && hand.onSizing(item.i)}
             onResizeStop={drop}
             onLayoutChange={(next) => onLayoutChange(board.id, next)}
           >
             {/* In the order they are seen, so Tab and a screen reader follow the screen. */}
             {inOrder.map((p) => (
-              <div key={p.id} id={`panel-${p.id}`} tabIndex={-1} className="scroll-mb-20 outline-none">
+              <div
+                key={p.id}
+                id={`panel-${p.id}`}
+                data-lit={lit === p.id || undefined}
+                {...(customizing ? { tabIndex: 0, role: "group", "aria-label": `${p.title || PANEL_BY_TYPE[p.type]?.name || "Card"}. Arrows move it, Shift and arrows size it.` } : { tabIndex: -1 })}
+                onKeyDown={(e) => onCardKey(e, p)}
+                style={{ scrollMarginTop: 88, scrollMarginBottom: sheet === "panels" ? `calc(${GALLERY_HEIGHT} + 2rem)` : 80 }}
+                className={cn("rounded-2xl", !customizing && "outline-none")}
+              >
                 <PanelFrame
                   panel={p}
                   width={board.layout.find((l) => l.i === p.id)?.w ?? 4}
@@ -752,7 +747,8 @@ export default function Home() {
                   onWidth={(w) => widen(p.id, w)}
                   canMove={(to) => canMove(board.layout, p.id, to, minOf)}
                   onMove={(to) => shift(p.id, to)}
-                  onLook={() => remember()}
+                  onLook={() => note()}
+                  sizing={hand.sizing?.id === p.id ? hand.sizing.w : undefined}
                   onRemove={() => remove(p)}
                   onDuplicate={PANEL_BY_TYPE[p.type]?.multiple && !isFull(board) ? () => duplicate(p) : undefined}
                   onRename={(title) => patchPanel(p.id, (now) => ({ ...now, title: title || null }))}
@@ -761,12 +757,48 @@ export default function Home() {
                 />
               </div>
             ))}
+            {carried?.layout && (
+              <div key={carried.id} className="flex items-center justify-center gap-2 rounded-2xl bg-base-4 text-sm font-medium text-muted">
+                <carried.def.icon className="h-4 w-4" /> {carried.def.name}
+              </div>
+            )}
           </ReactGridLayout>
           </OnBoard>
         )}
       </div>
 
-      <UndoToast label={removal?.label ?? null} onUndo={() => removal && takeBack(removal.id)} z={!removal || !(history.current[history.current.length - 1]?.at > removal.at)} />
+      <div className={sheet === "panels" ? "h-8 shrink-0" : "h-20 shrink-0"} />
+      <AnimatePresence>
+        {sheet === "panels" && (
+          <CardGallery
+            ref={gallery}
+            board={board}
+            business={business}
+            role={role}
+            onBusiness={(b) => void changeBusiness(b)}
+            onAdd={(def) => !hand.wasDragged() && add(def)}
+            onShow={(def) => {
+              const there = board.panels.find((p) => p.type === def.type);
+              if (there) showPanel(there.id);
+            }}
+            onCarry={(def, e) => hand.carry(def, newPanelId(def.type), e, () => gallery.current?.getBoundingClientRect().top ?? window.innerHeight)}
+            onClose={closeSheet}
+          />
+        )}
+      </AnimatePresence>
+      {/* The card in the hand, on its way to the board. */}
+      {carried && (
+        <div aria-hidden style={{ left: carried.x, top: carried.y }} className="pointer-events-none fixed z-50 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-xl bg-fg px-4 py-2.5 text-sm font-medium text-bg shadow-[0_18px_40px_-10px_rgb(0_0_0/0.6)]">
+          <carried.def.icon className="h-4 w-4" /> {carried.def.name}
+        </div>
+      )}
+
+      <UndoToast
+        label={removal?.label ?? null}
+        onUndo={() => removal && takeBack(removal.id)}
+        z={!removal || !steps.current.past.some((s) => s.at > removal.at && s.offer !== removal.id)}
+        className={sheet === "panels" ? "bottom-[calc(min(46vh,400px)+1rem)] z-30" : undefined}
+      />
     </div>
   );
 }
