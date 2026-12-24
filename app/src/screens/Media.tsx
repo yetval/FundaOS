@@ -11,6 +11,7 @@ import { useGrow } from "../lib/grow";
 import { forInput, goesOut, numbers, postLength } from "../lib/media";
 import { dismiss, notify } from "../lib/notices";
 import { createDesk, type Desk, type Draft } from "../lib/posts";
+import { deskKey } from "../lib/server";
 import { useSignInWait } from "../lib/signin";
 import { useAsync } from "../lib/useAsync";
 import { cn, openExternal, timeAgo } from "../lib/utils";
@@ -87,7 +88,7 @@ const desks = new Map<string, ReturnType<typeof createDesk>>();
 
 /** What this founder is writing. Kept outside the page, so posts on their way are known when it opens again. */
 function useDesk(id: string) {
-  const key = `fundaos.media.${id}`;
+  const key = deskKey(id);
   let desk = desks.get(key);
   if (!desk) desks.set(key, (desk = createDesk(key, localStorage)));
   return [useSyncExternalStore(desk.subscribe, desk.get), desk] as const;

@@ -12,6 +12,8 @@ import { drafts, putUpdate, useUpdateDraft } from "../lib/updateSaver";
 import { numbersUsed, partsLeft, unfilled } from "../lib/updates";
 import { useAsync } from "../lib/useAsync";
 import { cn, parseEmails } from "../lib/utils";
+import SubTabs from "../components/SubTabs";
+import { MONEY } from "../lib/nav";
 
 const newest = (list: InvestorUpdate[]) => list.find((u) => u.status === "draft") ?? list[0] ?? null;
 
@@ -65,7 +67,8 @@ export default function Updates() {
   return (
     <div className="pb-16">
       <PageHeader
-        title="Investor update"
+        title="Money"
+        beside={<SubTabs of={MONEY} />}
         actions={
           current && (
             <Button onClick={generate} disabled={generating}>

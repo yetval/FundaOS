@@ -3,7 +3,10 @@ import {
   getAuth,
   onAuthStateChanged,
   signInWithEmailAndPassword,
+  browserPopupRedirectResolver,
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup,
   signOut as fbSignOut,
   type Auth,
   type User as FbUser,
@@ -54,6 +57,8 @@ interface AuthState {
   signedIn: boolean;
   email: string | null;
   signIn: (email: string, password: string, create?: boolean) => Promise<void>;
+  /** Null where Google has no way in: it refuses to open inside an app's own window. */
+  withGoogle: (() => Promise<void>) | null;
   signOut: () => Promise<void>;
 }
 
@@ -81,6 +86,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (create) await createUserWithEmailAndPassword(auth, email, password);
       else await signInWithEmailAndPassword(auth, email, password);
     },
+    withGoogle:
+      auth && !("__TAURI_INTERNALS__" in window)
+        ? async () => {
+            await signInWithPopup(auth, new GoogleAuthProvider(), browserPopupRedirectResolver);
+          }
+        : null,
     async signOut() {
       if (auth) await fbSignOut(auth);
     },

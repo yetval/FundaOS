@@ -27,9 +27,20 @@ def account_name() -> str:
         return ""
 
 
+def read_account(data_dir: Path) -> dict[str, str] | None:
+    """Whose folder this is, written by the desktop app after a sign-in. None for the company without an account."""
+    if data_dir.parent.name != "accounts":
+        return None
+    try:
+        found = json.loads((data_dir / "account.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: str(found.get(k) or "") for k in ("email", "name")} if isinstance(found, dict) else {}
+
+
 def configure(data_dir: Path, mode: str, token: str) -> None:
     """Set everything the API reads from its environment. Must run before the API is imported."""
-    from dotenv import load_dotenv
+    from dotenv import dotenv_values, load_dotenv
 
     # The database holds sign-ins, so only this account may read what is written here.
     os.umask(0o077)
@@ -38,6 +49,12 @@ def configure(data_dir: Path, mode: str, token: str) -> None:
     for name in DATABASES.values():
         if os.path.exists(name):
             os.chmod(name, 0o600)
+    # An account has a folder of its own, accounts/<id>, and with it its own keys. Only how FundaOS is registered with
+    # Google and the others is shared, because that says nothing about the founder.
+    who = read_account(Path.cwd())
+    if who is not None:
+        shared = {k: v for k, v in dotenv_values("../../keys.env", interpolate=False).items() if v and k.endswith(("_CLIENT_ID", "_CLIENT_SECRET"))}
+        os.environ.update(shared)
     load_dotenv("keys.env", override=True, interpolate=False)
     os.environ.update(
         {
@@ -49,10 +66,10 @@ def configure(data_dir: Path, mode: str, token: str) -> None:
         }
     )
     # Replies are signed with this name, so start from the one on the computer's account.
-    name = account_name()
+    name = (who or {}).get("name") or account_name()
     if mode == "company":
         os.environ.setdefault("DEV_USER_NAME", name)
-        address = os.environ.get("GMAIL_ADDRESS", "").strip().lower()
+        address = (who or {}).get("email", "").strip().lower() or os.environ.get("GMAIL_ADDRESS", "").strip().lower()
         # Everyone at the founder's domain counts as a colleague, which would be wrong for a personal address.
         personal = address.endswith(("@gmail.com", "@googlemail.com"))
         os.environ.setdefault("DEV_USER_EMAIL", "" if personal else address)

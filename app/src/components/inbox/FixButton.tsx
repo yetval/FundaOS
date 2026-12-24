@@ -1,18 +1,18 @@
 import { MoreHorizontal, SquareTerminal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api, type EmailSummary } from "../../lib/api";
-import { useApp } from "../../lib/app";
 import { isDesktop } from "../../workspace/catalog";
-import { fixCommand, rememberFix, repoPath, withFixTerminal } from "../../workspace/fix";
-import { saver } from "../../workspace/saver";
+import { fixCommand, rememberFix, repoPath } from "../../workspace/fix";
+import { fixTerminal, isRunning, openFix } from "../../workspace/fixes";
+import * as terminals from "../../workspace/terminals";
 import { cn } from "../../lib/utils";
 import { Button, ErrorNote, fieldClass } from "../ui";
 
-/** Opens a coding agent in the founder's repo with the bug report, the customer and related PRs as context. */
+/** Opens a coding agent beside the email, in the founder's repo, with the bug report, the customer and related PRs as context. */
 export default function FixButton({ email, menu = false }: { email: Pick<EmailSummary, "id" | "subject">; /** Out of the way, for an email that doesn't read like a bug report. */ menu?: boolean }) {
-  const { me, setMe } = useApp();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
   const desktop = isDesktop();
   const [asking, setAsking] = useState(false);
@@ -22,7 +22,6 @@ export default function FixButton({ email, menu = false }: { email: Pick<EmailSu
   const [error, setError] = useState<Error | null>(null);
 
   async function run(cwd: string) {
-    if (!me) return;
     setBusy(true);
     setError(null);
     try {
@@ -39,9 +38,9 @@ export default function FixButton({ email, menu = false }: { email: Pick<EmailSu
       }
       repoPath.set(cwd);
       await rememberFix(email.id, cwd);
-      const { workspace } = await saver.saveNow(withFixTerminal(me, prompt, cwd, email.subject));
-      setMe((now) => now && { ...now, workspace });
-      navigate("/");
+      await terminals.reset(fixTerminal(email.id)); // an earlier fix of this email that is done
+      openFix(email.id, { subject: email.subject, config: { preset: "claude", command: fixCommand(prompt), cwd, autostart: true, once: true } });
+      show();
     } catch (e) {
       setError(e as Error);
     } finally {
@@ -49,9 +48,15 @@ export default function FixButton({ email, menu = false }: { email: Pick<EmailSu
     }
   }
 
+  /** The fix is beside its email, so from Home that is where it leads. */
+  function show() {
+    if (pathname !== "/inbox") navigate(`/inbox?id=${encodeURIComponent(email.id)}`);
+  }
+
   /** Shift asks for the folder again, for a bug in another repo. */
   function click(e: React.MouseEvent) {
     setError(null);
+    if (isRunning(email.id)) return show(); // one at a time for an email
     if (desktop && (!folder.trim() || e.shiftKey)) setAsking(true);
     else void run(folder.trim());
   }
@@ -80,9 +85,7 @@ export default function FixButton({ email, menu = false }: { email: Pick<EmailSu
     button.current?.querySelector("button")?.focus();
   };
 
-  const title = desktop
-    ? `Opens Claude Code in ${folder.trim() || "your repo"} with this ${menu ? "email" : "bug"} as context. Hold Shift to pick another folder`
-    : `Copies a Claude Code command for this ${menu ? "email" : "bug"}. In the desktop app it opens by itself`;
+  const title = desktop ? `Opens Claude Code in ${folder.trim() || "your repo"}. Shift to change folder` : "Copies a Claude Code command";
   const icon = <SquareTerminal aria-hidden className="h-4 w-4 text-subtle" strokeWidth={1.75} />;
 
   return (
@@ -145,7 +148,7 @@ export default function FixButton({ email, menu = false }: { email: Pick<EmailSu
                 }}
               >
                 <label className="block text-sm text-fg">
-                  Your repo folder on this computer
+                  Repo folder
                   <input autoFocus value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="~/code/app" className={cn(fieldClass, "mt-2 bg-base-4 font-mono")} />
                 </label>
                 {error && (

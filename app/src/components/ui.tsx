@@ -121,8 +121,8 @@ export function PageHeader({ title, subtitle, beside, actions, className }: { cl
     <div className={cn("flex flex-wrap items-center justify-between gap-4 px-8 pb-5 pt-8", className)}>
       <div className="flex min-h-8 min-w-0 items-center gap-5">
         <h1 className="text-2xl font-medium tracking-[-0.025em] text-fg">{title}</h1>
-        {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
         {beside}
+        {subtitle && <p className="text-sm text-subtle">{subtitle}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>

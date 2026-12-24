@@ -3,7 +3,7 @@ import { api, type StoredData } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { useAsync } from "../lib/useAsync";
-import { apiUrl, localServer, saveKeys, usingLocal, type ServerKey } from "../lib/server";
+import { apiUrl, deskKey, localServer, saveKeys, usingLocal, type ServerKey } from "../lib/server";
 import { saver } from "../workspace/saver";
 import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
 
@@ -73,7 +73,7 @@ export default function YourData() {
       await api.deleteMe();
       if (me) {
         saver.forget(me.id);
-        localStorage.removeItem(`fundaos.media.${me.id}`);
+        localStorage.removeItem(deskKey(me.id));
       }
       localStorage.removeItem("fundaos.fixes");
       window.location.hash = "#/";

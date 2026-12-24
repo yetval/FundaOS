@@ -1,7 +1,7 @@
 import { getToken } from "./auth";
 import { setReachable } from "./online";
 import type { Plan } from "./runway";
-import { apiUrl, revive, type ServerKey } from "./server";
+import { type Account, apiUrl, revive, type ServerKey } from "./server";
 
 export class ApiError extends Error {
   status: number;
@@ -559,6 +559,10 @@ const tzOffset = () => -new Date().getTimezoneOffset();
 export const api = {
   me: () => request<Me>("GET", "/me"),
   updateMe: (patch: Partial<Me>) => request<Me>("PATCH", "/me", patch),
+  /** A link for the browser. `account` in the state is who signed in there. */
+  googleSignIn: () => request<{ url: string }>("POST", "/account/google"),
+  googleState: () => request<{ account: Account | null; failed: string | null }>("GET", "/account/google"),
+  restartDemo: (setup: boolean) => request<{ ok: boolean }>("POST", "/demo/restart", { setup }),
   myData: () => request<StoredData>("GET", "/me/data"),
   /** Deletes the stored copy of the mail. Nothing changes in Gmail. */
   deleteMyMail: () => request<{ deleted: number }>("DELETE", "/me/mail"),

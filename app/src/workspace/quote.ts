@@ -17,7 +17,7 @@ const PERCENT = /\s*[%\u066a\u2030\u2031]/g;
 const REST = /[^\p{L}\p{M}\p{N}\x20-\x7e\u20ac\u00a3\u00a5\u00a7\u00a9\u00ae\u00b0\u00b1\u00b7\u00d7\u2013\u2014\u2022\u2026\u2190-\u2193]+/gu;
 
 /** One line, no control characters, so it can be typed into a shell as a single argument. */
-export function flatten(text: string): string {
+function flatten(text: string): string {
   // eslint-disable-next-line no-control-regex
   return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
 }

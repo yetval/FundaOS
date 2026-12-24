@@ -88,6 +88,22 @@ async def _try(work: Awaitable[Any]) -> None:
         print(f"[stored] a sign-in wasn't ended at its service: {exc.__class__.__name__}")
 
 
+async def restart_demo(db: AsyncSession, user: User, setup: bool) -> None:
+    """The sample company from the start, as often as wanted. AI keys and sign-ins stay, or every rehearsal needs them again."""
+    from ..integrations.demo import seed_user
+
+    async with inbox._sync_locks[user.id], raising._locks[user.id], brief._locks[user.id]:
+        sites = select(Monitor.id).where(Monitor.user_id == user.id)
+        await db.execute(delete(Check).where(Check.monitor_id.in_(sites)).execution_options(synchronize_session=False))
+        for table in (Incident, Monitor, Email, Brief, InvestorUpdate, AiUsage):
+            await db.execute(delete(table).where(table.user_id == user.id).execution_options(synchronize_session=False))
+        keep = {"id", "email", "name", "tz_offset", "ai_models", "ai_monthly_budget", "created_at"}
+        for column in User.__table__.columns:
+            if column.name not in keep:
+                setattr(user, column.name, [] if column.name in ("investor_emails", "github_repos") else False if column.name == "onboarded" else None)
+        await seed_user(db, user, setup=setup)
+
+
 async def forget_everything(db: AsyncSession, user: User) -> None:
     """Delete the account with everything stored for it, keys and sign-ins included."""
     services, apps = await _signed_in(user.id)

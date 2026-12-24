@@ -3,6 +3,7 @@ import { Clock, PenLine, RefreshCw, Search, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import EmailDetail from "../components/inbox/EmailDetail";
+import FixPane from "../components/inbox/FixPane";
 import { focusIsFree, focusReply } from "../components/inbox/focusReply";
 import Problem from "../components/inbox/Problem";
 import { useSearch } from "../components/inbox/useSearch";
@@ -17,6 +18,7 @@ import { useReconnect } from "../lib/online";
 import { settingsLink } from "../lib/settings";
 import { whenLabel } from "../lib/snooze";
 import { cn, timeAgo } from "../lib/utils";
+import { useFix, useFixRunning } from "../workspace/fixes";
 
 const PLACES: { id: Place; label: string; hint: string; empty: string }[] = [
   { id: "urgent", label: "Urgent", hint: "Needs you today", empty: "No urgent mail." },
@@ -53,6 +55,7 @@ export default function Inbox() {
   const [undo, setUndo] = useState<{ text: string; run: () => Promise<void> } | null>(null);
   const [selectedId, select] = useState<string | null>(() => params.get("id"));
   const [snoozing, setSnoozing] = useState<string | null>(null);
+  const fix = useFix(selectedId);
   // Search results stay in the list when they are handled, so the open one is loaded again instead.
   const [handled, setHandled] = useState(0);
   const field = useRef<HTMLInputElement>(null);
@@ -349,7 +352,8 @@ export default function Inbox() {
       )}
 
       <div className="flex min-h-0 flex-1 gap-4 px-8 pb-6">
-        <div className="flex w-[360px] shrink-0 flex-col">
+        {/* The email and its fix need the room. The list is back once the fix is closed, or with Escape. */}
+        <div className={cn("w-[360px] shrink-0 flex-col", fix ? "hidden min-[1800px]:flex" : "flex")}>
           <div className="mb-2 flex items-center gap-2.5 rounded-xl bg-base-2 pl-3.5 pr-3 text-subtle focus-within:text-fg">
             <Search className="h-3.5 w-3.5 shrink-0" />
             <input
@@ -465,6 +469,7 @@ export default function Inbox() {
             ))
           )}
         </div>
+        {selectedId && fix && <FixPane emailId={selectedId} fix={fix} />}
       </div>
 
       <UndoToast label={undo?.text ?? null} onUndo={() => void undo?.run()} />
@@ -475,6 +480,7 @@ export default function Inbox() {
 function Row({ e, on, onOpen, aiEnabled, showPlace = false }: { e: EmailSummary; on: boolean; onOpen: () => void; aiEnabled: boolean; showPlace?: boolean }) {
   const sent = e.status === "sent";
   const saving = useDraftState(e.id);
+  const fixing = useFixRunning(e.id);
   const back = isOpen(e) && e.snoozed_until && !e.snoozed;
   return (
     <button
@@ -497,8 +503,13 @@ function Row({ e, on, onOpen, aiEnabled, showPlace = false }: { e: EmailSummary;
           e.summary || e.snippet
         )}
       </div>
-      {(showPlace || back || e.snoozed || ((e.has_draft || saving) && isOpen(e))) && (
+      {(showPlace || fixing || back || e.snoozed || ((e.has_draft || saving) && isOpen(e))) && (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted">
+          {fixing && (
+            <span className="flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-good" /> Fix running
+            </span>
+          )}
           {showPlace && !e.snoozed && <span>{labelOf(placeOf(e))}</span>}
           {(back || e.snoozed) && (
             <span className="flex items-center gap-1">

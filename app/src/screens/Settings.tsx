@@ -5,14 +5,14 @@ import LinkApps, { useApps } from "../components/LinkApps";
 import { Button, ErrorNote, fieldClass, PageHeader, pickClass, Spinner } from "../components/ui";
 import YourData from "../components/YourData";
 import { api } from "../lib/api";
-import { apiUrl, localServer, openLocal, openRemote, usingLocal, type LocalMode } from "../lib/server";
+import { apiUrl, leave, localServer, openLocal, openRemote, usingLocal, type LocalMode } from "../lib/server";
 import { useApp } from "../lib/app";
 import { useOpenSettingsPart } from "../lib/settings";
 import * as cache from "../lib/cache";
 import { setDark, useDark } from "../lib/theme";
 import { cn, parseAmount, parseEmails } from "../lib/utils";
+import { restartDemo } from "../lib/demo";
 import { devToken, firebaseEnabled, setDevToken, useAuth } from "../lib/auth";
-import { saver } from "../workspace/saver";
 
 const input = fieldClass;
 
@@ -148,10 +148,9 @@ export default function Settings() {
     }
   }
 
-  const open = (mode: LocalMode, fresh = false) =>
+  const open = (mode: LocalMode) =>
     void switchTo(async () => {
-      await openLocal(mode, fresh);
-      if (fresh && me) saver.forget(me.id);
+      await openLocal(mode);
       window.location.hash = "#/";
     });
 
@@ -164,6 +163,20 @@ export default function Settings() {
     <div className="pb-16">
       <PageHeader title="Settings" />
       <div className="mx-8 grid max-w-5xl gap-4">
+        {local && !demo && (
+          <Section title="Account">
+            <div className="flex items-center gap-4">
+              <div className="min-w-0 flex-1 text-sm">
+                <div className="truncate text-fg">{localServer().account?.name || (localServer().account ? localServer().account?.email : "No account")}</div>
+                {localServer().account?.name && <div className="truncate text-xs text-subtle">{localServer().account?.email}</div>}
+              </div>
+              <Button onClick={() => void switchTo(leave)} disabled={switching}>
+                {localServer().account ? "Sign out" : "Sign in"}
+              </Button>
+            </div>
+          </Section>
+        )}
+
         <Section
           title="Apps"
           hint={
@@ -241,18 +254,25 @@ export default function Settings() {
           <YourData />
         </Section>
 
-        <Section title="Setup" hint="Go through the first questions again: your role, your apps, the AI models and the rest. Nothing is lost.">
-          <Button onClick={() => navigate("/setup")}>Go through setup again</Button>
-        </Section>
-
-        <Section id="settings-server" title="Server" hint={local ? "FundaOS runs on this computer. It stops when you quit the app." : "Where your FundaOS backend runs."}>
-          {localServer().available && (
-            <div className={`flex flex-wrap gap-2 ${own ? "mb-5" : ""}`}>
-              {demo && (
-                <Button onClick={() => open("demo", true)} disabled={switching}>
+        <Section title="Setup">
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => navigate("/setup")}>Go through setup</Button>
+            {me?.server?.demo_mode && (
+              <>
+                <Button onClick={() => void switchTo(() => restartDemo(me, true))} disabled={switching}>
+                  Set up a new company
+                </Button>
+                <Button onClick={() => void switchTo(() => restartDemo(me, false))} disabled={switching}>
                   Start the sample over
                 </Button>
-              )}
+              </>
+            )}
+          </div>
+        </Section>
+
+        <Section id="settings-server" title="Server" hint={local ? "Runs on this computer while the app is open." : undefined}>
+          {localServer().available && (
+            <div className={`flex flex-wrap gap-2 ${own ? "mb-5" : ""}`}>
               {(demo || !local) && (
                 <Button onClick={() => open("company")} disabled={switching}>
                   {local ? "Open my company" : "Run my company on this computer"}

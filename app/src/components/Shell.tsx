@@ -1,19 +1,19 @@
 import { Search, Settings } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api, type Monitor, type Role } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { loadInbox, retryDrafts, useInbox } from "../lib/inbox";
 import { useAsync } from "../lib/useAsync";
-import { navFor, PAGES, shortcutTarget } from "../lib/nav";
+import { holds, navFor, PAGES, shortcutTarget } from "../lib/nav";
 import { useReachable, useReconnect } from "../lib/online";
 import { savePlan } from "../lib/runwayPlan";
-import { settingsLink } from "../lib/settings";
 import { cn, isMac, modKey } from "../lib/utils";
 import { ROLES, roleOf } from "../workspace/roles";
 import AskOverlay from "./AskOverlay";
 import CommandBar from "./CommandBar";
+import DemoMenu from "./DemoMenu";
 import Notices from "./Notices";
 import Shortcuts from "./Shortcuts";
 import { Brand } from "./ui";
@@ -126,27 +126,27 @@ export default function Shell({ children }: { children: ReactNode }) {
             <Brand className="h-[22px]" />
           </button>
 
-          <nav className="flex h-full items-stretch gap-3 whitespace-nowrap xl:gap-6" aria-label="Main">
-            {navFor(role).map(({ to, label }, i) => (
-              <NavLink key={to} to={to} end={to === "/"} title={`${label} (${modKey}${i + 1})`} className="group relative flex items-center -outline-offset-4">
-                {({ isActive }) => (
-                  <span
-                    className={cn(
-                      "flex items-center gap-1.5 text-sm transition-colors duration-150",
-                      isActive ? "text-fg" : "text-subtle group-hover:text-fg",
-                    )}
-                  >
-                    {label}
-                    {to === "/inbox" && urgent > 0 && (
-                      <span className="tabular text-xs font-medium text-accent">
-                        {urgent}
-                        <span className="sr-only"> urgent</span>
-                      </span>
-                    )}
-                  </span>
-                )}
-              </NavLink>
-            ))}
+          <nav className="flex h-full items-stretch gap-5 whitespace-nowrap xl:gap-7" aria-label="Main">
+            {navFor(role).map((place, i) => {
+              const on = holds(place, location.pathname);
+              return (
+                <Link
+                  key={place.label}
+                  to={place.to}
+                  aria-current={on ? (place.to === location.pathname ? "page" : "true") : undefined}
+                  title={`${place.label} (${modKey}${i + 1})`}
+                  className={cn("flex items-center gap-1.5 text-sm transition-colors duration-150 -outline-offset-4", on ? "text-fg" : "text-subtle hover:text-fg")}
+                >
+                  {place.label}
+                  {place.to === "/inbox" && urgent > 0 && (
+                    <span className="tabular text-xs font-medium text-accent">
+                      {urgent}
+                      <span className="sr-only"> urgent</span>
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
           </nav>
 
           <div className="ml-auto flex items-center gap-1">
@@ -162,7 +162,7 @@ export default function Shell({ children }: { children: ReactNode }) {
               </button>
             )}
             {!reachable && (
-              <span role="status" className="appear mr-2 text-xs text-muted" title="Your FundaOS server can't be reached. What you see is from the last time it could.">
+              <span role="status" className="appear mr-2 text-xs text-muted" title="Can't reach your server. This is the last saved data.">
                 Reconnecting…
               </span>
             )}
@@ -186,7 +186,6 @@ export default function Shell({ children }: { children: ReactNode }) {
               onBlur={choose}
               onChange={(e) => (byKey.current ? setChoosing(e.target.value as Role) : void openView(e.target.value as Role))}
               aria-label="View"
-              title="Whose view to show"
               className="mr-1 cursor-pointer text-right [field-sizing:content] rounded-lg bg-transparent px-2 py-1.5 text-sm text-muted outline-none transition-colors duration-150 hover:bg-base-3 hover:text-fg focus-visible:ring-1 focus-visible:ring-[rgb(var(--ring))]"
             >
               {ROLES.map((r) => (
@@ -195,15 +194,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                 </option>
               ))}
             </select>
-            {me?.server?.demo_mode && (
-              <button
-                onClick={() => navigate(settingsLink("server"))}
-                title="Everything here is made up, and nothing is sent. Open your own company in Settings."
-                className="mr-1 whitespace-nowrap rounded-lg bg-base-3 px-2 py-1 text-xs font-medium text-muted transition-colors duration-150 hover:bg-base-4 hover:text-fg"
-              >
-                Sample<span className="hidden xl:inline"> company</span>
-              </button>
-            )}
+            {me?.server?.demo_mode && <DemoMenu />}
             <button
               onClick={() => setCommandOpen(true)}
               title={`Ask or jump (${modKey}K)`}

@@ -35,6 +35,8 @@ import { settingsLink } from "../lib/settings";
 import { useAsync } from "../lib/useAsync";
 import { cn, money } from "../lib/utils";
 import { UNDO_MS } from "../workspace/undo";
+import SubTabs from "../components/SubTabs";
+import { MONEY } from "../lib/nav";
 
 const field = "h-8 rounded-md border border-edge bg-transparent px-2 text-sm text-fg placeholder:text-subtle disabled:opacity-50";
 
@@ -187,7 +189,7 @@ export default function Runway() {
     const error = metrics.error ?? loadError;
     return (
       <div>
-        <PageHeader title="Runway" />
+        <PageHeader title="Money" beside={<SubTabs of={MONEY} />} />
         {error ? (
           <div className="mx-8 max-w-xl">
             <ErrorNote error={isOffline(error) ? "Your runway shows up here when the server is back." : error} action={{ label: "Try again", run: () => void Promise.all([metrics.reload(), reload()]) }} />
@@ -204,7 +206,7 @@ export default function Runway() {
   if (!now) {
     return (
       <div>
-        <PageHeader title="Runway" />
+        <PageHeader title="Money" beside={<SubTabs of={MONEY} />} />
         <div className="mx-8 max-w-md">
           <p className="mb-4 text-sm leading-relaxed text-muted">Runway needs two numbers: cash in the bank and what you spend in a month. Link Mercury and FundaOS works both out from your transactions, and keeps them up to date.</p>
           <div className="flex gap-2">
@@ -231,7 +233,8 @@ export default function Runway() {
   return (
     <div className="pb-10">
       <PageHeader
-        title="Runway"
+        title="Money"
+        beside={<SubTabs of={MONEY} />}
         subtitle={runwaySource(m, me?.server?.demo_mode)}
         actions={
           <span role="status" className="text-xs text-subtle">

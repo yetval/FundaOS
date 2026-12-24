@@ -34,9 +34,19 @@ pub enum Mode {
   Company,
 }
 
+/// Who signed in. Each account keeps its company in a folder of its own.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Account {
+  id: String,
+  email: String,
+  name: String,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Choice {
   mode: Option<Mode>,
+  #[serde(default)]
+  account: Option<Account>,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +58,7 @@ struct Ready {
 struct Running {
   child: Child,
   mode: Mode,
+  account: Option<Account>,
   ready: Ready,
 }
 
@@ -63,6 +74,7 @@ pub struct Info {
   token: Option<String>,
   /// Names of the keys that are set. The keys themselves never go back to the window.
   keys: Vec<String>,
+  account: Option<Account>,
 }
 
 fn lock(server: &LocalServer) -> MutexGuard<'_, Option<Running>> {
@@ -73,6 +85,18 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
   let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("server");
   fs::create_dir_all(&dir).map_err(|e| format!("Can't create {}: {e}", dir.display()))?;
   Ok(dir)
+}
+
+/// Where one company's data is: the account's own folder, or the shared one for the sample company and for a founder
+/// without an account. The id comes from the window, so it may only be a name and never a path.
+fn home(dir: &Path, mode: Mode, account: Option<&Account>) -> Result<PathBuf, String> {
+  let Some(account) = account.filter(|_| mode == Mode::Company) else { return Ok(dir.into()) };
+  if account.id.is_empty() || account.id.len() > 64 || !account.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) {
+    return Err("That isn't an account FundaOS made.".into());
+  }
+  let home = dir.join("accounts").join(&account.id);
+  fs::create_dir_all(&home).map_err(|e| format!("Can't create {}: {e}", home.display()))?;
+  Ok(home)
 }
 
 fn command(app: &AppHandle) -> Option<Command> {
@@ -101,8 +125,12 @@ fn last_lines(log: &Path) -> String {
   lines[lines.len().saturating_sub(3)..].join("\n")
 }
 
-fn start(app: &AppHandle, mode: Mode) -> Result<Running, String> {
-  let dir = data_dir(app)?;
+fn start(app: &AppHandle, mode: Mode, account: Option<Account>) -> Result<Running, String> {
+  let dir = home(&data_dir(app)?, mode, account.as_ref())?;
+  if let Some(who) = account.as_ref().filter(|_| mode == Mode::Company) {
+    let text = serde_json::to_string(who).map_err(|e| e.to_string())?;
+    write_private(&dir.join("account.json"), &text).map_err(|e| format!("Can't save your account: {e}"))?;
+  }
   let log = dir.join("server.log");
   let log_file = fs::File::create(&log).map_err(|e| format!("Can't write {}: {e}", log.display()))?;
   let mut cmd = command(app).ok_or("This build of FundaOS doesn't include the server.")?;
@@ -128,7 +156,7 @@ fn start(app: &AppHandle, mode: Mode) -> Result<Running, String> {
   });
   let line = rx.recv_timeout(START_TIMEOUT);
   match line.as_ref().map(|l| serde_json::from_str::<Ready>(l)) {
-    Ok(Ok(ready)) => Ok(Running { child, mode, ready }),
+    Ok(Ok(ready)) => Ok(Running { child, mode, account, ready }),
     other => {
       let _ = child.kill();
       let _ = child.wait();
@@ -159,13 +187,12 @@ pub fn stop_now(server: &LocalServer) {
   }
 }
 
-fn saved_mode(dir: &Path) -> Option<Mode> {
-  let text = fs::read_to_string(dir.join("choice.json")).ok()?;
-  serde_json::from_str::<Choice>(&text).ok()?.mode
+fn saved_choice(dir: &Path) -> Choice {
+  fs::read_to_string(dir.join("choice.json")).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
-fn save_mode(dir: &Path, mode: Option<Mode>) -> Result<(), String> {
-  let text = serde_json::to_string(&Choice { mode }).map_err(|e| e.to_string())?;
+fn save_choice(dir: &Path, mode: Option<Mode>, account: Option<Account>) -> Result<(), String> {
+  let text = serde_json::to_string(&Choice { mode, account }).map_err(|e| e.to_string())?;
   fs::write(dir.join("choice.json"), text).map_err(|e| format!("Can't save your choice: {e}"))
 }
 
@@ -218,12 +245,16 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 
 fn info(app: &AppHandle, running: Option<&Running>) -> Result<Info, String> {
   let dir = data_dir(app)?;
+  let saved = saved_choice(&dir);
+  let mode = running.map(|r| r.mode).or(saved.mode);
+  let account = running.map_or(saved.account, |r| r.account.clone()).filter(|_| mode == Some(Mode::Company));
   Ok(Info {
     available: command(app).is_some(),
-    mode: running.map(|r| r.mode).or_else(|| saved_mode(&dir)),
+    mode,
     url: running.map(|r| format!("http://127.0.0.1:{}", r.ready.port)),
     token: running.map(|r| r.ready.token.clone()),
-    keys: keys_set(&dir),
+    keys: keys_set(&mode.map_or(Ok(dir.clone()), |m| home(&dir, m, account.as_ref()))?),
+    account,
   })
 }
 
@@ -235,8 +266,9 @@ pub fn local_server(app: AppHandle, server: State<'_, LocalServer>, start: bool)
   if !alive {
     *guard = None;
     if start && command(&app).is_some() {
-      if let Some(mode) = saved_mode(&data_dir(&app)?) {
-        *guard = Some(self::start(&app, mode)?);
+      let Choice { mode, account } = saved_choice(&data_dir(&app)?);
+      if let Some(mode) = mode {
+        *guard = Some(self::start(&app, mode, account)?);
       }
     }
   }
@@ -244,9 +276,17 @@ pub fn local_server(app: AppHandle, server: State<'_, LocalServer>, start: bool)
 }
 
 /// Switches to the sample company, the founder's own, or (with no mode) to a server somewhere else.
-/// `fresh` starts the sample company over. It never touches the founder's own data.
+/// `account` opens the company of who signed in. `fresh` starts the sample company over, and never touches a real one.
+/// With `remember` off, the next start doesn't know about it: a sign-in needs a server before there is an account.
 #[tauri::command(async)]
-pub fn local_server_choose(app: AppHandle, server: State<'_, LocalServer>, mode: Option<Mode>, fresh: bool) -> Result<Info, String> {
+pub fn local_server_choose(
+  app: AppHandle,
+  server: State<'_, LocalServer>,
+  mode: Option<Mode>,
+  fresh: bool,
+  account: Option<Account>,
+  remember: Option<bool>,
+) -> Result<Info, String> {
   let mut guard = lock(&server);
   let dir = data_dir(&app)?;
   stop(guard.take());
@@ -258,9 +298,14 @@ pub fn local_server_choose(app: AppHandle, server: State<'_, LocalServer>, mode:
       }
     }
   }
-  save_mode(&dir, mode)?;
   if let Some(mode) = mode {
-    *guard = Some(start(&app, mode)?);
+    home(&dir, mode, account.as_ref())?; // a wrong account is refused before it is remembered
+  }
+  if remember != Some(false) {
+    save_choice(&dir, mode, account.clone())?;
+  }
+  if let Some(mode) = mode {
+    *guard = Some(start(&app, mode, account)?);
   }
   info(&app, guard.as_ref())
 }
@@ -269,13 +314,15 @@ pub fn local_server_choose(app: AppHandle, server: State<'_, LocalServer>, mode:
 #[tauri::command(async)]
 pub fn local_server_keys(app: AppHandle, server: State<'_, LocalServer>, values: BTreeMap<String, String>) -> Result<Info, String> {
   let mut guard = lock(&server);
-  let dir = data_dir(&app)?;
+  let open = guard.as_ref().map(|r| (r.mode, r.account.clone()));
+  let base = data_dir(&app)?;
+  let dir = open.as_ref().map_or(Ok(base.clone()), |(mode, account)| home(&base, *mode, account.as_ref()))?;
   let path = dir.join("keys.env");
   let text = with_keys(&fs::read_to_string(&path).unwrap_or_default(), &values)?;
   write_private(&path, &text).map_err(|e| format!("Can't save your keys: {e}"))?;
-  if let Some(mode) = guard.as_ref().map(|r| r.mode) {
+  if let Some((mode, account)) = open {
     stop(guard.take());
-    *guard = Some(start(&app, mode)?);
+    *guard = Some(start(&app, mode, account)?);
   }
   info(&app, guard.as_ref())
 }
@@ -286,6 +333,36 @@ mod tests {
 
   fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+  }
+
+  fn account(id: &str) -> Account {
+    Account { id: id.into(), email: "ada@b.co".into(), name: "Ada".into() }
+  }
+
+  #[test]
+  fn each_account_has_its_own_folder_and_no_other() {
+    let dir = std::env::temp_dir().join(format!("fundaos-accounts-{}", std::process::id()));
+    let mine = home(&dir, Mode::Company, Some(&account("a1b2"))).unwrap();
+    assert_eq!(mine, dir.join("accounts").join("a1b2"));
+    assert!(mine.is_dir());
+    assert_eq!(home(&dir, Mode::Company, None).unwrap(), dir);
+    assert_eq!(home(&dir, Mode::Demo, Some(&account("a1b2"))).unwrap(), dir);
+    for bad in ["", "..", "a/b", "a\\b", "../../x", "A1", "c:", &"a".repeat(65)] {
+      assert!(home(&dir, Mode::Company, Some(&account(bad))).is_err(), "{bad}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn a_choice_from_before_accounts_still_opens() {
+    let dir = std::env::temp_dir().join(format!("fundaos-choice-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("choice.json"), r#"{"mode":"company"}"#).unwrap();
+    let before = saved_choice(&dir);
+    assert!(before.mode == Some(Mode::Company) && before.account.is_none());
+    save_choice(&dir, Some(Mode::Company), Some(account("a1"))).unwrap();
+    assert_eq!(saved_choice(&dir).account, Some(account("a1")));
+    let _ = fs::remove_dir_all(&dir);
   }
 
   #[test]

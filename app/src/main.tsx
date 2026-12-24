@@ -72,11 +72,13 @@ function Boot() {
   const [chosen, setChosen] = useState<boolean | null>(null); // null while finding the server
   const [server, setServer] = useState(apiUrl());
   const [token, setToken] = useState(devToken());
+  const [demo, setDemo] = useState(false); // the sample company needs no account
+  const inside = auth.signedIn || demo;
 
   const account = signedInAs();
   useEffect(() => {
     setMe(null); // or the next account would open with this one's boards, and save them as its own
-    if (!auth.ready || !auth.signedIn) return;
+    if (!auth.ready || !inside) return;
     let current = true;
     setError(null);
     findServer()
@@ -91,7 +93,7 @@ function Boot() {
     return () => {
       current = false;
     };
-  }, [auth.ready, auth.signedIn, account, attempt]);
+  }, [auth.ready, inside, account, attempt]);
 
   // Opened before the server was ready: carry on as soon as it is.
   useEffect(() => {
@@ -112,7 +114,7 @@ function Boot() {
       </Center>
     );
   }
-  if (!auth.signedIn) return <SignIn />;
+  if (!inside) return <SignIn onDemo={() => setDemo(true)} />;
   if (chosen === false) return <Welcome onReady={() => setAttempt((a) => a + 1)} />;
   // The server that comes with the app didn't start. The message says why.
   if (error && !(error instanceof ApiError)) {

@@ -70,7 +70,7 @@ SERVICES: dict[str, Service] = {
         scopes=f"openid email {GOOGLE}/gmail.readonly {GOOGLE}/gmail.send {GOOGLE}/calendar.readonly",
         apps={"gmail": (f"{GOOGLE}/gmail.readonly", f"{GOOGLE}/gmail.send"), "calendar": (f"{GOOGLE}/calendar.readonly",)},
         params=(("access_type", "offline"), ("prompt", "consent")),  # Google only gives a refresh token with these
-        revoke="https://oauth2.googleapis.com/revoke", registered=True, mark="google-g",
+        revoke="https://oauth2.googleapis.com/revoke", registered=True, mark="google-g", issuer="https://accounts.google.com",
     ),
     # A GitHub App has its permissions in its own settings, so no scope is asked for.
     "github": Service("github", "GitHub", "https://github.com/login/oauth/authorize", "https://github.com/login/oauth/access_token", apps={"github": ()}, registered=True),

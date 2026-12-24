@@ -12,6 +12,8 @@ import { useAsync } from "../lib/useAsync";
 import { cn, money, parseAmount, timeAgo } from "../lib/utils";
 import { openInvestors, useRaise } from "../workspace/panels/RolePanels";
 import { LONG_UNDO_MS } from "../workspace/undo";
+import SubTabs from "../components/SubTabs";
+import { MONEY } from "../lib/nav";
 
 const ROUNDS: Round[] = ["Pre-seed", "Seed", "Series A", "Series B", "Series C", "Bridge"];
 const STAGES: { id: Stage; name: string }[] = [
@@ -115,7 +117,7 @@ export default function Raise() {
   if (!data) {
     return (
       <div>
-        <PageHeader title="Raise" />
+        <PageHeader title="Money" beside={<SubTabs of={MONEY} />} />
         <div className="mx-8 max-w-xl">
           {error ? <ErrorNote error={isOffline(error) ? "Your raise shows up here when the server is back." : error} /> : <Card className="appear-late space-y-4 p-6"><Bone className="w-32" /><Bone className="w-2/3" /><Bone className="w-1/2" /></Card>}
         </div>
@@ -132,7 +134,8 @@ export default function Raise() {
   return (
     <div className="pb-16">
       <PageHeader
-        title="Raise"
+        title="Money"
+        beside={<SubTabs of={MONEY} />}
         subtitle={scanning ? "Reading your investor emails…" : noMail ? undefined : data.scanned_at ? `Read from ${me?.server?.demo_mode ? "sample" : "your"} email ${timeAgo(data.scanned_at)}` : undefined}
         actions={
           !noMail && (

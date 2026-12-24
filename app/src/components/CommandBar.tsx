@@ -8,7 +8,7 @@ import { matches, order, start } from "../lib/commands";
 import { useDialogFocus } from "../lib/dialog";
 import { useInbox } from "../lib/inbox";
 import { canLookUp } from "../lib/lookup";
-import { navFor, PAGES } from "../lib/nav";
+import { holds, navFor, type Page, PAGES } from "../lib/nav";
 import { setDark, useDark } from "../lib/theme";
 import { cn, modKey } from "../lib/utils";
 import { toBoards } from "../workspace/boards";
@@ -39,15 +39,18 @@ const ACTIONS: Command[] = [
 const LAST_ACTIONS: Command[] = [
   // Shell shows the list of them.
   { label: "Keyboard shortcuts", run: () => window.dispatchEvent(new Event("fundaos:shortcuts")), icon: Keyboard },
-  { label: "Go through setup again", to: "/setup", icon: ListRestart },
+  { label: "Go through setup", to: "/setup", icon: ListRestart },
 ];
 
 /** Every screen, first the ones in this role's top bar, which have a shortcut. */
 function pages(role: Role): Command[] {
   const nav = navFor(role);
-  const all = [...nav, ...PAGES.filter((p) => !nav.includes(p))].map((p) => {
-    const at = nav.indexOf(p);
-    return { label: p.label, find: `Go to ${p.label}`, to: p.to, icon: ICONS[p.to], keys: at < 0 ? undefined : String(at + 1) };
+  const placeOf = (p: Page) => nav.findIndex((n) => holds(n, p.to));
+  // A group's screens are together, the one its shortcut opens first. "money" finds all of them.
+  const rank = (p: Page) => (placeOf(p) < 0 ? 99 : placeOf(p)) * 2 + (nav[placeOf(p)]?.to === p.to ? 0 : 1);
+  const all = [...PAGES].sort((a, b) => rank(a) - rank(b)).map((p) => {
+    const at = nav.findIndex((n) => n.to === p.to);
+    return { label: p.label, find: `Go to ${p.label} ${nav[placeOf(p)]?.label ?? ""}`, to: p.to, icon: ICONS[p.to], keys: at < 0 ? undefined : String(at + 1) };
   });
   return [...all, { label: "Settings", find: "Go to open Settings", to: "/settings", icon: Settings, keys: "," }];
 }
@@ -178,7 +181,7 @@ export default function CommandBar() {
                 aria-label="Ask or jump"
                 aria-controls="command-options"
                 aria-activedescendant={`command-${index}`}
-                placeholder="Ask about your business, or jump somewhere…"
+                placeholder="Ask or jump"
                 className="flex-1 bg-transparent text-fg text-base placeholder:text-subtle outline-none"
               />
               <Kbd>esc</Kbd>
@@ -198,7 +201,7 @@ export default function CommandBar() {
                   {heading && (
                     <div role="presentation" className={cn("px-3 pb-1 text-xs text-subtle", i === 0 ? "pt-1" : "pt-3")}>
                       {HEADING[opt.kind]}
-                      {opt.kind === "ask" && query && aiOff && !canLookUp(opt.label) && ". This one needs an AI model, which you set up under AI models"}
+                      {opt.kind === "ask" && query && aiOff && !canLookUp(opt.label) && ". Needs an AI model"}
                     </div>
                   )}
                   <button

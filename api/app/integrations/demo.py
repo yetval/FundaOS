@@ -246,7 +246,8 @@ def demo_probe(url: str) -> tuple[bool, int, int, None] | None:
     return True, 200, random.randint(85, 130) if host.startswith("api.") else random.randint(160, 210), None
 
 
-async def seed_user(db: AsyncSession, user: User) -> None:
+async def seed_user(db: AsyncSession, user: User, setup: bool = False) -> None:
+    """With `setup`, the founder names the company and answers the first questions, over the same sample data."""
     user.company_name = COMPANY
     user.cash_on_hand = 1_450_000
     user.monthly_expenses = 112_000
@@ -254,6 +255,10 @@ async def seed_user(db: AsyncSession, user: User) -> None:
     user.onboarded = True
     user.media = {"watch": COMPANY}
     user.business_type = user.business_type or "saas"
+    if setup:
+        user.company_name = user.business_type = None
+        user.onboarded = False
+        user.media = None
     site = Monitor(user_id=user.id, name="Website", url="https://lumenlabs.example", last_status="up", last_latency_ms=182, last_checked_at=_now())
     api = Monitor(user_id=user.id, name="API", url="https://api.lumenlabs.example/health", last_status="up", last_latency_ms=95, last_checked_at=_now())
     db.add_all([site, api])

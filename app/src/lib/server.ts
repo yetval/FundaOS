@@ -15,6 +15,13 @@ export type ServerKey =
   | "GMAIL_APP_PASSWORD"
   | "CALENDAR_ICS_URL";
 
+/** Who signed in on this computer. Each account keeps its company in a folder of its own. */
+export interface Account {
+  id: string;
+  email: string;
+  name: string;
+}
+
 export interface LocalServer {
   /** False in a browser, and in a build that doesn't include the server. */
   available: boolean;
@@ -22,9 +29,10 @@ export interface LocalServer {
   url: string | null;
   token: string | null;
   keys: ServerKey[];
+  account: Account | null;
 }
 
-let local: LocalServer = { available: false, mode: null, url: null, token: null, keys: [] };
+let local: LocalServer = { available: false, mode: null, url: null, token: null, keys: [], account: null };
 
 const builtIn = () => import.meta.env?.VITE_API_URL || "";
 const saved = () => localStorage.getItem(API_URL_KEY) || "";
@@ -49,7 +57,10 @@ export function apiUrl(): string {
 }
 
 /** Stays the same between starts. The address of the server on this computer doesn't. */
-export const serverName = () => (usingLocal() ? `local-${local.mode}` : apiUrl());
+export const serverName = () => (usingLocal() ? `local-${local.mode}${local.account ? `-${local.account.id}` : ""}` : apiUrl());
+
+/** Where posts being written are kept. The demo and each account have their own, because everyone here has the same id. */
+export const deskKey = (id: string) => `fundaos.media.${usingLocal() && serverName() !== "local-company" ? `${serverName()}.` : ""}${id}`;
 
 export function setApiUrl(url: string) {
   localStorage.setItem(API_URL_KEY, url.trim());
@@ -69,16 +80,33 @@ export async function findServer(): Promise<boolean> {
   return !available || Boolean(mode);
 }
 
-/** Uses the server on this computer. `fresh` starts the sample company over. */
-export async function openLocal(mode: LocalMode, fresh = false) {
-  await call("local_server_choose", { mode, fresh });
+/** Uses the server on this computer. `account` opens the company of who signed in, `fresh` starts the sample company over. */
+export async function openLocal(mode: LocalMode, { fresh = false, account = null }: { fresh?: boolean; account?: Account | null } = {}) {
+  await call("local_server_choose", { mode, fresh, account });
   localStorage.removeItem(API_URL_KEY);
+}
+
+/** Starts a server only to sign in with. The next start doesn't know about it. */
+export const openForSignIn = () => call("local_server_choose", { mode: "demo", fresh: false, account: null, remember: false });
+
+/** Back to the first screen. Nothing is deleted. */
+export async function leave() {
+  await call("local_server_choose", { mode: null, fresh: false, account: null });
+  localStorage.removeItem(API_URL_KEY);
+  window.location.hash = "#/";
+  window.location.reload();
+}
+
+/** Whether the sample company can run here, without an account or a server somewhere. */
+export async function hasLocal(): Promise<boolean> {
+  if (!("__TAURI_INTERNALS__" in window)) return false;
+  return call("local_server", { start: false }).then((s) => s.available, () => false);
 }
 
 /** Uses the server at `url`, and stops the one on this computer. */
 export async function openRemote(url: string) {
   setApiUrl(url);
-  if (local.url) await call("local_server_choose", { mode: null, fresh: false });
+  if (local.url) await call("local_server_choose", { mode: null, fresh: false, account: null });
 }
 
 /** Goes back to the first choice, after a server at another address didn't work out. */

@@ -1,8 +1,5 @@
-import type { FixChanges, Me, Workspace } from "../lib/api";
-import { activeBoard, addOnTop, changeBoard, isFull, toBoards, toWorkspace } from "./boards";
-import { buildWorkspace, newPanelId, PANEL_BY_TYPE } from "./catalog";
-import { flatten, shellQuote } from "./quote";
-import { saver } from "./saver";
+import type { FixChanges } from "../lib/api";
+import { shellQuote } from "./quote";
 
 const REPO_KEY = "fundaos.repoPath";
 
@@ -59,19 +56,4 @@ export async function fixChanges({ cwd, base }: FixStart): Promise<FixChanges> {
   } catch (e) {
     throw new Error(e instanceof Error ? e.message : String(e));
   }
-}
-
-/** Puts a terminal running the fix at the top of the open board and returns the new workspace. */
-export function withFixTerminal(me: Me, prompt: string, cwd: string, subject: string | null): Workspace {
-  const doc = toBoards(saver.current(me) ?? buildWorkspace(me.business_type, me.role));
-  const board = activeBoard(doc);
-  if (isFull(board)) throw new Error(`The board "${board.name}" is full. Remove a card from it, then try again.`);
-  const title = `Fix: ${flatten(subject || "customer bug")}`.slice(0, 80);
-  const panel = {
-    id: newPanelId("terminal"),
-    type: "terminal",
-    title,
-    config: { preset: "claude", command: fixCommand(prompt), cwd, autostart: true, once: true },
-  };
-  return { ...toWorkspace(changeBoard(doc, board.id, (b) => addOnTop(b, panel, PANEL_BY_TYPE.terminal.h))), role: me.role ?? "ceo" };
 }

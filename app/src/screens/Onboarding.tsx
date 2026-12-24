@@ -81,15 +81,15 @@ export default function Onboarding() {
 
   const save: Record<Step, () => Promise<unknown>> = {
     You: async () => {
-      if (!name.trim()) throw new Error("Add your name. Your replies are signed with it.");
-      if (!company.trim()) throw new Error("Add your company. It's in the subject of your investor update.");
-      if (!role) throw new Error("Pick what you do. It decides what your home board shows.");
+      if (!name.trim()) throw new Error("Add your name.");
+      if (!company.trim()) throw new Error("Add your company.");
+      if (!role) throw new Error("Pick what you do.");
       await update({ name: name.trim(), company_name: company.trim() });
       if (again) await switchRole(role);
       else await update({ role });
     },
     Business: async () => {
-      if (!business) throw new Error("Pick the closest match. You can change it any time.");
+      if (!business) throw new Error("Pick the closest match.");
       await update({ business_type: business });
     },
     Apps: () => update({ selected_apps: picked }),
@@ -201,7 +201,6 @@ export default function Onboarding() {
                       </button>
                     ))}
                   </div>
-                  <span className="mt-1 block text-xs text-subtle">You can switch between the views any time, at the top of the app.</span>
                 </div>
               </>
             )}
@@ -209,7 +208,7 @@ export default function Onboarding() {
               <>
                 <Title>What kind of company is it?</Title>
                 <p className="text-sm text-muted">
-                  {again ? "Boards you already have stay as they are. This changes which cards are suggested." : "We'll set up your home board with the cards that fit. You can add, move and remove any of them later."}
+                  {again ? "Your boards stay as they are." : "This picks your first cards."}
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   {BUSINESS_TYPES.map((b) => (
@@ -224,7 +223,6 @@ export default function Onboarding() {
             {at === "Apps" && (
               <>
                 <Title>Which apps do you use?</Title>
-                <p className="text-sm text-muted">Pick as many as you like. You link them on the next page, and can add more later in Settings.</p>
                 {apps.data ? <AppPicker apps={apps.data.apps} picked={picked} onChange={setPicked} /> : <Loading error={apps.error} retry={apps.load} />}
               </>
             )}
@@ -232,8 +230,7 @@ export default function Onboarding() {
               <>
                 <Title>Link your apps.</Title>
                 <p className="text-sm text-muted">
-                  Sign in, and your browser opens the app's own page. Some apps take a key instead, which is {usingLocal() ? "kept on this computer" : "kept on your server"}. FundaOS reads from them, and only sends email when you press Send. Skip any you want.
-                  {!again && " AI is off until you pick a company under AI models."}
+                  Skip any you want. Keys are {usingLocal() ? "kept on this computer" : "kept on your server"}.
                 </p>
                 {apps.data ? (
                   <LinkApps
@@ -251,7 +248,7 @@ export default function Onboarding() {
             {at === "AI models" && (
               <>
                 <Title>Which AI should do the work?</Title>
-                <p className="text-sm text-muted">Skip this and nothing goes to an AI company. Turn it on, and FundaOS sends the company you pick each new email to sort, urgent ones to draft a reply, and the numbers a question or your brief needs.</p>
+                <p className="text-sm text-muted">The company you pick gets each new email, and the numbers a question or your brief needs. Skip this and nothing is sent.</p>
                 {ai.state ? (
                   <>
                     <ModelPicker state={ai.state} change={ai.change} />
@@ -265,7 +262,7 @@ export default function Onboarding() {
             {at === "Website" && (
               <>
                 <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">Which website should we watch?</h1>
-                <Field label="Website or API address" hint={again ? "Adds one more to watch. Leave it empty to skip." : "Checked every minute. You'll hear about outages in your brief. Leave it empty to skip."}>
+                <Field label="Website or API address" hint={again ? "Leave empty to skip." : "Checked every minute. Leave empty to skip."}>
                   <input className={input} value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://yourstartup.com" autoFocus />
                 </Field>
               </>
@@ -274,7 +271,7 @@ export default function Onboarding() {
             {at === "Investors" && (
               <>
                 <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">Who gets your investor update?</h1>
-                <Field label="Investor emails" hint="Separate with commas. You'll review every update before it sends. No investors? Leave it empty.">
+                <Field label="Investor emails" hint="Leave empty to skip.">
                   <textarea className={input} rows={3} value={investors} onChange={(e) => setInvestors(e.target.value)} autoFocus />
                 </Field>
               </>
@@ -350,7 +347,7 @@ function Money({ cash, setCash, expenses, setExpenses, toLink }: { cash: string;
       <Field label="Cash in the bank (USD)">
         <input className={input} value={cash} onChange={(e) => setCash(e.target.value)} placeholder="1,200,000" inputMode="decimal" autoFocus />
       </Field>
-      <Field label="Monthly expenses (USD)" hint="If your sales don't go through Stripe, take what you earn in a month off this.">
+      <Field label="Monthly expenses (USD)" hint="Without Stripe, take your monthly income off.">
         <input className={input} value={expenses} onChange={(e) => setExpenses(e.target.value)} placeholder="85,000" inputMode="decimal" />
       </Field>
       <div role="status" className="min-h-14">

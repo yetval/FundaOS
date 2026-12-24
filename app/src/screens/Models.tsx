@@ -1,13 +1,15 @@
 import { AiAccess, AiLoading, ModelPicker, useAi } from "../components/AiModels";
 import { Card, CardTitle, PageHeader } from "../components/ui";
 import { TokenUsage } from "../workspace/panels/RolePanels";
+import SubTabs from "../components/SubTabs";
+import { AI } from "../lib/nav";
 
 /** Which AI does the work, with whose keys, and how much of the month's tokens is left. */
 export default function Models() {
   const { state, error, load, change } = useAi();
   return (
     <div className="pb-16">
-      <PageHeader title="AI models" />
+      <PageHeader title="AI" beside={<SubTabs of={AI} />} />
       <div className="mx-8 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         {!state ? (
           <AiLoading error={error} retry={load} />
