@@ -145,8 +145,12 @@ class _Run:
 
 def _watched(tool: AgentTool, run: _Run) -> AgentTool:
     async def call(args: dict[str, Any]) -> str:
-        run.calls.append({"name": tool.name, "input": args, "label": tool.label})
-        return await tool.call(args)
+        said: dict[str, Any] = {"name": tool.name, "input": args, "label": tool.label}
+        run.calls.append(said)
+        answer = await tool.call(args)
+        if answer.startswith(('{"error"', "Error:")):
+            said["label"] = ""  # it was asked, but the answer can't rest on it
+        return answer
 
     return AgentTool(tool.name, tool.description, tool.schema, call, tool.label)
 

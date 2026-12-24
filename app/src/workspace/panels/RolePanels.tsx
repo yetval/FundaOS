@@ -242,13 +242,13 @@ export function LeadsPanel() {
     );
   if (!list.length)
     return <p className="px-6 text-sm leading-relaxed text-subtle">Nobody has asked about price, a demo or a trial in the last 45 days.</p>;
-  const waiting = list.filter((l) => !l.answered).length;
+  const waiting = list.filter((l) => l.waiting).length;
   return (
     <div className="h-full overflow-y-auto px-3 pb-4">
       <div className={heading}>{waiting ? `${waiting} waiting for an answer` : "All answered"}</div>
       {list.map((l) => (
-        <button key={l.email_id} onClick={() => navigate(`/inbox?id=${encodeURIComponent(l.email_id)}`)} className={cn(row, l.answered && "opacity-60")}>
-          <span className={cn("mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full", l.answered ? "bg-transparent" : "bg-accent")} />
+        <button key={l.email_id} onClick={() => navigate(`/inbox?id=${encodeURIComponent(l.email_id)}`)} className={cn(row, !l.waiting && "opacity-60")}>
+          <span className={cn("mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full", !l.waiting ? "bg-transparent" : "bg-accent")} />
           <span className="min-w-0 flex-1">
             <span className="flex items-baseline justify-between gap-2">
               <span className="truncate text-sm font-medium text-fg">{l.name}</span>

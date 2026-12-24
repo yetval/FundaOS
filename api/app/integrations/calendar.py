@@ -9,9 +9,16 @@ from typing import Any
 from ..config import get_settings
 from .client import client_or_pasted
 
+MAX_PAGES = 10
+
+
+NOT_MEETINGS = {"outOfOffice", "workingLocation", "focusTime", "birthday"}
+
 
 def parse_event(ev: dict[str, Any]) -> dict[str, Any] | None:
-    if ev.get("status") == "cancelled":
+    if ev.get("status") == "cancelled" or ev.get("eventType") in NOT_MEETINGS:
+        return None
+    if any(a.get("self") and a.get("responseStatus") == "declined" for a in ev.get("attendees") or []):
         return None
     start = (ev.get("start") or {}).get("dateTime")
     if not start:  # all-day events are not meetings
@@ -44,17 +51,21 @@ async def events_between(user_id: str, start: datetime, end: datetime) -> list[d
         calendar = await calendar_ics.load(get_settings().calendar_ics_url or "")
         found = await asyncio.to_thread(calendar_ics.between, calendar, start, end)
         return [e for e in map(parse_event, found) if e]
-    page = await client.get(
-        "/calendar/v3/calendars/primary/events",
-        params={
-            "timeMin": start.isoformat(),
-            "timeMax": end.isoformat(),
-            "singleEvents": "true",
-            "orderBy": "startTime",
-            "maxResults": 50,
-        },
-    )
-    return [e for e in (parse_event(ev) for ev in (page or {}).get("items", [])) if e]
+    params = {
+        "timeMin": start.isoformat(),
+        "timeMax": end.isoformat(),
+        "singleEvents": "true",
+        "orderBy": "startTime",
+        "maxResults": 50,
+    }
+    found: list[dict[str, Any]] = []
+    for _ in range(MAX_PAGES):  # Google may send fewer than it has, and even an empty page, with a token for the rest
+        page = await client.get("/calendar/v3/calendars/primary/events", params=params) or {}
+        found += page.get("items", [])
+        if not page.get("nextPageToken"):
+            break
+        params["pageToken"] = page["nextPageToken"]
+    return [e for e in map(parse_event, found) if e]
 
 
 async def today(user_id: str, tz_offset_minutes: int = 0) -> list[dict[str, Any]]:

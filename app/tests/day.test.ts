@@ -29,6 +29,11 @@ test("a customer's email carries their plan, the pull request and the next meeti
   assert.deepEqual([facts[0].value, facts[0].note, facts[1].value], ["$799 a month", "Brightpath, Growth", "PR #142 merged"]);
 });
 
+test("a customer who pays in another currency isn't shown in the company's", () => {
+  const paid = meeting({ attendees: withPriya.attendees, context: { ...withPriya.context, customers: [{ email: "priya@brightpath.io", mrr: 799, currency: "eur" }] } });
+  assert.equal(factsFor(priya, { ...known, meetings: [paid] })[0].value, "€799 a month");
+});
+
 test("an investor's email carries the two numbers, whatever the case of the address", () => {
   assert.deepEqual(factsFor(dana, known).map((f) => f.value), ["$18,420 MRR", "15.5 mo"]);
   assert.equal(factsFor(dana, { ...known, metrics: { ...metrics, mrr_change_pct: -2 } })[0].note, "Down 2% this week");

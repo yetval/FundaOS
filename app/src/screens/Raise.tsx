@@ -44,6 +44,12 @@ function Origin({ of, reset, noMail }: { of: RaiseData["round"] | RaiseData["tar
   return <span>{of.value !== null ? "From your email" : noMail ? "" : "Not found in your email"}</span>;
 }
 
+/** Somebody who said yes without an amount isn't in the sum. */
+const withoutAmount = (r: RaiseData) => {
+  const n = r.investors.filter((i) => i.stage === "committed" && !i.amount).length;
+  return n ? `, and ${n} without an amount` : "";
+};
+
 /** An amount that saves when the field is left, not on every key. */
 function Amount({ value, label, onSave, className }: { value: number | null; label: string; onSave: (n: number | null) => void; className?: string }) {
   const shown = value ? money(value) : "";
@@ -190,7 +196,7 @@ export default function Raise() {
           <CardTitle>The round</CardTitle>
           <label className="mt-4 block text-xs text-subtle">
             Round
-            <select value={data.round.value ?? ""} onChange={(e) => void save(() => api.changeRaise({ round: (e.target.value || null) as Round | null }))} className={cn(field, "mt-1 block w-full")}>
+            <select value={data.round.value ?? ""} onChange={(e) => void save(() => api.changeRaise({ round: (e.target.value || "none") as Round }))} className={cn(field, "mt-1 block w-full")}>
               <option value="">Not raising yet</option>
               {ROUNDS.map((r) => (
                 <option key={r}>{r}</option>
@@ -210,7 +216,7 @@ export default function Raise() {
 
           <div className="mt-7">
             <div className="tabular text-2xl font-medium tracking-[-0.03em] text-fg">{money(data.committed)}</div>
-            <div className="text-xs text-subtle">committed{data.target.value ? ` of ${money(data.target.value)}` : ""}</div>
+            <div className="text-xs text-subtle">committed{data.target.value ? ` of ${money(data.target.value)}` : ""}{withoutAmount(data)}</div>
             {data.target.value !== null && data.target.value > 0 && (
               <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-base-3">
                 <div className="h-full rounded-full bg-fg" style={{ width: `${Math.min(100, (data.committed / data.target.value) * 100)}%` }} />

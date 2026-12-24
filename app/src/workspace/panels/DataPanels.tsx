@@ -58,8 +58,8 @@ function Tile({ label, value, sub, tone }: { label: string; value: string; sub?:
 function runwayLabel(m: Metrics): string {
   if (m.runway_months !== null) return monthsText(m.runway_months);
   if ((m.cash_on_hand ?? 0) < 0) return monthsText(0); // overdrawn, as on the runway page
-  if (m.net_burn !== undefined && m.net_burn <= 0) return "Profitable";
-  return "—";
+  const start = startingPoint(m);
+  return start ? forecastText(forecast(start, EMPTY_PLAN, new Date())) : "—"; // it may never run out, and the runway page says why
 }
 
 export function MetricsPanel() {
@@ -105,6 +105,11 @@ export function MetricsPanel() {
         tone={(m.churned_30d ?? 0) > 3 ? "bad" : undefined}
       />
       {runway}
+      {m.mrr_notes?.map((note) => (
+        <p key={note} className="w-full px-6 text-xs text-subtle">
+          {note}
+        </p>
+      ))}
     </div>
   );
 }

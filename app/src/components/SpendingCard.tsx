@@ -22,6 +22,7 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
   const last = projection.months.at(-1)!;
   const shown = at === null ? null : bars[at];
   const days = m.spending?.window_days ?? 90;
+  const notes = m.runway_notes ?? [];
   // Level bars say nothing the sentence above them doesn't.
   const steady = trend === 0 && history.length >= 3;
 
@@ -29,13 +30,18 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
     <Card className="min-w-0 p-6">
       <CardTitle>Spending</CardTitle>
       <p className="mt-1 text-sm leading-relaxed text-muted">
-        {money(m.monthly_expenses)} a month on average, over the last {days} days.{" "}
+        {money(m.monthly_expenses)} a month on average, over the last {days >= 89 ? "three months" : `${days} days`}.{" "}
         {trend === 0
           ? history.length < 3
             ? "Showing a trend takes three full months."
             : "Steady, so the forecast keeps it there."
           : `${trend > 0 ? "Rising" : "Falling"} by about ${Math.abs(trend)}% a month, so the forecast goes to ${money(last.out)} by ${name(last.month, "long")} and stays there.`}
       </p>
+      {notes.map((note) => (
+        <p key={note} className="mt-1 text-sm leading-relaxed text-muted">
+          {note}
+        </p>
+      ))}
       {!steady && (
         <>
       <div className="mt-4 h-4 text-xs text-subtle" aria-live="polite">

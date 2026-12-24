@@ -199,6 +199,9 @@ export interface Metrics {
   bank_error?: string;
   /** From the bank: the last full months, and where spending is heading. */
   spending?: Spending;
+  /** What the numbers leave out, in a sentence each. */
+  mrr_notes?: string[];
+  runway_notes?: string[];
 }
 
 export interface Spending {
@@ -424,6 +427,8 @@ export interface Lead {
   subject: string | null;
   at: string | null;
   answered: boolean;
+  /** Not answered, and not marked done or snoozed either. */
+  waiting: boolean;
   plan: string | null;
 }
 
@@ -455,6 +460,9 @@ export interface Incident {
   resolved_at: string | null;
   cause: string | null;
   summary: string | null;
+  /** How long it was down, counting only while FundaOS was watching. `watched` is false when that isn't all of it. */
+  minutes_down: number;
+  watched: boolean;
   log?: IncidentLogEntry[];
 }
 

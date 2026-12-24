@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,9 +30,9 @@ async def scan(user: User = Depends(current_user), db: AsyncSession = Depends(ge
 
 
 class RaisePatch(BaseModel):
-    """A null goes back to what the mail says."""
+    """A null goes back to what the mail says, and "none" is no round, whatever the mail says."""
 
-    round: raising.Round | None = None
+    round: raising.Round | Literal["none"] | None = None
     target: float | None = Field(None, ge=0, le=1e11)
 
 

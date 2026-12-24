@@ -13,19 +13,23 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, get_args
 
+import httpx
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..agent import llm
 from ..config import get_settings
 from ..integrations import gmail
+from ..integrations.client import NotConnected, ProviderError
 from ..integrations.gmail import RawEmail
 from ..models import User
+from .inbox import _own_words
 
 Stage = Literal["contacted", "meeting", "diligence", "term_sheet", "committed", "passed"]
 STAGES: tuple[Stage, ...] = get_args(Stage)
 Round = Literal["Pre-seed", "Seed", "Series A", "Series B", "Series C", "Bridge"]
 ROUNDS: tuple[Round, ...] = get_args(Round)
+NOT_RAISING = "none"  # what the founder says when the mail is about a round that isn't happening
 
 DAYS = 180
 MAIL_LIMIT = 80
@@ -53,21 +57,49 @@ _FUND_WORDS = re.compile(
     re.I,
 )
 _ROUND = re.compile(r"\b(pre-?\s?seed|seed|series\s+[abc]|bridge round)\b", re.I)
-_MONEY = re.compile(r"\$\s?(\d+(?:\.\d+)?)\s?(m|mm|million|k)\b", re.I)
-_RAISING = re.compile(r"rais(?:e|ing)|round|target", re.I)
+# $4M, $1.5 million, $250k and $2,500,000. Not C$ or A$: those are other currencies.
+_MONEY = re.compile(r"(?:(?<![A-Za-z])|(?<=\bUS))\$\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?:\s?(mm?|million|k)\b|(?![\d.,]*\d|\s?(?:b|bn|billion)\b))", re.I)
+_RAISING = re.compile(r"\b(?:rais(?:e|ing)|round|target(?:ing)?)\b", re.I)
+# An amount that is something else: "$20M cap", "$300M fund", "$500k check", "$2M in ARR", "$1M of the round".
+_NOT_THE_TARGET = re.compile(
+    r"^\+?\s*(?:(?:of|in|a|per|annual|new|early|stage|seed|debut|first|second|third)\s+)*"
+    r"(?:pre-?\s?money|post-?\s?money|pre\b|post\b|valuation|cap\b|fund\b|funds\b|vehicle|aum|checks?\b|cheques?\b|arr\b|mrr\b|revenue|sales|gmv|burn|year\b|month\b|is (?:already )?(?:in|committed)|(?:already )?committed|of (?:the|your|our|that) )",
+    re.I,
+)
+_VALUE_BEFORE = re.compile(r"(?:valuation|cap|pre-?money|post-?money|checks?|cheques?|fund|arr|mrr|revenue)\s+(?:size\s+)?(?:of|at|is|was|around|about|up to|between)?\s*(?:around |about |up to )?$", re.I)
+# What a fund says about itself or about other companies. "Your round" makes it about this one again.
+_ABOUT_THEM = re.compile(
+    r"\b(?:we|i)(?:'ve| have)?\s+(?:\w+\s+){0,2}(?:invest|invested|led|co-?led|back|backed|fund|funded|closed|raised|write|focus|do)\b"
+    r"|\bwe(?:'re| are) an? |\bour (?:[$\w-]+ ){0,2}fund\b|\bportfolio\b|\b(?:last|previous|earlier|prior) round\b",
+    re.I,
+)
+_ABOUT_YOU = re.compile(r"\byour (?:\w+ )?(?:round|raise|seed|pre-?seed|series|bridge|target)\b|\byou(?:'re| are) (?:\w+ )?(?:raising|targeting)\b|\bare you (?:raising|targeting)\b", re.I)
 
 # Later in the list is further along. Passing is looked for first, because a "no" often mentions everything else.
 _PASSED = re.compile(
     r"(?:going|decided|have) to pass\b|we(?:'ll| will) pass\b|pass on (?:this|the|investing)|not (?:the right|a) fit|too early for us|"
-    r"won't be (?:moving|able to)|not (?:be )?moving forward|unable to (?:invest|move)",
+    r"won't be (?:moving (?:forward|ahead)|able to (?:invest|participate|join|lead|move (?:forward|ahead)|do this|get there))|"
+    r"not (?:be )?moving forward|unable to (?:invest|participate|move (?:forward|ahead))",
     re.I,
 )
 _STAGE_WORDS: list[tuple[Stage, re.Pattern[str]]] = [
-    ("committed", re.compile(r"we(?:'re| are) in\b|happy to commit|(?:i|we)(?:'ll| will) commit|count (?:me|us) in|wire (?:the|instructions)|signed (?:the )?safe", re.I)),
+    (
+        "committed",
+        re.compile(
+            r"we(?:'re| are) in(?=\s*(?:[.!,;)]|$|for (?:up to )?\$))|\bi(?:'m| am) in for (?:up to )?\$|happy to commit(?! to (?!\$|the round|your round|this))|"
+            r"(?:i|we)(?:'ll| will) commit(?! to (?!\$|the round|your round|this))|count (?:me|us) in(?! (?:for|on) (?!up to \$|\$|the round|your round|this round))|"
+            r"wire (?:the (?:money|funds)|instructions)|signed (?:the )?safe",
+            re.I | re.M,
+        ),
+    ),
     ("term_sheet", re.compile(r"term sheet", re.I)),
     ("diligence", re.compile(r"data room|diligence|partner(?:s'|ship)? meeting|investment committee|reference calls?|customer references?|cap table", re.I)),
     ("meeting", re.compile(r"\b(?:call|meet|meeting|chat|zoom|coffee|intro call|30 minutes|calendar)\b", re.I)),
 ]
+# "Before we can send a term sheet" and "we're not ready to commit" are not a term sheet or a commitment.
+_NOT_YET = re.compile(r"\b(?:if|once|until|till|before|unless|without|whether|not|never|cannot|template|sample|other|another|competing|far from|toward|towards)\b|n't\b", re.I)
+_CERTAIN: tuple[Stage, ...] = ("committed", "term_sheet")
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 _BASE = {"committed": 95, "term_sheet": 80, "diligence": 55, "meeting": 30, "contacted": 12, "passed": 0}
 
 
@@ -78,24 +110,48 @@ def looks_like_investor(e: RawEmail, known: set[str]) -> bool:
     if address in known or _FUND_DOMAIN.search(address.rsplit("@", 1)[-1]):
         return True
     # A lawyer or a customer may mention a round once. Someone who invests talks like it.
-    return len({m.group(0).lower() for m in _FUND_WORDS.finditer(f"{e.subject or ''}\n{e.body}")}) >= 2
+    return len({m.group(0).lower() for m in _FUND_WORDS.finditer(_said(e))}) >= 2
+
+
+def _plain(text: str) -> str:
+    return text.replace("\u2019", "'")  # most mail apps type a curly one
+
+
+def _said(e: RawEmail) -> str:
+    """The subject and the sender's own words. The founder's pitch quoted below them says nothing about the investor."""
+    subject = "" if re.match(r"\s*(?:re|fwd?)\s*:", e.subject or "", re.I) else e.subject or ""
+    return _plain(f"{subject}\n{_own_words(e.body)}")
+
+
+def _sentences(text: str) -> list[str]:
+    return [s for s in _SENTENCE.split(text) if s.strip()]
 
 
 def stage_of(mail: list[RawEmail]) -> Stage:
     """How far a conversation got. `mail` is newest first."""
-    if _PASSED.search(mail[0].body):
-        return "passed"
-    text = "\n".join(f"{e.subject or ''}\n{e.body}" for e in mail)
-    return next((stage for stage, words in _STAGE_WORDS if words.search(text)), "contacted")
+    letters = [_said(e) for e in mail]
+    # A "keep us posted" after a no is still a no. Only what they wrote after it can open the conversation again.
+    no = next((n for n, text in enumerate(letters) if _PASSED.search(text)), None)
+    sentences = [s for text in letters[:no] for s in _sentences(text)]
+    for stage, words in _STAGE_WORDS:
+        if any(words.search(s) and not (stage in _CERTAIN and _NOT_YET.search(s)) for s in sentences):
+            return stage
+    return "contacted" if no is None else "passed"
 
 
-_CHECK = re.compile(r"(?:in for|commit(?:ting)?(?: to)?|check of|invest(?:ing)?)\s+(?:up to\s+)?" + _MONEY.pattern, re.I)
+_PROMISE = re.compile(r"(?:in for|commit(?:ting)?(?: to)?)\s+" + _MONEY.pattern, re.I)
+_CHECK = re.compile(r"^(?!.*\b(?:usually|typically|normally|often|generally)\b).*?(?:check of|invest(?:ing)?)\s+" + _MONEY.pattern, re.I)
+
+
+def _dollars(m: re.Match[str]) -> float:
+    return float(m[1].replace(",", "")) * {"k": 1e3, "": 1}.get((m[2] or "").lower(), 1e6)
 
 
 def amount_of(mail: list[RawEmail]) -> float | None:
-    """What someone who committed said they'd put in."""
-    found = next((m for e in mail if (m := _CHECK.search(e.body))), None)
-    return float(found[1]) * (1e3 if found[2].lower() == "k" else 1e6) if found else None
+    """What someone who committed said they'd put in. "Up to" an amount, or what they usually invest, isn't that."""
+    said = [s for e in mail for s in _sentences(_said(e)) if not _NOT_YET.search(s)]
+    found = next((m for words in (_PROMISE, _CHECK) for s in said if (m := words.search(s))), None)
+    return _dollars(found) if found else None
 
 
 def firm_of(address: str) -> str:
@@ -108,12 +164,17 @@ def round_name(text: str) -> Round | None:
     return next((r for r in ROUNDS if r.lower().replace(" ", "").replace("-", "") in found), None) if found else None
 
 
+def _about_this_round(e: RawEmail) -> list[str]:
+    """The sentences that can be about the founder's round. Quoted ones count: the founder wrote those."""
+    text = _plain(f"{e.subject or ''}\n{e.body}")
+    return [s for s in _sentences(text) if not _ABOUT_THEM.search(s) or _ABOUT_YOU.search(s)]
+
+
 def find_round(mail: list[RawEmail]) -> dict[str, Any] | None:
     """The round mentioned most, and the newest email that mentions it."""
     seen: defaultdict[Round, list[RawEmail]] = defaultdict(list)
     for e in mail:
-        text = f"{e.subject or ''}\n{e.body}"
-        for name in {("Pre-seed" if "pre" in m.lower() else round_name(m)) for m in _ROUND.findall(text)}:
+        for name in {("Pre-seed" if "pre" in m.lower() else round_name(m)) for m in _ROUND.findall("\n".join(_about_this_round(e)))}:
             if name:
                 seen[name].append(e)  # type: ignore[index]
     if not seen:
@@ -125,12 +186,12 @@ def find_round(mail: list[RawEmail]) -> dict[str, Any] | None:
 def find_target(mail: list[RawEmail]) -> dict[str, Any] | None:
     """The newest amount someone wrote next to a word about raising."""
     for e in mail:
-        text = f"{e.subject or ''}\n{e.body}"
-        for m in _MONEY.finditer(text):
-            around = text[max(0, m.start() - 40) : m.end() + 40]
-            if _RAISING.search(around):
-                amount = float(m[1]) * (1e3 if m[2].lower() == "k" else 1e6)
-                if amount >= 100_000:
+        for text in _about_this_round(e):
+            for m in _MONEY.finditer(text):
+                around = text[max(0, m.start() - 40) : m.end() + 40]
+                if not _RAISING.search(around) or _NOT_THE_TARGET.search(text[m.end() :]) or _VALUE_BEFORE.search(text[: m.start()]):
+                    continue
+                if (amount := _dollars(m)) >= 100_000:
                     return {"value": amount, "from": _source(e)}
     return None
 
@@ -189,12 +250,23 @@ async def _read_with_ai(user: User, mail: list[RawEmail]) -> Reading | None:
 _locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
+async def _own_addresses(user: User) -> set[str]:
+    """The founder's own mail is searched too, and somebody who writes about raising all day would look like an investor."""
+    known = {user.email, get_settings().gmail_address}
+    if not get_settings().demo_mode:
+        try:
+            known.add(await gmail.my_address(user.id))
+        except (NotConnected, ProviderError, httpx.HTTPError):  # an app password has no profile to ask, but its address is known
+            pass
+    return {a.lower() for a in known if a}
+
+
 async def scan(db: AsyncSession, user: User) -> dict[str, Any]:
     """Read the mail again. What the founder changed by hand stays."""
     async with _locks[user.id]:
         known = {a.lower() for a in user.investor_emails or []}
-        mine = (user.email or "").lower()
-        mail = [e for e in await gmail.search(user.id, mail_query(sorted(known)), MAIL_LIMIT) if e.from_email and e.from_email != mine]
+        mine = await _own_addresses(user)
+        mail = [e for e in await gmail.search(user.id, mail_query(sorted(known)), MAIL_LIMIT) if e.from_email and e.from_email.lower() not in mine]
         mail.sort(key=_when, reverse=True)
         read = await _read_with_ai(user, mail) if mail and llm.available() and not get_settings().demo_mode else None
 
@@ -221,7 +293,8 @@ async def scan(db: AsyncSession, user: User) -> dict[str, Any]:
                     "last": {"id": latest.id, "subject": latest.subject, "snippet": (latest.snippet or "")[:200], "at": latest.received_at.isoformat() if latest.received_at else None},
                 }
             )
-        from_investors = [e for e in mail if any(i["email"] == e.from_email for i in investors)]
+        addresses = {i["email"] for i in investors}
+        from_investors = [e for e in mail if (e.from_email or "").lower() in addresses]
         found = {
             "round": find_round(from_investors) or ({"value": read.round, "from": None} if read and read.round else None),
             "target": find_target(from_investors) or ({"value": read.target_usd, "from": None} if read and read.target_usd else None),
@@ -271,6 +344,8 @@ def view(user: User, now: datetime | None = None) -> dict[str, Any]:
     investors.sort(key=lambda i: (-i["score"], i["days_quiet"] if i["days_quiet"] is not None else 999))
 
     def value(name: str) -> dict[str, Any]:
+        if own.get(name) == NOT_RAISING:
+            return {"value": None, "from": None, "by": "you"}
         if own.get(name) is not None:
             return {"value": own[name], "from": None, "by": "you"}
         return {**(found.get(name) or {"value": None, "from": None}), "by": "email" if found.get(name) else None}
@@ -280,6 +355,8 @@ def view(user: User, now: datetime | None = None) -> dict[str, Any]:
         "round": value("round"),
         "target": value("target"),
         "committed": round(sum(i.get("amount") or 0 for i in investors if i["stage"] == "committed"), 2),
+        # Said yes without an amount, so the sum above isn't all of it.
+        "committed_unknown": sum(not i.get("amount") for i in investors if i["stage"] == "committed"),
         "investors": investors,
         "scanned_at": scanned,
         "read_by": found.get("read_by"),

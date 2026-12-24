@@ -13,9 +13,8 @@ import { clock, cn, timeAgo } from "../lib/utils";
 import { UNDO_MS } from "../workspace/undo";
 
 function duration(i: Incident): string {
-  const end = i.resolved_at ? new Date(i.resolved_at).getTime() : Date.now();
-  const mins = Math.max(1, Math.round((end - new Date(i.started_at).getTime()) / 60000));
-  return mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
+  const mins = Math.max(1, i.minutes_down);
+  return `${i.watched ? "" : "at least "}${mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}h ${mins % 60}m`}`;
 }
 
 export default function Systems() {

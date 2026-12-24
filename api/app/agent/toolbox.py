@@ -122,8 +122,17 @@ def build_server(ctx: FounderContext) -> MCPServer:
     @server.tool(description="Stripe revenue metrics: MRR, MRR change over 7 days, new customers and churn over 30 days, plus runway.")
     @_safe
     async def stripe_metrics() -> Any:
-        m = await stripe.metrics(ctx.user_id)
-        return {**m, **runway(ctx, m.get("mrr"))}
+        from ..services.metrics import business_metrics
+
+        async with SessionLocal() as db:
+            user = await db.get(User, ctx.user_id)
+        # The same numbers as on Home, so an answer never disagrees with the card beside it.
+        m = await business_metrics(user) if user else {"connected": False}
+        if not m["connected"]:
+            raise NotConnected("stripe")
+        if m.get("error"):
+            raise ProviderError(m["error"])
+        return m
 
     @server.tool(description="Real cash in the bank (Mercury) across accounts, average monthly money in and out over 90 days, spending in past months, projected spending for the next six, and runway from those.")
     @_safe
@@ -175,7 +184,7 @@ def build_server(ctx: FounderContext) -> MCPServer:
             monitors = (await db.execute(select(Monitor).where(Monitor.user_id == ctx.user_id))).scalars().all()
             incidents = (
                 await db.execute(
-                    select(Incident).where(Incident.user_id == ctx.user_id, Incident.started_at >= since).order_by(Incident.started_at.desc())
+                    select(Incident).where(Incident.user_id == ctx.user_id, or_(Incident.started_at >= since, Incident.resolved_at.is_(None))).order_by(Incident.started_at.desc())
                 )
             ).scalars().all()
         names = {m.id: m.name for m in monitors}

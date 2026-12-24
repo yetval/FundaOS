@@ -127,3 +127,16 @@ def test_the_agent_knows_the_founders_clock():
     assert "at UTC-05:00." in system_prompt(User(id="u", tz_offset=-300))
     assert "at UTC+05:30." in system_prompt(User(id="u", tz_offset=330))
     assert "at UTC+00:00." in system_prompt(User(id="u"))
+
+
+async def test_a_tool_that_failed_is_not_a_source():
+    from app.agent.agent import _Run, _watched
+    from app.agent.providers import AgentTool
+
+    run = _Run()
+    for answer in ('{"error": "stripe is not connected"}', "Error: Linear didn't answer.", '{"mrr": 5}'):
+        async def call(_, answer=answer):
+            return answer
+
+        assert await _watched(AgentTool("t", "", {}, call, "Stripe"), run).call({}) == answer
+    assert [c["label"] for c in run.calls] == ["", "", "Stripe"]

@@ -9,7 +9,7 @@ import { useGrow } from "../lib/grow";
 import { useReconnect } from "../lib/online";
 import { textOf, type Typed } from "../lib/updateDrafts";
 import { drafts, putUpdate, useUpdateDraft } from "../lib/updateSaver";
-import { numbersUsed, partsLeft, unfilled } from "../lib/updates";
+import { numbersMissing, numbersUsed, partsLeft, unfilled } from "../lib/updates";
 import { useAsync } from "../lib/useAsync";
 import { cn, parseEmails } from "../lib/utils";
 import SubTabs from "../components/SubTabs";
@@ -139,6 +139,7 @@ function Editor({ update }: { update: InvestorUpdate }) {
   const left = sent ? [] : unfilled(body);
   const ready = list.length > 0 && invalid.length === 0 && left.length === 0;
   const figures = numbersUsed(body, update.metrics || {});
+  const missing = sent ? [] : numbersMissing(update.metrics || {});
   const type = (change: Partial<Typed>) => drafts.type(update, change);
   /** Saves when a field is left. Nothing happens when nothing changed. */
   const leave = () => void drafts.save(update.id);
@@ -234,7 +235,7 @@ function Editor({ update }: { update: InvestorUpdate }) {
         </div>
       </div>
     </Card>
-    {figures.length > 0 && (
+    {(figures.length > 0 || missing.length > 0) && (
       <Card className="p-6">
         <CardTitle>Numbers used</CardTitle>
         <dl className="mt-3 space-y-2 text-sm">
@@ -245,6 +246,11 @@ function Editor({ update }: { update: InvestorUpdate }) {
             </div>
           ))}
         </dl>
+        {missing.map((note) => (
+          <p key={note} className="mt-3 text-xs leading-relaxed text-subtle">
+            {note}
+          </p>
+        ))}
       </Card>
     )}
     </div>

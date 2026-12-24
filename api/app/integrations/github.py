@@ -6,6 +6,8 @@ from typing import Any
 from ..config import get_settings
 from .client import ProviderClient, get_client
 
+MAX_PAGES = 5
+
 
 async def _repos(client: ProviderClient, configured: list[str]) -> list[str]:
     if configured:
@@ -24,13 +26,18 @@ async def recent_activity(user_id: str, repos: list[str], days: int = 7) -> dict
     out: dict[str, Any] = {"since": since.isoformat(), "repos": []}
     for repo in await _repos(client, repos):
         commits = await client.get(f"/repos/{repo}/commits", params={"since": since.isoformat(), "per_page": 30})
-        pulls = await client.get(
-            f"/repos/{repo}/pulls",
-            params={"state": "closed", "sort": "updated", "direction": "desc", "per_page": 30},
-        )
+        pulls: list[dict[str, Any]] = []
+        for page in range(1, MAX_PAGES + 1):  # they are counted, so stopping at the first page would be a wrong number
+            rows = await client.get(
+                f"/repos/{repo}/pulls",
+                params={"state": "closed", "sort": "updated", "direction": "desc", "per_page": 100, "page": page},
+            )
+            pulls += rows or []
+            if len(rows or []) < 100 or (rows[-1].get("updated_at") or "") < since.isoformat():
+                break
         merged = [
             {"number": p["number"], "title": p["title"], "merged_at": p["merged_at"], "url": p["html_url"]}
-            for p in pulls or []
+            for p in pulls
             if p.get("merged_at") and p["merged_at"] >= since.isoformat()
         ]
         out["repos"].append(
@@ -82,7 +89,12 @@ async def open_issues(user_id: str, repos: list[str], limit: int = 20) -> list[d
     client = await get_client(user_id, "github")
     out = []
     for repo in await _repos(client, repos):
-        rows = await client.get(f"/repos/{repo}/issues", params={"state": "open", "sort": "created", "direction": "desc", "per_page": 50})
+        found: list[dict[str, Any]] = []
+        for page in range(1, MAX_PAGES + 1):  # a page can be all pull requests, with the issues behind them
+            rows = await client.get(f"/repos/{repo}/issues", params={"state": "open", "sort": "created", "direction": "desc", "per_page": 100, "page": page})
+            found += [i for i in rows or [] if "pull_request" not in i]
+            if len(rows or []) < 100 or len(found) >= limit:
+                break
         out += [
             {
                 "repo": repo,
@@ -94,7 +106,6 @@ async def open_issues(user_id: str, repos: list[str], limit: int = 20) -> list[d
                 "created_at": i["created_at"],
                 "url": i["html_url"],
             }
-            for i in rows or []
-            if "pull_request" not in i
+            for i in found
         ]
     return sorted(out, key=lambda i: i["created_at"], reverse=True)[:limit]

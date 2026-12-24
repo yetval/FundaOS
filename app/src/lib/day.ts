@@ -61,7 +61,7 @@ export function factsFor(
     const name = text(customer.name);
     facts.push({
       kind: "customer",
-      value: pays ? `${money(pays, metrics?.currency)} a month` : name || "Customer",
+      value: pays ? `${money(pays, text(customer.currency) || metrics?.currency)} a month` : name || "Customer",
       note: [pays ? name : "", plan].filter(Boolean).join(", ") || "Customer",
     });
   }

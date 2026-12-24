@@ -6,6 +6,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+import httpx
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +17,9 @@ from ..integrations import github, gmail
 from ..integrations.client import NotConnected, ProviderError
 from ..models import Email, InvestorUpdate, User
 from .inbox import AlreadySent
-from .metrics import business_metrics
+from .brief import _money
+from .metrics import business_metrics, runway_is_solid
+from .spending import months_text
 
 
 class UpdateDraft(BaseModel):
@@ -27,6 +30,7 @@ class UpdateDraft(BaseModel):
 UPDATE_RULES = """Write the founder's monthly investor update email.
 Structure the body as plain text with these short sections: a two-sentence TL;DR, Metrics (MRR and growth, new customers, churn, runway, and own_numbers, which the founder tracks by hand),
 Wins (shipped work and notable customer moments), Lowlights (honest, one or two lines), Asks (one to three specific asks investors can help with).
+"mrr_notes" and "runway_notes" say what a number leaves out. Never give a number as more than it is.
 Use only the numbers and facts given. Where a number is missing, leave that line out rather than guessing.
 Keep it under 300 words, confident and plain. Sign with the founder's first name.
 subject: "<Company> update: <Month Year>"."""
@@ -40,8 +44,9 @@ def unfilled(body: str) -> list[str]:
     return [p for p in PROMPTS.values() if p in body]
 
 
-def period_label(now: datetime | None = None) -> str:
-    return (now or datetime.now(timezone.utc)).strftime("%B %Y")
+def period_label(now: datetime | None = None, offset: int = 0) -> str:
+    """The month it is where the founder is."""
+    return ((now or datetime.now(timezone.utc)) + timedelta(minutes=offset)).strftime("%B %Y")
 
 
 OWN_NUMBER_DAYS = 45
@@ -70,9 +75,11 @@ def own_numbers(workspace: dict[str, Any] | None, today: date) -> list[dict[str,
 
 async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
     metrics = await business_metrics(user)
+    if not runway_is_solid(metrics):  # it stands on an account that didn't answer, and this goes to investors
+        metrics = {k: v for k, v in metrics.items() if k not in ("runway_months", "net_burn", "note")}
     try:
         code = await github.recent_activity(user.id, list(user.github_repos or []), days=30)
-    except (NotConnected, ProviderError):
+    except (NotConnected, ProviderError, httpx.HTTPError):
         code = None
     since = datetime.now(timezone.utc) - timedelta(days=30)
     notable = (
@@ -82,9 +89,9 @@ async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
     ).scalars().all()
     data = {
         "company": user.company_name,
-        "period": period_label(),
+        "period": period_label(offset=user.tz_offset or 0),
         "metrics": metrics,
-        "own_numbers": own_numbers(user.workspace, datetime.now(timezone.utc).date()),
+        "own_numbers": own_numbers(user.workspace, (datetime.now(timezone.utc) + timedelta(minutes=user.tz_offset or 0)).date()),
         "shipped": code,
         "notable_emails": [{"from": e.from_name or e.from_email, "subject": e.subject, "summary": e.summary} for e in notable],
     }
@@ -100,11 +107,11 @@ async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
         lines = [f"Hi all,\n\nHere's our update for {data['period']}."]
         numbers = []
         if mrr is not None:
-            numbers.append(f"- MRR: ${mrr:,.0f}")
+            numbers.append(f"- MRR: {_money(mrr, metrics.get('currency') or 'usd')}")
         if metrics.get("new_customers_30d") is not None:
             numbers.append(f"- New customers (30d): {metrics['new_customers_30d']}")
         if metrics.get("runway_months") is not None:
-            numbers.append(f"- Runway: {metrics['runway_months']} months")
+            numbers.append(f"- Runway: {months_text(metrics['runway_months'])}")
         numbers += [f"- {n['name']}: {n['value']}" for n in data["own_numbers"]]
         if numbers:
             lines += ["\nMetrics", *numbers]
