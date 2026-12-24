@@ -60,8 +60,8 @@ async def list_inbox(
     if lane:
         q = q.where(Email.lane == lane)
     if not include_done:
-        q = q.where(inbox.in_view(view))
-    rows = (await db.execute(q.order_by(inbox.view_order(view)).limit(200))).scalars().all()
+        q = q.where(Email.id.in_(inbox.newest_of_each_lane(user, view)))
+    rows = (await db.execute(q.order_by(inbox.view_order(view)).limit(inbox.LANE_LIMIT * (1 if include_done else 4)))).scalars().all()
     return {"emails": [email_out(e) for e in rows]}
 
 

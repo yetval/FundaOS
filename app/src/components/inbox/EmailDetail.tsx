@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, isOffline, type EmailFull, type EmailSummary, type Lane } from "../../lib/api";
 import { useApp } from "../../lib/app";
 import { factsFor, looksLikeBug } from "../../lib/day";
-import { draftLabels, mayHaveGone, sendProblem, sourcesAfter } from "../../lib/drafts";
+import { autosaveIn, draftLabels, mayHaveGone, sendProblem, sourcesAfter } from "../../lib/drafts";
 import { dropDraft, fetchEmail, keepEmail, peekEmail, saveDraft, settleDraft, useDraftState } from "../../lib/inbox";
 import { isTyping } from "../../lib/keys";
 import { dismiss, notify } from "../../lib/notices";
@@ -38,8 +38,6 @@ export function EmailSkeleton() {
     </div>
   );
 }
-
-const AUTOSAVE_MS = 1500;
 
 let lastSent = 0;
 
@@ -90,10 +88,12 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
     setEmailState(e);
   }, []);
   const done = useRef(false);
+  const unsavedSince = useRef(0);
   const keep = useCallback(() => {
     if (done.current || typed.current === saved.current) return;
     const text = typed.current;
     saved.current = text;
+    unsavedSince.current = 0;
     const draft_sources = madeFrom.current.get(text) ?? [];
     // Its status may have changed since it was opened, and the kept copy knows.
     const kept = peekEmail(id) ?? latest.current;
@@ -102,12 +102,17 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
   }, [id]);
   const saving = useDraftState(id);
 
-  // Also while typing, so quitting the app costs a second of it at most.
+  // Also while typing, and when the window closes.
   useEffect(() => {
     if (draft === saved.current) return;
-    const t = window.setTimeout(keep, AUTOSAVE_MS);
+    unsavedSince.current ||= Date.now();
+    const t = window.setTimeout(keep, autosaveIn(unsavedSince.current));
     return () => window.clearTimeout(t);
   }, [draft, keep]);
+  useEffect(() => {
+    window.addEventListener("pagehide", keep);
+    return () => window.removeEventListener("pagehide", keep);
+  }, [keep]);
 
   const mounted = useRef(true);
   const rewrites = useRef(0);
@@ -248,13 +253,14 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
   const sentRef = useRef(onSent);
   sentRef.current = onSent;
   const send = useCallback(async () => {
-    if (!draft.trim() || drafting || rewriting || sending || sent || !email || email.status === "sent") return;
+    if (done.current || !draft.trim() || drafting || rewriting || sending || sent || !email || email.status === "sent") return;
     const name = email.reply_to || email.from_name || email.from_email || "them";
     const key = `reply:${id}`;
     const link = `/inbox?id=${encodeURIComponent(id)}`;
     setSending(true);
     setError(null);
     dismiss(key);
+    keep(); // the app may close before the answer comes
     done.current = true;
     try {
       let out: EmailFull;
@@ -285,7 +291,7 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
       const problem = err as Error;
       done.current = false;
       keep(); // leaving the email skipped this, because the reply looked sent
-      if (mounted.current) setError(mayHaveGone(problem) ? new Error(sendProblem(problem, name)) : problem);
+      if (mounted.current) setError(mayHaveGone(problem) || isOffline(problem) ? new Error(sendProblem(problem, name)) : problem);
       else notify({ key, text: sendProblem(problem, name), tone: "bad", action: { label: "Open reply", to: `${link}&reply=1` } });
     } finally {
       setSending(false);
@@ -392,7 +398,7 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
           ))}
         </dl>
       )}
-      <EmailBody body={email.body || email.snippet || ""} className="mt-6" />
+      <EmailBody body={email.body || email.snippet || "No text in this email. Open it in Gmail to see the rest."} className="mt-6" />
 
       {answered ? (
         <section aria-label="Your reply" className="mt-6 rounded-lg border border-base bg-base-2">

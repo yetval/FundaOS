@@ -13,3 +13,10 @@ test("good news leaves by itself, bad news stays, and one key shows once", (t) =
   dismiss("b");
   assert.equal(current().length, 0);
 });
+
+test("a reply that wasn't sent is never pushed away by good news", () => {
+  notify({ key: "bad", text: "Your reply to Priya wasn't sent", tone: "bad" });
+  for (let i = 0; i < 6; i++) notify({ key: `good${i}`, text: "Sent", tone: "good" });
+  assert.deepEqual(current().map((n) => n.key), ["bad", "good3", "good4", "good5"]);
+  current().forEach((n) => dismiss(n.key));
+});

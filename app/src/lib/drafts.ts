@@ -1,6 +1,7 @@
 /*
  * Replies on their way to the server. A typed reply stays here until the server has confirmed it, whatever went
- * wrong, so no failed save and no older copy of the email can lose it. Kept free of the app, so tests can run it.
+ * wrong, so no failed save and no older copy of the email can lose it. Until then it is also on disk, for when the
+ * app closes first. Kept free of the app, so tests can run it.
  */
 
 import { problemText } from "./mailErrors.ts";
@@ -17,6 +18,16 @@ interface Entry {
   tries: number;
   running: Promise<void> | null;
   timer?: ReturnType<typeof setTimeout>;
+  /** Where it is on disk. Names the account too, so text never reaches another one. */
+  key: string;
+  /** Read from disk, so another window may have saved something newer since. */
+  restored?: boolean;
+}
+
+export interface Disk {
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+  /** Which server and account is open. */
+  place: () => string;
 }
 
 const FIRST_RETRY_MS = 3000;
@@ -28,7 +39,23 @@ function refused(e: unknown): boolean {
   return status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 
-export function createDrafts(put: (id: string, draft: Typed) => Promise<unknown>) {
+const AUTOSAVE_MS = 1500;
+const LONGEST_UNSAVED_MS = 5000;
+
+/** How long to wait before saving text that was first changed at `since`. Someone who types without a pause is saved too. */
+export const autosaveIn = (since: number, now = Date.now()) => Math.max(0, Math.min(AUTOSAVE_MS, since + LONGEST_UNSAVED_MS - now));
+
+export function createDrafts(put: (id: string, draft: Typed) => Promise<unknown>, disk?: Disk) {
+  const prefix = () => `fundaos.reply|${disk?.place() ?? ""}|`;
+  /** The disk can be full or turned off. The text is still in memory then. */
+  function onDisk<T>(use: (storage: Disk["storage"]) => T): T | undefined {
+    try {
+      return disk && use(disk.storage);
+    } catch {
+      return undefined;
+    }
+  }
+  const forget = (entry: Entry) => onDisk((s) => s.removeItem(entry.key));
   const entries = new Map<string, Entry>();
   /** The last request for each email. The next one waits for it, or an older text could land last. */
   const landing = new Map<string, Promise<unknown>>();
@@ -41,7 +68,12 @@ export function createDrafts(put: (id: string, draft: Typed) => Promise<unknown>
       for (;;) {
         await landing.get(id);
         if (entries.get(id) !== entry) return;
+        if (entry.key !== prefix() + id) return; // another account is open. It waits until this one is back
         const sending = entry.draft;
+        if (entry.restored && !onDisk((s) => s.getItem(entry.key) === JSON.stringify(sending))) {
+          entries.delete(id);
+          return tell();
+        }
         const request = put(id, sending);
         const landed = request.then(
           () => undefined,
@@ -53,12 +85,14 @@ export function createDrafts(put: (id: string, draft: Typed) => Promise<unknown>
         if (entries.get(id) !== entry) return;
         if (entry.draft === sending) {
           entries.delete(id);
+          forget(entry);
           return tell();
         }
       }
     } catch (e) {
       if (entries.get(id) === entry) {
         entry.failed = true;
+        if ((e as { status?: number } | null)?.status === 404) forget(entry); // the email is gone, so there is nothing to bring it back to
         if (!refused(e)) {
           entry.timer = setTimeout(() => void start(id, entry).catch(() => undefined), Math.min(FIRST_RETRY_MS * 2 ** entry.tries++, LONGEST_RETRY_MS));
         }
@@ -79,10 +113,13 @@ export function createDrafts(put: (id: string, draft: Typed) => Promise<unknown>
       if (entry) {
         entry.draft = draft;
         entry.tries = 0;
+        entry.restored = false;
       } else {
-        entry = { draft, failed: false, tries: 0, running: null };
+        entry = { draft, failed: false, tries: 0, running: null, key: prefix() + id };
         entries.set(id, entry);
       }
+      const { key } = entry;
+      onDisk((s) => s.setItem(key, JSON.stringify(draft)));
       const saving = start(id, entry);
       tell();
       return saving;
@@ -95,9 +132,25 @@ export function createDrafts(put: (id: string, draft: Typed) => Promise<unknown>
     retryAll() {
       for (const [id, entry] of entries) void start(id, entry).catch(() => undefined);
     },
+    /** Picks up what the app closed on before the server had it. */
+    restore() {
+      const mine = prefix();
+      const keys = onDisk((s) => Array.from({ length: s.length }, (_, i) => s.key(i) ?? "")) ?? [];
+      for (const key of keys.filter((k) => k.startsWith(mine))) {
+        const id = key.slice(mine.length);
+        const draft = onDisk((s) => JSON.parse(s.getItem(key) ?? "null") as Typed | null);
+        if (entries.has(id) || typeof draft?.text !== "string" || !Array.isArray(draft.sources)) continue;
+        const entry: Entry = { draft, failed: true, tries: 0, running: null, key, restored: true };
+        entries.set(id, entry);
+        void start(id, entry).catch(() => undefined);
+      }
+      if (keys.length) tell();
+    },
     /** For text that no longer matters, because the reply was sent or replaced. */
     drop(id: string) {
-      clearTimeout(entries.get(id)?.timer);
+      const entry = entries.get(id);
+      clearTimeout(entry?.timer);
+      if (entry) forget(entry);
       if (entries.delete(id)) tell();
     },
     /** The text the server hasn't confirmed yet. */
