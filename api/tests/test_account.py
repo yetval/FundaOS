@@ -129,6 +129,7 @@ def test_linking_an_app_is_what_brings_its_data_in(client, rehearsal):
     link(client, "gmail")
     b = todays(client)
     assert b["headline"] == "2 things need you today." and [i["ref_id"] for i in b["items"][:2]] == ["demo-1", "demo-2"]
+    assert client.get("/me", headers=AUTH).json()["selected_apps"] is None
     # And out again. The copy goes when the founder says so, as with a real account.
     assert client.delete("/apps/gmail", headers=AUTH).status_code == 200
     assert client.delete("/me/mail", headers=AUTH).json() == {"deleted": 6}
@@ -161,7 +162,7 @@ def test_sample_drafts_use_the_facts_and_say_what_they_are(client, rehearsal):
     assert "from 2 to 5 seconds" in priya["draft"] and "board meeting on Friday" in priya["draft"]
     assert priya["draft_sources"] == ["GitHub PR #142", demo.SAMPLE_DRAFT]
     fixed = draft(1, fix={"commits": [], "files": ["src/export.js"], "diff": ""})
-    assert "have a fix ready" in fixed["draft"] and fixed["draft_sources"] == ["Your fix", "GitHub PR #142", demo.SAMPLE_DRAFT]
+    assert "have a fix ready" in fixed["draft"] and fixed["draft_sources"] == ["Your fix", "GitHub PR #142", demo.SAMPLE_FIX]
     dana = draft(2)
     assert all(fact in dana["draft"] for fact in ("Lumen Labs", "$18,420", "up 4.1%", "15.5 months", "94 paying"))
     assert draft(4)["draft_sources"] == ["GitHub issue #146", demo.SAMPLE_DRAFT]

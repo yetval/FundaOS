@@ -1,6 +1,6 @@
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { ArrowRight, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AiAccess, AiLoading, ModelPicker, useAi } from "../components/AiModels";
 import AppPicker from "../components/AppPicker";
@@ -9,7 +9,7 @@ import { Brand, Button, ErrorNote, fieldClass, pickClass, Spinner } from "../com
 import { api, type BusinessType, type Metrics, type Role } from "../lib/api";
 import { useApp } from "../lib/app";
 import { restartDemo } from "../lib/demo";
-import { EMPTY_PLAN, forecast, forecastText, runwaySource, untilText } from "../lib/runway";
+import { EMPTY_PLAN, forecast, forecastText, monthsText, runwaySource, startingPoint, untilText } from "../lib/runway";
 import { usingLocal } from "../lib/server";
 import { cn, money, parseAmount, parseEmails } from "../lib/utils";
 import { BUSINESS_TYPES } from "../workspace/catalog";
@@ -49,6 +49,7 @@ function Title({ children }: { children: React.ReactNode }) {
 /** Setup. Shown to a new company, and again from Settings, where every step can be opened directly. */
 export default function Onboarding() {
   const { me, setMe, refreshMe, switchRole } = useApp();
+  const demo = Boolean(me?.server?.demo_mode);
   const navigate = useNavigate();
   const [again] = useState(Boolean(me?.onboarded)); // finishing the first run must not turn it into the longer one
   const steps: readonly Step[] = again ? ALL : FIRST;
@@ -69,6 +70,7 @@ export default function Onboarding() {
   const ai = useAi();
   const at = steps[step];
   const last = step === steps.length - 1;
+  const forward = useRef<HTMLButtonElement>(null);
 
   const onTyped = useCallback((typed: boolean) => {
     setUnsaved(typed);
@@ -78,6 +80,7 @@ export default function Onboarding() {
   const update = async (patch: Parameters<typeof api.updateMe>[0]) => {
     const updated = await api.updateMe(patch);
     setMe((now) => ({ ...updated, server: now?.server }));
+    if (demo) void apps.load(); // the sample accounts take the name and the numbers from here
   };
 
   const save: Record<Step, () => Promise<unknown>> = {
@@ -122,6 +125,7 @@ export default function Onboarding() {
       // Leaving early skips the question on screen when it has no answer yet.
       if (!(to === "done" && at === "Business" && !business)) await save[at]();
       if (to === "done") {
+        if (demo) await api.syncInbox().catch(() => undefined); // the sample mail is there when Home opens. Without Gmail there is none
         if (!again) await update({ onboarded: true });
         navigate("/", { replace: true });
       } else setStep(to);
@@ -132,22 +136,42 @@ export default function Onboarding() {
     }
   }
 
+  /** Enter in a field goes to the next question on the page that has no answer yet, and past the last one to the next step. */
+  const unanswered = () => {
+    if (at === "You") return !name.trim() ? "setup-name" : !company.trim() ? "setup-company" : !role ? "setup-role" : null;
+    return at === "Money" && cash.trim() && !expenses.trim() ? "setup-expenses" : null;
+  };
+
+  function onEnter(e: React.KeyboardEvent) {
+    if (e.key !== "Enter" || e.repeat || busy || e.nativeEvent.isComposing) return;
+    const on = e.target as HTMLElement;
+    const inField = on instanceof HTMLInputElement && !OWN_FORMS.includes(at);
+    const chosen = (at === "You" || at === "Business") && on.getAttribute("aria-pressed") === "true";
+    const heading = on.tagName === "H1" && !last;
+    if (!inField && !chosen && !heading && !(e.metaKey || e.ctrlKey)) return;
+    e.preventDefault();
+    const waiting = document.getElementById(unanswered() ?? "");
+    if (waiting && waiting !== on) waiting.focus();
+    else void go(next);
+  }
+
   function back() {
     setError(null);
     setStep((s) => Math.max(0, s - 1));
   }
 
-  const wide = at === "Apps" || at === "Link" || at === "AI models";
+  const wide = at === "Apps" || at === "Link" || at === "AI models" || at === "Business";
   const next = last ? "done" : step + 1;
 
   return (
-    <div className="flex h-full overflow-y-auto bg-base px-6">
-      <div className={cn("m-auto w-full py-8", wide ? "max-w-2xl" : "max-w-lg")}>
-        <div className="mb-10 flex items-center gap-2">
+    <div className="flex h-full bg-base px-6">
+      {/* The same size on every step, so the buttons stay where they are. A long step scrolls inside. */}
+      <div className="m-auto flex h-full max-h-[47rem] w-full max-w-2xl flex-col py-8">
+        <div className="mb-8 flex items-center gap-2">
           <Brand />
-          {!again && me?.server?.demo_mode && (
+          {!again && demo && me && (
             <Button variant="ghost" className="ml-auto" disabled={busy} onClick={() => void restartDemo(me, false).catch(setError)}>
-              Skip setup
+              Use the sample company
             </Button>
           )}
           {again && (
@@ -172,36 +196,26 @@ export default function Onboarding() {
             );
           })}
         </div>
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={step}
-            initial={{ opacity: 0, x: 12 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -12 }}
-            transition={{ duration: 0.2 }}
-            className="space-y-5"
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || OWN_FORMS.includes(at) || busy || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement)) return;
-              e.preventDefault();
-              void go(next);
-            }}
-          >
+        <div className="-mx-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2">
+          {/* The old step leaves at once, or someone who types fast would still be typing in it. */}
+          <motion.div key={step} initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.15 }} className={cn("space-y-5", !wide && "max-w-lg")} onKeyDown={onEnter}>
             {at === "You" && (
               <>
-                <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">Let's set up FundaOS.</h1>
+                <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">{demo && !again ? "Set up a company." : "Let's set up FundaOS."}</h1>
+                {demo && !again && <p className="text-sm text-muted">This is the demo, so make one up. Nothing you type leaves the app.</p>}
                 <Field label="Your name">
-                  <input className={input} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+                  <input id="setup-name" className={input} value={name} onChange={(e) => setName(e.target.value)} autoFocus={!name || again} />
                 </Field>
                 <Field label="Company">
-                  <input className={input} value={company} onChange={(e) => setCompany(e.target.value)} />
+                  <input id="setup-company" className={input} value={company} onChange={(e) => setCompany(e.target.value)} autoFocus={Boolean(name) && !again} />
                 </Field>
                 <div role="group" aria-labelledby="role-label">
                   <span id="role-label" className="text-sm font-medium text-fg">
                     What do you do?
                   </span>
                   <div className="mt-1.5 grid grid-cols-3 gap-2">
-                    {ROLES.map((r) => (
-                      <button key={r.id} type="button" onClick={() => { setRole(r.id); setError(null); }} aria-pressed={role === r.id} className={choice(role === r.id)}>
+                    {ROLES.map((r, i) => (
+                      <button key={r.id} id={i ? undefined : "setup-role"} type="button" onClick={() => { setRole(r.id); setError(null); }} aria-pressed={role === r.id} className={choice(role === r.id)}>
                         <div className="text-sm font-medium text-fg">{r.name}</div>
                         <div className="mt-0.5 text-xs leading-snug text-muted">{r.blurb}</div>
                       </button>
@@ -235,9 +249,11 @@ export default function Onboarding() {
             {at === "Link" && (
               <>
                 <Title>Link your apps.</Title>
-                <p className="text-sm text-muted">
-                  Skip any you want. Keys are {usingLocal() ? "kept on this computer" : "kept on your server"}.
-                </p>
+                {!demo && (
+                  <p className="text-sm text-muted">
+                    Skip any you want. Keys are {usingLocal() ? "kept on this computer" : "kept on your server"}.
+                  </p>
+                )}
                 {apps.data ? (
                   <LinkApps
                     data={apps.data}
@@ -245,10 +261,12 @@ export default function Onboarding() {
                     load={apps.load}
                     onLinked={refreshMe}
                     onTyped={onTyped}
+                    onAllLinked={demo && !again ? () => forward.current?.focus() : undefined}
                   />
                 ) : (
                   <Loading error={apps.error} retry={apps.load} />
                 )}
+                {demo && !again && apps.data?.apps.some((a) => a.state === "linked") && <RunwayNow cash={cash} expenses={expenses} linked={apps.data} />}
               </>
             )}
             {at === "AI models" && (
@@ -273,7 +291,7 @@ export default function Onboarding() {
                 </Field>
               </>
             )}
-            {at === "Money" && <Money cash={cash} setCash={setCash} expenses={expenses} setExpenses={setExpenses} toLink={() => { setPicked((p) => [...new Set([...p, "mercury"])]); setStep(again ? steps.indexOf("Link") : step + 1); }} />}
+            {at === "Money" && <Money sample={demo} cash={cash} setCash={setCash} expenses={expenses} setExpenses={setExpenses} toLink={() => { setPicked((p) => [...new Set([...p, "mercury"])]); setStep(again ? steps.indexOf("Link") : step + 1); }} />}
             {at === "Investors" && (
               <>
                 <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">Who gets your investor update?</h1>
@@ -283,9 +301,9 @@ export default function Onboarding() {
               </>
             )}
           </motion.div>
-        </AnimatePresence>
+        </div>
         <ErrorNote error={error} className="mt-4" />
-        <div className="mt-8 flex items-center gap-2">
+        <div className="mt-6 flex items-center gap-2">
           <Button variant="ghost" className="mr-auto" onClick={back} disabled={step === 0 || busy}>
             Back
           </Button>
@@ -294,7 +312,7 @@ export default function Onboarding() {
               Finish later
             </Button>
           )}
-          <Button variant="primary" onClick={() => void go(next)} loading={busy}>
+          <Button ref={forward} variant="primary" onClick={() => void go(next)} loading={busy}>
             {last ? (again ? "Done" : "Open FundaOS") : "Next"} <ArrowRight className="h-4 w-4" />
           </Button>
         </div>
@@ -307,8 +325,41 @@ function Loading({ error, retry }: { error: Error | null; retry: () => unknown }
   return error ? <ErrorNote error={error} action={{ label: "Try again", run: () => void retry() }} /> : <Spinner />;
 }
 
+function fromTyped(cash: string, expenses: string, mrr: number | null, today: Date) {
+  try {
+    const [inBank, spent] = [parseAmount(cash, "Cash"), parseAmount(expenses, "Expenses")];
+    if (inBank === null || !spent) return null;
+    return forecast({ cash: inBank, burn: spent - (mrr ?? 0), mrr }, EMPTY_PLAN, today);
+  } catch {
+    return null; // half typed. Saving says what is wrong with it
+  }
+}
+
+/** Linked revenue changes the runway the founder saw two steps ago. Without a word it would look like a mistake. */
+function RunwayNow({ cash, expenses, linked }: { cash: string; expenses: string; linked: unknown }) {
+  const [now, setNow] = useState<Metrics | null>(null);
+  useEffect(() => {
+    let current = true;
+    api.metrics().then((m) => current && setNow(m), () => undefined);
+    return () => {
+      current = false;
+    };
+  }, [linked]);
+  const start = now?.mrr ? startingPoint(now) : null;
+  const today = new Date();
+  const typed = fromTyped(cash, expenses, null, today);
+  if (!start || !typed) return null;
+  const before = forecastText(typed);
+  const after = now?.runway_months != null ? monthsText(now.runway_months) : forecastText(forecast(start, EMPTY_PLAN, today));
+  return before === after ? null : (
+    <p role="status" className="tabular text-sm text-muted">
+      Runway was {before} from what you typed. With this revenue it's <span className="font-medium text-fg">{after}</span>.
+    </p>
+  );
+}
+
 /** With a bank linked there is nothing to type. The two fields are for everyone else. */
-function Money({ cash, setCash, expenses, setExpenses, toLink }: { cash: string; setCash: (v: string) => void; expenses: string; setExpenses: (v: string) => void; toLink: () => void }) {
+function Money({ sample, cash, setCash, expenses, setExpenses, toLink }: { sample: boolean; cash: string; setCash: (v: string) => void; expenses: string; setExpenses: (v: string) => void; toLink: () => void }) {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
@@ -318,22 +369,14 @@ function Money({ cash, setCash, expenses, setExpenses, toLink }: { cash: string;
       .finally(() => setLoaded(true));
   }, []);
   const today = useMemo(() => new Date(), []);
-  const typed = useMemo(() => {
-    try {
-      const [inBank, spent] = [parseAmount(cash, "Cash"), parseAmount(expenses, "Expenses")];
-      if (inBank === null || !spent) return null;
-      return forecast({ cash: inBank, burn: spent - (metrics?.mrr ?? 0), mrr: metrics?.mrr ?? null }, EMPTY_PLAN, today);
-    } catch {
-      return null; // half typed. Saving says what is wrong with it
-    }
-  }, [cash, expenses, metrics, today]);
+  const typed = useMemo(() => fromTyped(cash, expenses, metrics?.mrr ?? null, today), [cash, expenses, metrics, today]);
   if (!loaded) return <Spinner />;
   if (metrics?.cash_source === "mercury") {
     return (
       <>
         <Title>Your runway works itself out.</Title>
         <p className="text-sm leading-relaxed text-muted">
-          {runwaySource(metrics)}: {money(metrics.cash_on_hand)} in the bank, {money(metrics.monthly_expenses)} spent in an average month
+          {runwaySource(metrics, sample)}: {money(metrics.cash_on_hand)} in the bank, {money(metrics.monthly_expenses)} spent in an average month
           {metrics.net_burn && metrics.net_burn > 0 ? `, and ${money(metrics.net_burn)} of that not covered by what comes in` : ""}.{" "}
           {metrics.runway_months !== null ? `That's ${metrics.runway_months} months.` : "Money in covers money out."} It updates as you spend.
         </p>
@@ -354,7 +397,7 @@ function Money({ cash, setCash, expenses, setExpenses, toLink }: { cash: string;
         <input className={input} value={cash} onChange={(e) => setCash(e.target.value)} placeholder="1,200,000" inputMode="decimal" autoFocus />
       </Field>
       <Field label="Monthly expenses (USD)" hint="Without Stripe, take your monthly income off.">
-        <input className={input} value={expenses} onChange={(e) => setExpenses(e.target.value)} placeholder="85,000" inputMode="decimal" />
+        <input id="setup-expenses" className={input} value={expenses} onChange={(e) => setExpenses(e.target.value)} placeholder="85,000" inputMode="decimal" />
       </Field>
       <div role="status" className="min-h-14">
         {typed && (

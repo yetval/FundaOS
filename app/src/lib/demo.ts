@@ -2,6 +2,12 @@ import { saver } from "../workspace/saver";
 import { api, type Me } from "./api";
 import { deskKey, serverName } from "./server";
 
+/** The sample company's name, as in api/app/integrations/demo.py. */
+const SAMPLE = "Lumen Labs";
+
+/** The company the founder made up in the demo, or null for the sample one. */
+export const ownName = (me: Pick<Me, "company_name"> | null) => (me?.company_name && me.company_name !== SAMPLE ? me.company_name : null);
+
 /** Puts the sample company back to its first day. With `setup`, it begins at the first question, for a company of your own naming. */
 export async function restartDemo(me: Me, setup: boolean) {
   await api.restartDemo(setup);

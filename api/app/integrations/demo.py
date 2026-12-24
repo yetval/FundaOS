@@ -78,6 +78,8 @@ async def link(db: AsyncSession, user: User, app_id: str, on: bool = True) -> No
     others = [a for a in _open.linked if a != app_id]
     if on and app_id == "gmail" and _open.own and not user.investor_emails:
         user.investor_emails = ["dana@northside.vc"]  # the sample mail has one investor in it
+    if on and user.selected_apps is not None and app_id not in user.selected_apps:
+        user.selected_apps = [*user.selected_apps, app_id]  # so Settings still lists it after it is unlinked
     await _keep(db, user, Open(**{**asdict(_open), "linked": [*others, app_id] if on else others}))
     await refresh(db, user)
 
@@ -441,6 +443,7 @@ async def seed_user(db: AsyncSession, user: User, setup: bool = False) -> None:
 # ---- Sample replies, for a demo without an AI key ----
 
 SAMPLE_DRAFT = "Sample draft, not written by AI"
+SAMPLE_FIX = "Sample draft. Check that it's true before you send"  # nobody looked at what the fix changed
 
 
 async def sample_draft(user: User, e: Email, fix: bool = False) -> tuple[str, list[str]] | None:
@@ -477,7 +480,7 @@ def _about_the_export(user: User, fix: bool) -> tuple[str, list[str]]:
             source = [f"GitHub PR #{pr['number']}"]
     if fix:
         text = " ".join(filter(None, ["You were right, it was still broken.", before, "We found the cause and have a fix ready. I'll write again as soon as it's live."]))
-        return f"{text}\n\nI know you need the file for your board meeting on Friday.", ["Your fix", *source, SAMPLE_DRAFT]
+        return f"{text}\n\nI know you need the file for your board meeting on Friday.", ["Your fix", *source, SAMPLE_FIX]
     text = " ".join(filter(None, ["Yes, we know about it, and I'm sorry you hit it again." if before else "I'm sorry, that's bad timing. I'm looking into it now.", before]))
     return f"{text}\n\nI know you need the file for your board meeting on Friday. Should I export it for you by hand in the meantime?", [*source, SAMPLE_DRAFT]
 
