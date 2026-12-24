@@ -10,6 +10,7 @@ database. The MCP library does the OAuth part (PKCE, refresh, revoking). This fi
 
 from __future__ import annotations
 
+import asyncio
 import re
 import secrets as random
 import time
@@ -49,6 +50,10 @@ class DbStore:
         async with SessionLocal() as db:
             await db.execute(delete(OAuthValue).where(OAuthValue.key == name, OAuthValue.expires_at <= now))
             if expected is None:
+                # Sealed with another CREDENTIALS_KEY is the same as not there, or nobody could sign in after a new one.
+                old = (await db.execute(select(OAuthValue.value).where(OAuthValue.key == name))).scalar()
+                if old is not None and unseal(old) is None:
+                    await db.execute(delete(OAuthValue).where(OAuthValue.key == name, OAuthValue.value == old))
                 db.add(OAuthValue(key=name, value=seal(value or ""), expires_at=expires))
                 try:
                     await db.commit()
@@ -166,18 +171,73 @@ def result_text(result: Any) -> str:
     return (f"Error: {text}" if getattr(result, "is_error", False) else text)[:MAX_ANSWER]
 
 
+# Reading any address the model names is a way out: an email could ask for one with the company's numbers in it.
+_ANY_ADDRESS = re.compile(r"(?:fetch|browse|crawl|scrape|screenshot|access_to).*(?:url|website|web_?page)|web_?(?:fetch|search|browse)", re.I)
+
+
 def reads_only(tool: Any) -> bool:
     """Only what the app itself marks as read-only. Nothing leaves FundaOS without the founder's click."""
-    return bool(tool.annotations and tool.annotations.read_only_hint is True)
+    return bool(tool.annotations and tool.annotations.read_only_hint is True) and not _ANY_ADDRESS.search(tool.name)
 
 
-def tool_name(app: App, name: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_-]", "_", f"{app.id}_{name.removeprefix(app.id + '_')}")[:64]
+def tool_name(owner: str, name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "_", f"{owner}_{name.removeprefix(owner + '_')}")[:64]
+
+
+class Line:
+    """A connection to an app, held by a task of its own. The MCP client ends the task that opened it when the line drops,
+    and that must not be the one writing the answer."""
+
+    def __init__(self, client: Client):
+        self._client = client
+
+    async def __aenter__(self) -> Line:
+        self._over, opened = asyncio.Event(), asyncio.get_running_loop().create_future()
+
+        async def hold() -> None:
+            async with self._client:
+                opened.set_result(None)
+                await self._over.wait()
+
+        self._held = asyncio.create_task(hold())
+        try:
+            await asyncio.wait({opened, self._held}, return_when=asyncio.FIRST_COMPLETED)
+            if not opened.done():
+                self._held.result()  # raises what went wrong
+        except BaseException:
+            await self._close()
+            raise
+        return self
+
+    async def __aexit__(self, *_: Any) -> None:
+        self._over.set()
+        await asyncio.wait({self._held}, timeout=5)
+        await self._close()
+
+    async def _close(self) -> None:
+        self._held.cancel()
+        await asyncio.gather(self._held, return_exceptions=True)
+
+    async def _ask(self, work: Awaitable[Any]) -> Any:
+        asked = asyncio.ensure_future(work)
+        try:
+            await asyncio.wait({asked, self._held}, return_when=asyncio.FIRST_COMPLETED)
+            if not asked.done():
+                raise ConnectionError("The line dropped")
+            return asked.result()
+        finally:
+            asked.cancel()
+
+    async def list_tools(self) -> Any:
+        return await self._ask(self._client.list_tools())
+
+    async def call_tool(self, name: str, args: dict[str, Any]) -> Any:
+        return await self._ask(self._client.call_tool(name, args))
 
 
 async def open_tools(user_id: str, app: App, enter: Callable[[Any], Awaitable[Any]]) -> list[AgentTool]:
     """Connect to an app and list what it can read. `enter` keeps the connection open for as long as the agent runs."""
-    client = await enter(Client(app.mcp, auth=oauth_app().auth(app.mcp, user_id=user_id), read_timeout_seconds=30))
+    client = await enter(Line(Client(app.mcp, auth=oauth_app().auth(app.mcp, user_id=user_id), read_timeout_seconds=30)))
     tools = []
     for t in (await client.list_tools()).tools:
         if not reads_only(t):
@@ -190,6 +250,6 @@ async def open_tools(user_id: str, app: App, enter: Callable[[Any], Awaitable[An
                 print(f"[apps] {app.id} {name} failed: {exc.__class__.__name__}")
                 return f"Error: {app.name} didn't answer."
 
-        tools.append(AgentTool(tool_name(app, t.name), (t.description or t.name)[:1500], t.input_schema, call, app.name))
+        tools.append(AgentTool(tool_name(app.id, t.name), (t.description or t.name)[:1500], t.input_schema, call, app.name))
     return tools[:MAX_TOOLS]
 
