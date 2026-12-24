@@ -195,10 +195,8 @@ def outage(incident: Incident, now: datetime) -> tuple[int, bool]:
     return max(1, round(sum((b - a).total_seconds() for a, b in spans) / 60)), len(spans) == 1
 
 
-async def uptime(db: AsyncSession, monitor_id: int, hours: int = 24) -> tuple[float | None, int]:
-    """The share of the watched time a site was up, and how many minutes that was. None before two checks in a row."""
-    now = datetime.now(timezone.utc)
-    since = now - timedelta(hours=hours)
+async def _seen(db: AsyncSession, monitor_id: int, since: datetime, now: datetime) -> tuple[list[Span], list[Span]]:
+    """When a site was watched since then, and when it was down."""
     times = list((await db.execute(select(Check.checked_at).where(Check.monitor_id == monitor_id, Check.checked_at >= since))).scalars())
     incidents = (
         await db.execute(
@@ -207,10 +205,31 @@ async def uptime(db: AsyncSession, monitor_id: int, hours: int = 24) -> tuple[fl
     ).scalars().all()
     # An outage keeps its own log, so its checks count even where the raw ones are gone.
     times += [at for i in incidents for e in i.log or [] if (at := datetime.fromisoformat(e["at"])) >= since]
-    spans = watched_spans(times, get_settings().uptime_interval_seconds)
+    return watched_spans(times, get_settings().uptime_interval_seconds), [(max(since, i.started_at), i.resolved_at or now) for i in incidents]
+
+
+async def uptime(db: AsyncSession, monitor_id: int, hours: int = 24) -> tuple[float | None, int]:
+    """The share of the watched time a site was up, and how many minutes that was. None before two checks in a row."""
+    now = datetime.now(timezone.utc)
+    spans, outages = await _seen(db, monitor_id, now - timedelta(hours=hours), now)
     watched = sum((end - start).total_seconds() for start, end in spans)
     if not watched:
         return None, 0
-    down = min(watched, _overlap(spans, [(max(since, i.started_at), i.resolved_at or now) for i in incidents]))
+    down = min(watched, _overlap(spans, outages))
     # Rounded down, so a site that was down for a moment never shows 100%.
     return math.floor(10_000 * (watched - down) / watched) / 100, round(watched / 60)
+
+
+async def by_hour(db: AsyncSession, monitor_id: int, hours: int = 24) -> list[int | None]:
+    """The minutes a site was down in each of the last hours, oldest first. None for an hour nobody watched."""
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(hours=hours)
+    spans, outages = await _seen(db, monitor_id, since, now)
+    out: list[int | None] = []
+    for n in range(hours):
+        hour = (since + timedelta(hours=n), since + timedelta(hours=n + 1))
+        seen = [(max(a, hour[0]), min(b, hour[1])) for a, b in spans if a < hour[1] and b > hour[0]]
+        down = _overlap(seen, outages)
+        # A look or two says nothing about an hour.
+        out.append(max(1, round(down / 60)) if down else 0 if _overlap(seen, [hour]) >= 60 else None)
+    return out

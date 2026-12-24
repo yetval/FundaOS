@@ -165,7 +165,8 @@ export default function Systems() {
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
-                <p className="tabular mt-5 text-sm text-muted">
+                {m.hours?.some((h) => h !== null) && <Day hours={m.hours} />}
+                <p className="tabular mt-3 text-sm text-muted">
                   {[
                     m.status === "up" ? "Up" : m.status === "down" ? "Down" : "Not checked yet",
                     uptimeText(m),
@@ -220,6 +221,25 @@ export default function Systems() {
         )}
       </div>
       <UndoToast label={removed && `Stopped watching ${removed.name}`} onUndo={putBack} />
+    </div>
+  );
+}
+
+/** The last 24 hours, one bar each. The numbers are in the line below it. */
+function Day({ hours }: { hours: (number | null)[] }) {
+  const start = Date.now() - hours.length * 3_600_000;
+  const label = (n: number) => clock(new Date(start + n * 3_600_000).toISOString());
+  const bad = hours.filter((h) => h).length;
+  return (
+    <div role="img" aria-label={`Last 24 hours: ${bad ? `down during ${bad} of them` : "no outage seen"}`} className="mt-5 flex h-7 items-end gap-[3px]">
+      {hours.map((h, n) => (
+        <span key={n} title={`From ${label(n)}: ${h === null ? "not watched" : h ? `down ${h} min` : "up"}`} className="flex h-full flex-1 items-end">
+          <span className={cn("flex w-full items-end overflow-hidden rounded-[3px]", h === null ? "h-1 bg-base-4" : "h-full bg-[rgb(var(--good)/0.45)]")}>
+            {/* As much red as it was down, and enough to see for a minute. */}
+            {h ? <span className="w-full bg-bad" style={{ height: `${Math.max(35, (h / 60) * 100)}%` }} /> : null}
+          </span>
+        </span>
+      ))}
     </div>
   );
 }

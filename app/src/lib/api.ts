@@ -442,6 +442,8 @@ export interface Monitor {
   uptime_24h: number | null;
   /** How much of the last 24 hours it was watched. Checks only run while FundaOS does. Older servers leave it out. */
   watched_24h_minutes?: number;
+  /** Minutes down in each of the last 24 hours, oldest first. Null for an hour nobody watched. Older servers leave it out. */
+  hours?: (number | null)[];
 }
 
 export interface IncidentLogEntry {

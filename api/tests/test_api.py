@@ -102,6 +102,8 @@ def test_systems(client):
     api = data["monitors"][1]
     assert 99 < api["uptime_24h"] < 100 and 1430 <= api["watched_24h_minutes"] <= 1441
     assert data["monitors"][0]["uptime_24h"] == 100
+    assert data["monitors"][0]["hours"] == [0] * 24
+    assert len(api["hours"]) == 24 and 6 <= sum(api["hours"]) <= 9
     assert client.post("/systems/monitors", headers=AUTH, json={"name": "x", "url": "ftp://nope"}).status_code == 400
 
 
@@ -124,6 +126,7 @@ async def test_uptime_counts_outages_and_only_the_time_somebody_was_looking(clie
         db.add(m)
         await db.flush()
         assert await uptime.uptime(db, m.id) == (None, 0)
+        assert await uptime.by_hour(db, m.id) == [None] * 24
         db.add(Check(monitor_id=m.id, checked_at=ago(minutes=60), ok=True))
         await db.flush()
         assert await uptime.uptime(db, m.id) == (None, 0)  # one look says nothing about a day
@@ -136,6 +139,8 @@ async def test_uptime_counts_outages_and_only_the_time_somebody_was_looking(clie
         db.add(Incident(user_id="founder", monitor_id=m.id, started_at=ago(minutes=30), resolved_at=ago(minutes=18), log=[]))
         await db.flush()
         assert await uptime.uptime(db, m.id) == (90, 120)
+        hours = await uptime.by_hour(db, m.id)
+        assert hours[-1] == 12 and [n for n, h in enumerate(hours) if h == 0] == [3] and hours.count(None) == 22
         db.add(Incident(user_id="founder", monitor_id=m.id, started_at=ago(seconds=1), resolved_at=now, log=[]))
         await db.flush()
         assert (await uptime.uptime(db, m.id))[0] < 90

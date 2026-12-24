@@ -51,6 +51,7 @@ async def overview(user: User = Depends(current_user), db: AsyncSession = Depend
     ).scalars().all()
     names = {m.id: m.name for m in monitors}
     up = {m.id: await uptime.uptime(db, m.id) for m in monitors}
+    hours = {m.id: await uptime.by_hour(db, m.id) for m in monitors}
     return {
         "monitors": [
             {
@@ -63,6 +64,8 @@ async def overview(user: User = Depends(current_user), db: AsyncSession = Depend
                 "uptime_24h": up[m.id][0],
                 # Checks only run while FundaOS does. The app says so when this is much less than a day.
                 "watched_24h_minutes": up[m.id][1],
+                # Minutes down in each of those hours, oldest first. None where nobody was watching.
+                "hours": hours[m.id],
             }
             for m in monitors
         ],

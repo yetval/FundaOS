@@ -87,8 +87,8 @@ export default function Settings() {
   const [form, setForm] = useState<Company>(() => (unsaved && unsaved.id === me?.id ? unsaved.form : {
     name: me?.name || "",
     company_name: me?.company_name || "",
-    cash_on_hand: me?.cash_on_hand?.toString() || "",
-    monthly_expenses: me?.monthly_expenses?.toString() || "",
+    cash_on_hand: me?.cash_on_hand?.toLocaleString("en-US") || "",
+    monthly_expenses: me?.monthly_expenses?.toLocaleString("en-US") || "",
     voice_notes: me?.voice_notes || "",
     investor_emails: (me?.investor_emails || []).join(", "),
     github_repos: (me?.github_repos || []).join(", "),
