@@ -9,7 +9,7 @@ const SHOWN = 6;
 
 const hint = (
   <p className="text-sm text-subtle">
-    Choose an email to read it. <Kbd className="mx-0.5">?</Kbd> lists the shortcuts.
+    Press <Kbd className="mx-0.5">?</Kbd> for shortcuts.
   </p>
 );
 

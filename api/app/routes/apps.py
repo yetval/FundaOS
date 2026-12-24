@@ -24,7 +24,7 @@ from ..services import secrets
 
 router = APIRouter(tags=["apps"])
 
-SAMPLE = "The sample company isn't linked to real accounts. Open your own company in Settings to link apps."
+SAMPLE = "This is the sample company. To link your accounts, open your own company in Settings."
 
 
 def _app(app_id: str, how: str | None = None) -> App:

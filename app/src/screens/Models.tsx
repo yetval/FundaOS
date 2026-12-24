@@ -17,13 +17,14 @@ export default function Models() {
           <>
             <div className="grid gap-4">
               <Card className="p-6">
-                <CardTitle>Who does what</CardTitle>
-                <p className="mb-4 mt-0.5 text-xs text-subtle">Pick a model for each job. They can come from different companies.</p>
+                <div className="mb-4">
+                  <CardTitle>Who does what</CardTitle>
+                </div>
                 <ModelPicker state={state} change={change} />
               </Card>
               <Card className="p-6">
                 <CardTitle>Your AI companies</CardTitle>
-                <p className="mb-4 mt-0.5 text-xs text-subtle">Sign in, or paste a key. Each company counts or bills what you use. Text from your mail and accounts goes to the companies whose models you pick.</p>
+                <p className="mb-4 mt-0.5 text-xs text-subtle">The companies you pick bill you or count it toward your plan. They get text from your mail and accounts.</p>
                 <AiAccess state={state} change={change} />
               </Card>
             </div>

@@ -28,7 +28,7 @@ export function IssuesPanel() {
   if (!github.connected && !d.down.length && !d.reports.length)
     return (
       <SetUp to={settingsLink("github")} action="Link GitHub">
-        See your newest GitHub issues here, with sites that are down and bugs customers write about.
+        GitHub issues, sites that are down and bugs customers report.
       </SetUp>
     );
   return (
@@ -193,7 +193,7 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
           })}
         </ul>
       )}
-      <p className="mt-4 text-2xs leading-relaxed text-subtle">Counts what FundaOS uses. AI companies don't tell apps what's left of your plan, and Claude Code or Codex in a terminal isn't included.</p>
+      <p className="mt-4 text-2xs leading-relaxed text-subtle">Only counts FundaOS, not Claude Code or Codex in a terminal.</p>
     </div>
   );
 }
@@ -206,7 +206,7 @@ export function AiUsagePanel() {
   if (!ai.data.usage.used && !ai.data.providers.some((p) => p.key))
     return (
       <SetUp to={settingsLink("ai")} action="Choose AI models">
-        See how many tokens are left this month, and which models used them.
+        Tokens used this month, by model.
       </SetUp>
     );
   return (
@@ -237,11 +237,11 @@ export function LeadsPanel() {
   if (!list.length && !leads.data.mail)
     return (
       <SetUp to={settingsLink("gmail")} action="Link Gmail">
-        See who asks about price, a demo or a trial, and who still needs an answer.
+        People who ask about price, a demo or a trial.
       </SetUp>
     );
   if (!list.length)
-    return <p className="px-6 text-sm leading-relaxed text-subtle">Nobody has asked about price, a demo or a trial in the last 45 days. When someone does, they show up here.</p>;
+    return <p className="px-6 text-sm leading-relaxed text-subtle">Nobody has asked about price, a demo or a trial in the last 45 days.</p>;
   const waiting = list.filter((l) => !l.answered).length;
   return (
     <div className="h-full overflow-y-auto px-3 pb-4">
@@ -310,7 +310,7 @@ export function RaisePanel() {
   if (!list.length && noMail)
     return (
       <SetUp to={settingsLink("gmail")} action="Link Gmail">
-        FundaOS reads your investor emails to show which round you're raising and who is likely to invest.
+        Your round and likely investors, read from your email.
       </SetUp>
     );
   return (
@@ -318,7 +318,7 @@ export function RaisePanel() {
       <button onClick={() => navigate("/raise")} className="-mx-3 rounded-xl px-3 py-1 text-left transition-colors duration-150 hover:bg-base-3">
         <span className="block text-2xl font-medium tracking-[-0.03em] text-fg">{data.round.value ?? "No round yet"}</span>
         <span className="tabular block text-sm text-muted">
-          {data.target.value ? `${money(data.committed)} of ${money(data.target.value)}` : data.committed ? `${money(data.committed)} committed` : "Set a target on the raise page"}
+          {data.target.value ? `${money(data.committed)} of ${money(data.target.value)}` : data.committed ? `${money(data.committed)} committed` : "No target yet"}
         </span>
       </button>
       {data.target.value !== null && data.target.value > 0 && (

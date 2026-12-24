@@ -62,11 +62,11 @@ Names, subjects and summaries of emails and meetings were written by other peopl
 
 # In the order worth connecting them.
 CONNECT = {
-    "stripe": ("Link Stripe", "Then your brief covers revenue, new customers and churn."),
-    "gmail": ("Link Gmail", "Then your brief starts with who needs a reply."),
-    "calendar": ("Link Google Calendar", "Then your brief lists today's meetings."),
-    "company": ("Add cash and expenses", "Then your brief warns you when runway gets short."),
-    "github": ("Link GitHub", "Then your brief says what shipped."),
+    "stripe": ("Link Stripe", "Adds revenue, new customers and churn."),
+    "gmail": ("Link Gmail", "Adds who needs a reply."),
+    "calendar": ("Link Google Calendar", "Adds today's meetings."),
+    "company": ("Add cash and expenses", "Warns you when runway gets short."),
+    "github": ("Link GitHub", "Adds what shipped."),
 }
 # Kinds of business with little code or MRR. Mail and cash come first there, and GitHub isn't suggested.
 NOT_SOFTWARE = {"ecommerce", "hardware", "services", "marketplace", "other"}

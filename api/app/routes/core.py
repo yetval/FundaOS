@@ -216,7 +216,7 @@ async def save_workspace(ws: Workspace, user: User = Depends(current_user), db: 
         raise HTTPException(status_code=422, detail="Board ids must be unique")
     for p in panels:
         if _chars(p.config) > MAX_PANEL_CONFIG_CHARS:
-            raise HTTPException(status_code=422, detail=f'The panel "{p.title or p.type}" has too much in it to save. Shorten it.')
+            raise HTTPException(status_code=422, detail=f'The card "{p.title or p.type}" is too long to save. Shorten it.')
     if ws.role and ws.role != (user.role or "ceo"):
         raise HTTPException(status_code=409, detail="Another view is open now, so these boards weren't saved. Reload the app.")
     data = ws.model_dump(exclude={"role"})

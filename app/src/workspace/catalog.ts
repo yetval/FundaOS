@@ -38,24 +38,24 @@ export interface PanelDef {
 }
 
 export const PANELS: PanelDef[] = [
-  { type: "brief", name: "Morning brief", description: "What needs you today, from email, revenue, uptime and code.", icon: Sunrise, w: 7, h: 8, minW: 4, minH: 4 },
-  { type: "metrics", name: "Revenue", description: "MRR, new customers, churn and runway from Stripe.", icon: TrendingUp, w: 12, h: 3, minW: 4, minH: 3 },
-  { type: "runway", name: "Runway", description: "Months of cash left, from your bank balance and burn.", icon: Gauge, w: 4, h: 6, minW: 3, minH: 6 },
-  { type: "meetings", name: "Meetings", description: "Today's calendar, with prep from email, Stripe and GitHub for each one.", icon: CalendarDays, w: 5, h: 8, minW: 3, minH: 4 },
-  { type: "inbox", name: "Inbox", description: "Who needs a reply, urgent first. Bug reports can go straight to AI.", icon: Inbox, w: 5, h: 8, minW: 3, minH: 4 },
-  { type: "systems", name: "Systems", description: "Uptime for your site and API, plus open incidents.", icon: Activity, w: 4, h: 5, minW: 3, minH: 3 },
-  { type: "github", name: "Shipping", description: "Merged pull requests and commits from your repos.", icon: GitPullRequest, w: 5, h: 7, minW: 3, minH: 4 },
-  { type: "investors", name: "Investor update", description: "This month's update, drafted from real numbers.", icon: Send, w: 4, h: 4, minW: 3, minH: 4 },
-  { type: "raise", name: "Raising", description: "Your round, and who is likely to invest, read from your email.", icon: Handshake, w: 5, h: 8, minW: 3, minH: 5 },
-  { type: "leads", name: "Leads", description: "People asking about price, a demo or a bigger plan, and who still needs an answer.", icon: UserPlus, w: 7, h: 8, minW: 3, minH: 4 },
-  { type: "issues", name: "Issues", description: "Sites that are down, bugs customers reported, and open GitHub issues.", icon: Bug, w: 7, h: 9, minW: 3, minH: 4 },
-  { type: "ai_usage", name: "AI tokens", description: "Tokens left this month, and which models used them.", icon: Coins, w: 5, h: 9, minW: 3, minH: 5 },
-  { type: "terminal", name: "Terminal", description: "A real terminal. Launch Claude Code, Codex or any CLI in one click.", icon: SquareTerminal, w: 7, h: 10, minW: 4, minH: 5, multiple: true },
-  { type: "ask", name: "Ask", description: "Ask anything about the business, answered with sources.", icon: MessageSquare, w: 5, h: 4, minW: 3, minH: 3 },
-  { type: "todo", name: "To-do", description: "What you want done, in your order. Check it off as you go.", icon: ListTodo, w: 4, h: 6, minW: 3, minH: 4, multiple: true },
-  { type: "numbers", name: "Your numbers", description: "Orders, signups, open quotes: type a value each week and see the trend.", icon: ChartSpline, w: 8, h: 5, minW: 3, minH: 4, multiple: true },
-  { type: "notes", name: "Notes", description: "A scratchpad that saves as you type.", icon: NotebookPen, w: 4, h: 6, minW: 2, minH: 3, multiple: true },
-  { type: "links", name: "Quick links", description: "One-click shortcuts to the tools you live in.", icon: Link2, w: 4, h: 5, minW: 2, minH: 3, multiple: true },
+  { type: "brief", name: "Morning brief", description: "What needs you today.", icon: Sunrise, w: 7, h: 8, minW: 4, minH: 4 },
+  { type: "metrics", name: "Revenue", description: "MRR, new customers and churn.", icon: TrendingUp, w: 12, h: 3, minW: 4, minH: 3 },
+  { type: "runway", name: "Runway", description: "Months of cash left.", icon: Gauge, w: 4, h: 6, minW: 3, minH: 6 },
+  { type: "meetings", name: "Meetings", description: "Today's calendar, with prep.", icon: CalendarDays, w: 5, h: 8, minW: 3, minH: 4 },
+  { type: "inbox", name: "Inbox", description: "Who needs a reply, urgent first.", icon: Inbox, w: 5, h: 8, minW: 3, minH: 4 },
+  { type: "systems", name: "Systems", description: "Uptime and open incidents.", icon: Activity, w: 4, h: 5, minW: 3, minH: 3 },
+  { type: "github", name: "Shipping", description: "Merged pull requests and commits.", icon: GitPullRequest, w: 5, h: 7, minW: 3, minH: 4 },
+  { type: "investors", name: "Investor update", description: "This month's update.", icon: Send, w: 4, h: 4, minW: 3, minH: 4 },
+  { type: "raise", name: "Raising", description: "Your round, and who is likely to invest.", icon: Handshake, w: 5, h: 8, minW: 3, minH: 5 },
+  { type: "leads", name: "Leads", description: "People asking about price, a demo or a bigger plan.", icon: UserPlus, w: 7, h: 8, minW: 3, minH: 4 },
+  { type: "issues", name: "Issues", description: "Sites down, customer bugs and GitHub issues.", icon: Bug, w: 7, h: 9, minW: 3, minH: 4 },
+  { type: "ai_usage", name: "AI tokens", description: "Tokens used this month, by model.", icon: Coins, w: 5, h: 9, minW: 3, minH: 5 },
+  { type: "terminal", name: "Terminal", description: "Claude Code, Codex or any command.", icon: SquareTerminal, w: 7, h: 10, minW: 4, minH: 5, multiple: true },
+  { type: "ask", name: "Ask", description: "Questions about the business.", icon: MessageSquare, w: 5, h: 4, minW: 3, minH: 3 },
+  { type: "todo", name: "To-do", description: "A list to check off.", icon: ListTodo, w: 4, h: 6, minW: 3, minH: 4, multiple: true },
+  { type: "numbers", name: "Your numbers", description: "Numbers you type in, with the trend.", icon: ChartSpline, w: 8, h: 5, minW: 3, minH: 4, multiple: true },
+  { type: "notes", name: "Notes", description: "A scratchpad.", icon: NotebookPen, w: 4, h: 6, minW: 2, minH: 3, multiple: true },
+  { type: "links", name: "Quick links", description: "Shortcuts to your tools.", icon: Link2, w: 4, h: 5, minW: 2, minH: 3, multiple: true },
 ];
 
 export const PANEL_BY_TYPE: Record<string, PanelDef> = Object.fromEntries(PANELS.map((p) => [p.type, p]));
@@ -84,7 +84,7 @@ export const BUSINESS_TYPES: BusinessDef[] = [
   {
     id: "saas",
     name: "B2B SaaS",
-    blurb: "Subscriptions, customers who email you, an app that has to stay up.",
+    blurb: "Subscriptions, and an app that has to stay up.",
     panels: [
       { type: "brief", w: 8, h: 8 },
       { type: "runway", w: 4, h: 8 },
@@ -100,7 +100,7 @@ export const BUSINESS_TYPES: BusinessDef[] = [
   {
     id: "devtools",
     name: "Developer tools / API",
-    blurb: "Your API is the product. Uptime, shipping speed and developer emails.",
+    blurb: "Your API is the product.",
     panels: [
       { type: "brief", w: 8, h: 8 },
       { type: "systems", w: 4, h: 3 },
@@ -113,7 +113,7 @@ export const BUSINESS_TYPES: BusinessDef[] = [
   {
     id: "ai",
     name: "AI product",
-    blurb: "You build with agents all day. Terminal front and center, then the numbers.",
+    blurb: "Terminal first, then the numbers.",
     panels: [
       { type: "terminal", w: 7, h: 9 },
       { type: "brief", w: 5, h: 8 },
@@ -126,7 +126,7 @@ export const BUSINESS_TYPES: BusinessDef[] = [
   {
     id: "marketplace",
     name: "Marketplace",
-    blurb: "Two sides to keep happy. Inbox and revenue first.",
+    blurb: "Inbox and revenue first.",
     panels: [
       { type: "metrics", w: 12, h: 3 },
       { type: "numbers", w: 12, h: 4, config: NUMBERS([["New buyers"], ["New sellers"], ["Orders"]]) },
@@ -141,7 +141,7 @@ export const BUSINESS_TYPES: BusinessDef[] = [
   {
     id: "ecommerce",
     name: "E-commerce / DTC",
-    blurb: "Orders, customers and cash. Runway matters, so does the storefront.",
+    blurb: "Orders, customers and cash.",
     panels: [
       { type: "numbers", w: 12, h: 4, config: NUMBERS([["Orders"], ["Sales", "$"], ["Returns"], ["Average order", "$"]]) },
       { type: "brief", w: 8, h: 8 },
@@ -154,7 +154,7 @@ export const BUSINESS_TYPES: BusinessDef[] = [
   {
     id: "hardware",
     name: "Hardware / deep tech",
-    blurb: "Long build cycles. Runway, investors and notes matter most.",
+    blurb: "Runway, investors and notes first.",
     panels: [
       { type: "brief", w: 8, h: 8 },
       { type: "runway", w: 4, h: 8 },
@@ -170,7 +170,7 @@ export const BUSINESS_TYPES: BusinessDef[] = [
   {
     id: "services",
     name: "Agency / services",
-    blurb: "Clients live in your inbox. Cash flow over MRR.",
+    blurb: "Clients and cash flow.",
     panels: [
       { type: "numbers", w: 8, h: 4, config: NUMBERS([["Open quotes"], ["Unpaid invoices", "$"], ["Billable hours"]]) },
       { type: "todo", w: 4, h: 4 },
@@ -185,7 +185,7 @@ export const BUSINESS_TYPES: BusinessDef[] = [
   {
     id: "other",
     name: "Something else",
-    blurb: "A clean starting point. Add whatever you need.",
+    blurb: "A simple start.",
     panels: [
       { type: "brief", w: 8, h: 8 },
       { type: "inbox", w: 4, h: 7 },

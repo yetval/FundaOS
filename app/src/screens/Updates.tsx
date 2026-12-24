@@ -108,7 +108,7 @@ export default function Updates() {
             {generating && (
               <Card className="p-6">
                 <div role="status" className="flex items-center gap-3 text-sm text-muted">
-                  <Spinner /> Pulling this month's Stripe numbers, shipped work and customer moments…
+                  <Spinner /> Reading your numbers and what shipped…
                 </div>
               </Card>
             )}
@@ -118,7 +118,7 @@ export default function Updates() {
             {!generating && !current && updates?.length === 0 && (
               <Card className="p-6">
                 <CardTitle>This month's update</CardTitle>
-                <p className="mb-5 mt-2 max-w-[60ch] text-base text-fg">FundaOS starts it with {me?.server?.demo_mode ? "the sample company's" : "your"} numbers and what shipped. The wins, the lowlights and what you need are yours to add.</p>
+                <p className="mb-5 mt-2 max-w-[60ch] text-base text-fg">Starts with {me?.server?.demo_mode ? "the sample company's" : "your"} numbers and what shipped. You add the wins, lowlights and asks.</p>
                 <Button variant="primary" onClick={generate}>
                   Draft this month's update
                 </Button>
@@ -153,7 +153,7 @@ function Editor({ update }: { update: InvestorUpdate }) {
     return () => void (page.style.scrollPaddingBottom = "");
   }, []);
 
-  const problem = draft.sendError?.message ?? (draft.save === "waiting" ? "Not saved yet. It's kept here, and saves when the server answers." : draft.save === "refused" ? `Not saved. ${draft.error?.message}` : null);
+  const problem = draft.sendError?.message ?? (draft.save === "waiting" ? "Not saved yet. It saves when the server answers." : draft.save === "refused" ? `Not saved. ${draft.error?.message}` : null);
   const id = (name: string) => `update-${update.id}-${name}`;
   const label = "mb-1.5 block text-xs font-medium text-subtle";
   return (
@@ -188,7 +188,7 @@ function Editor({ update }: { update: InvestorUpdate }) {
       <label htmlFor={id("body")} className={cn(label, "mt-5")}>
         Update
       </label>
-      {left.length > 0 && <p className="mb-2 text-xs text-muted">This is a template{figures.length > 0 && " with this month's numbers"}. The parts in [brackets] are yours to write, or delete.</p>}
+      {left.length > 0 && <p className="mb-2 text-xs text-muted">Fill in or delete the parts in [brackets].</p>}
       <textarea
         id={id("body")}
         ref={box}
@@ -205,7 +205,7 @@ function Editor({ update }: { update: InvestorUpdate }) {
         <div className="flex items-center gap-3">
           {!sent && !confirming && !draft.sending && (
             <span role="status" className="order-last text-xs text-subtle">
-              {draft.save === "saving" ? "Saving…" : left.length ? `${partsLeft(left.length)} before it can go.` : draft.save === "saved" ? "Saved" : "Nothing sends until you confirm."}
+              {draft.save === "saving" ? "Saving…" : left.length ? `${partsLeft(left.length)}.` : draft.save === "saved" ? "Saved" : ""}
             </span>
           )}
           {sent ? (

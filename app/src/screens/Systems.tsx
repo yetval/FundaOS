@@ -112,7 +112,7 @@ export default function Systems() {
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Name (e.g. Website)"
+                placeholder="Name"
                 aria-label="Name"
                 className={cn(fieldClass, "w-48")}
               />
@@ -130,7 +130,7 @@ export default function Systems() {
               </Button>
             </form>
             <ErrorNote error={addError} className="mt-3" />
-            {none && <p className="mt-3 text-xs text-subtle">FundaOS opens it every minute, and tells you here and in your brief when it's down.</p>}
+            {none && <p className="mt-3 text-xs text-subtle">Checked every minute. Outages show up in your brief.</p>}
           </div>
         )}
 
@@ -188,7 +188,7 @@ export default function Systems() {
               <CardTitle>Incidents, last 7 days</CardTitle>
             </div>
             {data.incidents.length === 0 && (
-              <div className="text-sm text-subtle">No incidents in the last 7 days. When a check fails, it shows up here with an explanation.</div>
+              <div className="text-sm text-subtle">No incidents.</div>
             )}
             <div className={cn(data.incidents.length > 0 && "rounded-2xl bg-base-2 p-3")}>
               {data.incidents.map((i) => {
@@ -290,7 +290,7 @@ function IncidentDetail({ id, onClose, onExplained }: { id: number; onClose: () 
               <p className="selectable mt-1 max-w-[60ch] text-sm leading-relaxed text-muted">{data.summary || "No explanation yet."}</p>
               {before && (
                 <p role="status" className="mt-2 text-xs text-subtle">
-                  This is a new explanation.{" "}
+                  New explanation.{" "}
                   <button onClick={() => void putBack()} className="text-muted underline underline-offset-4 hover:text-fg">
                     Undo
                   </button>

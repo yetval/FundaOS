@@ -32,11 +32,11 @@ _GITHUB_WRITES = {"repo", "public_repo", "repo_deployment", "workflow", "delete_
 def _too_much(name: str, key: str, scopes: str) -> str:
     """Said before the key is saved, when it shows that it can do more than read. "" when it doesn't show."""
     if name == "STRIPE_API_KEY" and key.startswith("sk_") and not key.startswith("sk_test_"):
-        return "This is a full-access key. Whoever has it can move money. FundaOS only reads, so a restricted key is enough."
+        return "This is a full-access key, so it can move money. A restricted key is enough."
     if name == "GITHUB_TOKEN":
         writes = [s for s in (part.strip() for part in scopes.split(",")) if s in _GITHUB_WRITES or s.startswith(("admin:", "write:", "delete:"))]
         if writes:
-            return f"This token can also change things on GitHub ({', '.join(writes[:4])}). FundaOS only reads, so a fine-grained, read-only token is enough."
+            return f"This token can also change things on GitHub ({', '.join(writes[:4])}). A fine-grained, read-only token is enough."
     return ""
 
 

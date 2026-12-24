@@ -63,7 +63,7 @@ async function answer<T>(method: string, path: string, body: unknown, token: str
   if (!res.ok) {
     // A rejected field comes back as a list, each entry with its own message.
     const first = Array.isArray(data.detail) ? data.detail[0]?.msg : data.detail;
-    const detail = typeof first === "string" ? first : res.status >= 500 ? "FundaOS had a problem on its side. Your data is safe. Try again in a moment." : `Request failed (${res.status})`;
+    const detail = typeof first === "string" ? first : res.status >= 500 ? "FundaOS had a problem. Try again in a moment." : `Request failed (${res.status})`;
     throw new ApiError(res.status, detail, data.code, data.provider);
   }
   return data as T;

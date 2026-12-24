@@ -337,7 +337,7 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
       ? ""
       : saving === "failed"
         ? "Not saved yet. Your text is kept here."
-        : note || "Nothing sends until you press Send.";
+        : note;
 
   return (
     <div className="mx-auto max-w-3xl px-8 py-7">
@@ -442,7 +442,7 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
           </div>
           {writing ? (
             <div className="flex items-center gap-2 px-4 py-6 text-sm text-subtle">
-              <Spinner /> Checking Stripe and GitHub, then drafting…
+              <Spinner /> Drafting…
             </div>
           ) : (
             <textarea

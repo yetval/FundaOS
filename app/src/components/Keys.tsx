@@ -21,13 +21,13 @@ interface Field {
 }
 
 const FIELDS: Field[] = [
-  { name: "GMAIL_ADDRESS", label: "Gmail address", hint: "The account you read company mail with." },
+  { name: "GMAIL_ADDRESS", label: "Gmail address", hint: "" },
   {
     name: "GMAIL_APP_PASSWORD",
     label: "Gmail app password",
-    hint: "16 letters from Google, not your own password.",
+    hint: "16 letters, not your Google password.",
     link: { text: "Get one", url: "https://myaccount.google.com/apppasswords" },
-    note: "Needs 2-Step Verification, and some work accounts don't allow it. Google recommends its own sign-in over this. An app password can read and send your mail until you remove it.",
+    note: "Needs 2-Step Verification. An app password can read and send your mail until you remove it.",
   },
   {
     name: "CALENDAR_ICS_URL",
@@ -37,8 +37,8 @@ const FIELDS: Field[] = [
     wide: true,
   },
   { name: "STRIPE_API_KEY", label: "Stripe key", hint: "Use a restricted, read-only key. A full key can move money.", link: { text: "Get one", url: "https://dashboard.stripe.com/apikeys" } },
-  { name: "MERCURY_API_TOKEN", label: "Mercury token", hint: "Use a read-only token. One that can also write can send money, and FundaOS can't see which kind this is.", link: { text: "Get one", url: "https://app.mercury.com/settings/tokens" } },
-  { name: "GITHUB_TOKEN", label: "GitHub token", hint: "Read access to the repos you want to watch.", link: { text: "Get one", url: "https://github.com/settings/personal-access-tokens" } },
+  { name: "MERCURY_API_TOKEN", label: "Mercury token", hint: "Use a read-only token. Others can send money, and FundaOS can't tell which this is.", link: { text: "Get one", url: "https://app.mercury.com/settings/tokens" } },
+  { name: "GITHUB_TOKEN", label: "GitHub token", hint: "Read access is enough.", link: { text: "Get one", url: "https://github.com/settings/personal-access-tokens" } },
 ];
 const GMAIL: ServerKey[] = ["GMAIL_ADDRESS", "GMAIL_APP_PASSWORD"];
 
@@ -79,7 +79,7 @@ export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: Ap
       if (next !== "save") {
         const marked = fields.find((f) => (next === "fix" ? checked[f.name]?.status === "rejected" : checked[f.name]?.warning));
         setSure(next === "ask");
-        setNote(next === "fix" ? "Nothing was saved. Fix the field marked above." : "Nothing is saved yet. Paste a key that can only read, or save this one anyway.");
+        setNote(next === "fix" ? "Nothing was saved. Fix the field marked above." : "Not saved yet. Paste a read-only key, or save this one anyway.");
         if (marked) document.getElementById(marked.name)?.focus();
         return;
       }

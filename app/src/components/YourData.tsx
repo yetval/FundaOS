@@ -96,7 +96,7 @@ export default function YourData() {
         . It holds {kept(d)}.
       </p>
       {me?.server?.demo_mode ? (
-        <p className="mt-2 text-subtle">All of it is made up.{local && " To begin again, start the sample over under Server."}</p>
+        <p className="mt-2 text-subtle">All of it is made up.</p>
       ) : asking ? (
         <form
           className="mt-4"
@@ -107,8 +107,8 @@ export default function YourData() {
           }}
         >
           <p className="text-fg">This deletes {kept(d)}, for this account only. It can't be undone.</p>
-          {access.length > 0 && <p className="mt-2">Your saved keys and sign-ins go too: {list(access)}. A key you pasted keeps working elsewhere until you revoke it where you made it.</p>}
-          <p className="mt-2">Nothing changes in the apps themselves. FundaOS then starts empty, with setup.</p>
+          {access.length > 0 && <p className="mt-2">Saved keys and sign-ins go too: {list(access)}. Pasted keys keep working until you revoke them where you made them.</p>}
+          <p className="mt-2">The apps themselves aren't touched.</p>
           <label className="mt-4 block text-xs text-subtle">
             Type {WORD} to confirm
             <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} className={`${fieldClass} mt-1.5 block max-w-52`} />

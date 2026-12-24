@@ -68,7 +68,7 @@ export function MetricsPanel() {
   const runwayShown = useOnBoard().has("runway");
   if (metrics.error) return <CardError error={metrics.error} retry={() => void metrics.reload()} />;
   if (!m) return <LoadingNumbers count={runwayShown ? 3 : 4} />;
-  if (!m.connected) return <SetUp to={settingsLink("stripe")} action="Link Stripe">See MRR, new customers and churn here.</SetUp>;
+  if (!m.connected) return <SetUp to={settingsLink("stripe")} action="Link Stripe">MRR, new customers and churn.</SetUp>;
   const change = m.mrr_change_pct;
   const runway = !runwayShown && (
     <Tile label="Runway" value={runwayLabel(m)} sub={m.net_burn && m.net_burn > 0 ? `${money(m.net_burn)} net burn / mo` : m.note ?? ""} tone={m.runway_months !== null && m.runway_months < 9 ? "bad" : undefined} />
@@ -122,7 +122,7 @@ export function RunwayPanel() {
   if (metrics.error) return <CardError error={metrics.error} retry={() => void metrics.reload()} />;
   if (!m) return <LoadingNumbers count={1} />;
   const now = startingPoint(m);
-  if (!now) return <SetUp to={settingsLink("company")} action="Add cash and expenses">Two numbers show how long your money lasts. Link Mercury later, and it follows what you really spend.</SetUp>;
+  if (!now) return <SetUp to={settingsLink("company")} action="Add cash and expenses">Two numbers show how long your cash lasts.</SetUp>;
   // "What if we hire", starting today. The runway page keeps a full plan.
   const { cash, burn } = now;
   const extra = hires * cost;
@@ -144,7 +144,7 @@ export function RunwayPanel() {
       </div>
       <button
         onClick={() => navigate("/runway", { state: { hires, cost } })}
-        title="Open the full runway page"
+        title="Open Runway"
         className="-ml-1.5 mb-4 flex w-fit items-center gap-0.5 rounded-md px-1.5 py-0.5 text-sm text-muted transition-colors duration-150 hover:bg-base-3 hover:text-fg"
       >
         {untilText(tried, today)}
@@ -185,7 +185,7 @@ export function RunwayPanel() {
           {costError}
         </p>
       ) : (
-        hires >= MAX_HIRES && <p className="mt-2 text-xs text-subtle">A plan holds {MAX_HIRES} hires at most.</p>
+        hires >= MAX_HIRES && <p className="mt-2 text-xs text-subtle">{MAX_HIRES} hires is the most.</p>
       )}
     </div>
   );
@@ -231,8 +231,8 @@ export function InboxPanel() {
   // An empty list only means inbox zero when the mail could be fetched.
   if (emails.length === 0) {
     if (!synced) return <Loading />;
-    if (problem instanceof ApiError && problem.code === "not_connected") return <SetUp to={settingsLink("gmail")} action="Link Gmail">See who needs a reply here.</SetUp>;
-    return problem ? <CardError error={problem} retry={tryAgain} /> : <Empty>Inbox zero. Nothing needs a reply.</Empty>;
+    if (problem instanceof ApiError && problem.code === "not_connected") return <SetUp to={settingsLink("gmail")} action="Link Gmail">Who needs a reply, urgent first.</SetUp>;
+    return problem ? <CardError error={problem} retry={tryAgain} /> : <Empty>Nothing needs a reply.</Empty>;
   }
   const told = withBrief ? inBriefToday(brief, all) : new Set<string>();
   const urgentTold = emails.filter((e) => e.lane === "urgent" && told.has(e.id)).length;
@@ -361,7 +361,7 @@ export function MeetingsPanel() {
   const data = useAsync("meetings", () => api.meetingsToday());
   if (data.error) return <CardError error={data.error} retry={() => void data.reload()} />;
   if (!data.data) return <Loading />;
-  if (!data.data.connected) return <SetUp to={settingsLink("calendar")} action="Link Google Calendar">See today's meetings here, with who you're meeting and what to know.</SetUp>;
+  if (!data.data.connected) return <SetUp to={settingsLink("calendar")} action="Link Google Calendar">Today's meetings, with notes on who you're meeting.</SetUp>;
   const events = data.data.events;
   if (events.length === 0) return <Empty>No meetings today.</Empty>;
   const now = Date.now();
@@ -422,7 +422,7 @@ export function SystemsPanel() {
 export function GithubPanel() {
   const activity = useAsync("github", () => api.githubActivity(7));
   if (activity.error) {
-    if ((activity.error as { status?: number }).status === 409) return <SetUp to={settingsLink("github")} action="Link GitHub">See what shipped this week here.</SetUp>;
+    if ((activity.error as { status?: number }).status === 409) return <SetUp to={settingsLink("github")} action="Link GitHub">What shipped this week.</SetUp>;
     return <CardError error={activity.error} retry={() => void activity.reload()} />;
   }
   if (!activity.data) return <Loading />;
@@ -472,7 +472,7 @@ export function InvestorsPanel() {
         {draft ? (
           <>
             <div className="font-medium text-fg">{draft.subject}</div>
-            <div className="mt-0.5 text-xs">{left ? `Outline started, ${partsLeft(left)}.` : "Draft ready, waiting for your review."}</div>
+            <div className="mt-0.5 text-xs">{left ? `${partsLeft(left)}.` : "Draft ready."}</div>
           </>
         ) : lastSent ? (
           <>
@@ -514,7 +514,7 @@ export function AskPanel() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           aria-label="Ask about the business"
-          placeholder="Ask anything about the business"
+          placeholder="Ask anything"
           className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
         />
         <kbd className="text-2xs text-subtle">{modKey}K</kbd>

@@ -110,7 +110,7 @@ function Boot() {
   if (!auth.ready) {
     return (
       <Center>
-        <StatusPanel loading title="Starting FundaOS" description="One moment." />
+        <StatusPanel loading title="Starting FundaOS" />
       </Center>
     );
   }
@@ -133,7 +133,7 @@ function Boot() {
   if (error && isOffline(error) && usingLocal()) {
     return (
       <Center>
-        <StatusPanel loading title="Starting FundaOS" description="Your server on this computer stopped. Starting it again." />
+        <StatusPanel loading title="Starting FundaOS" description="Your server stopped. Starting it again." />
       </Center>
     );
   }
@@ -196,7 +196,7 @@ function Boot() {
   if (!me) {
     return (
       <Center>
-        <StatusPanel loading title="Loading your workspace" description={chosen ? "Connecting to your FundaOS server." : "One moment."} />
+        <StatusPanel loading title="Loading your workspace" />
       </Center>
     );
   }

@@ -115,7 +115,6 @@ export function BriefPanel() {
   const open = day?.decisions.length ?? 0;
   const written = today?.items.filter((i) => i.priority === "high").length ?? 0;
   const replies = emails?.filter((e) => e.lane === "reply").length ?? 0;
-  const nothingLinked = today?.checked?.length === 0 && !today.failed?.length;
 
   return (
     <div className="h-full overflow-y-auto px-3 pb-4">
@@ -137,7 +136,6 @@ export function BriefPanel() {
       </div>
       <ErrorNote error={error || (offline ? null : brief.error)} className="mx-3 mb-3" />
       {today?.written_by === "ai_failed" && <p className="px-3 pb-2 text-sm text-subtle">Fixed wording, because the AI didn't answer.</p>}
-      {nothingLinked && <p className="max-w-[52ch] px-3 pb-3 text-sm text-muted">Link an account and this becomes your morning list. Your cash and monthly expenses are enough to see your runway.</p>}
       {waiting && (
         <div className="appear-late space-y-6 px-3 pt-2" aria-busy="true" aria-label="Loading">
           {[52, 64].map((w) => (
@@ -150,7 +148,6 @@ export function BriefPanel() {
       )}
       {!today && !waiting && !offline && (
         <div className="px-3">
-          <p className="mb-4 max-w-[52ch] text-sm text-subtle">It reads your email, revenue, uptime and code, and lists what needs you first.</p>
           <Button onClick={refresh}>Write today's brief</Button>
         </div>
       )}
