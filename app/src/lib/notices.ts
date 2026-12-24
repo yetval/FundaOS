@@ -15,6 +15,7 @@ export interface Notice {
 }
 
 const GOOD_MS = 6000;
+const MOST = 4;
 let notices: Notice[] = [];
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const listeners = new Set<() => void>();
@@ -33,7 +34,10 @@ export function dismiss(key: string) {
 export function notify(notice: Notice) {
   clearTimeout(timers.get(notice.key));
   timers.delete(notice.key);
-  set([...notices.filter((n) => n.key !== notice.key), notice].slice(-4));
+  const all = [...notices.filter((n) => n.key !== notice.key), notice];
+  // Bad news only makes room for other bad news. Good news is the first to go.
+  while (all.length > MOST) all.splice(Math.max(0, all.findIndex((n) => n.tone === "good")), 1);
+  set(all);
   if (notice.tone === "good") timers.set(notice.key, setTimeout(() => dismiss(notice.key), GOOD_MS));
 }
 
