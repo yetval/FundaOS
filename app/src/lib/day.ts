@@ -1,15 +1,18 @@
-import type { Brief, BriefItem, EmailSummary, MeetingPrep, Metrics } from "./api";
+import type { Brief, BriefItem, EmailSummary, Issues, MeetingPrep, Metrics } from "./api";
 import { monthsText } from "./runway.ts";
 import { clock, money } from "./utils.ts";
 
 /*
  * Turns the brief into what Home leads with: the decisions waiting on the founder, each with the facts
  * other tools hold about the same person. A fact is only joined when a tool says so itself: today's
- * calendar names the customer's plan and the pull requests about their bug. Nothing is guessed from wording.
+ * calendar names the customer's plan and the pull requests about their bug. Only an open issue is matched by
+ * its wording, so the founder doesn't start on what someone is already fixing, and it is called similar.
  */
 
+type Issue = Issues["github"]["issues"][number];
+
 export interface Fact {
-  kind: "customer" | "code" | "meeting" | "revenue" | "runway";
+  kind: "customer" | "code" | "issue" | "meeting" | "revenue" | "runway";
   value: string;
   note: string;
   /** A page about it, such as the pull request. */
@@ -47,9 +50,55 @@ export function meetingWith(email: Pick<EmailSummary, "id" | "from_email">, meet
   return theirs.find((m) => new Date(m.end ?? m.start) > now) ?? theirs[theirs.length - 1] ?? null;
 }
 
+// What can be wrong with something. api/app/integrations/github.py has the same rules, and api/tests/issue_matches.json checks both.
+const TROUBLES = {
+  timeout: "tim(?:e|es|ed|ing)[ -]?outs?",
+  crash: "crash(?:es|ed|ing)?",
+  slow: "slow(?:ly|er|ness)?|lag(?:s|gy|ging)?",
+  lost: "missing|lost|los(?:es|ing)|disappear(?:s|ed|ing)?|vanish(?:es|ed)?|blank|empty",
+  wrong: "wrong|incorrect(?:ly)?",
+  twice: "twice|duplicat(?:e|es|ed|ing)|double",
+  stuck: "stuck|hang(?:s|ing)?|fr(?:eezes|eezing|ozen)|spinning",
+  down: "down|outage|offline|50[234]",
+  broken: "fail(?:s|ed|ing|ures?)?|errors?|broken?|breaks?|not work(?:ing)?|(?:do|does|did|is|are|ca|wo)n'?t(?: work)?|cannot|unable",
+};
+const TROUBLE = new RegExp(`\\b(?:${Object.entries(TROUBLES).map(([name, words]) => `(?<${name}>${words})`).join("|")})\\b`, "g");
+const FILLER = new Set(
+  ("a an the and or of on in to for from with when while after before over under at by as if but so is are was be been has have it its this that " +
+    "we our us you your my not no still again very please help urgent hi hey hello re fw fwd issue issues problem problems bug bugs report question " +
+    "since today yesterday morning week keeps keep getting get gets got can will all any some just now every each app site website").split(" "),
+);
+
+const stem = (word: string) => (word.length > 3 ? word.replace(/^(.{3,})(?:ing|ed|es)$|^(.{2,}[^s])s$/, "$1$2") : word).replace(/y$/, "i").replace(/e$/, "");
+
+/** The things a title is about, and what is wrong with them. */
+function about(title: string | null): { things: Set<string>; trouble: string | null } {
+  const plain = (title ?? "").toLowerCase().replace(/[\u2018\u2019`\u00b4]/g, "'");
+  const found = [...plain.matchAll(TROUBLE)].map((m) => Object.keys(m.groups!).find((name) => m.groups![name])!);
+  const words = plain.replace(TROUBLE, " ").replace(/\b(sign|log|set|check)(?:s|ged|ging|ing)?[ -](up|in|on|off|out)\b/g, "$1$2").match(/[\p{L}\p{N}]+/gu) ?? [];
+  return {
+    things: new Set(words.filter((w) => w.length > 1 && !FILLER.has(w) && !/^\d+$/.test(w)).map(stem)),
+    trouble: found.find((t) => t !== "broken") ?? found[0] ?? null,
+  };
+}
+
+/** The open issue that looks like what an email is about, the one someone is on if there are more. It would rather miss one than name the wrong one. */
+export function issueLike<T extends Pick<Issue, "title" | "assignee">>(subject: string | null, issues: T[]): T | null {
+  const { things, trouble } = about(subject);
+  let best: { issue: T; score: number } | null = null;
+  for (const issue of issues) {
+    const theirs = about(issue.title);
+    const both = [...things].filter((t) => theirs.things.has(t)).length;
+    if (trouble !== theirs.trouble || both < (trouble ? 2 : 3) || both <= 2 * (things.size - both)) continue;
+    const score = both + (issue.assignee ? 1000 : 0);
+    if (!best || score > best.score) best = { issue, score };
+  }
+  return best?.issue ?? null;
+}
+
 export function factsFor(
-  email: Pick<EmailSummary, "id" | "from_email">,
-  { meetings, metrics, investors, now }: { meetings: MeetingPrep[]; metrics: Metrics | null; investors: string[]; now: Date },
+  email: Pick<EmailSummary, "id" | "from_email" | "subject">,
+  { meetings, metrics, investors, issues = [], now }: { meetings: MeetingPrep[]; metrics: Metrics | null; investors: string[]; issues?: Issue[]; now: Date },
 ): Fact[] {
   const facts: Fact[] = [];
   const meeting = meetingWith(email, meetings, now);
@@ -68,6 +117,9 @@ export function factsFor(
 
   const pr = meeting?.context.pull_requests[0];
   if (pr) facts.push({ kind: "code", value: `PR #${pr.number}${pr.merged ? " merged" : pr.state === "open" ? " open" : ""}`, note: pr.title, url: pr.url || undefined });
+
+  const issue = issueLike(email.subject, issues);
+  if (issue) facts.push({ kind: "issue", value: `Issue #${issue.number}, ${issue.assignee ?? "nobody"} is on it`, note: `Similar: ${issue.title}`, url: issue.url || undefined });
 
   // An investor asks about the business, so its two numbers stand in for a plan and a pull request.
   if (investors.some((a) => same(a, email.from_email)) || meeting?.kind === "investor") {
@@ -96,7 +148,7 @@ function waitingNow(item: BriefItem, waiting: EmailSummary[]): BriefItem | null 
 
 export function planDay(
   brief: Brief,
-  known: { emails: EmailSummary[] | null; meetings: MeetingPrep[]; metrics: Metrics | null; investors: string[]; now: Date },
+  known: { emails: EmailSummary[] | null; meetings: MeetingPrep[]; metrics: Metrics | null; investors: string[]; issues?: Issue[]; now: Date },
 ): Day {
   const decisions: Decision[] = [];
   const rest: BriefItem[] = [];

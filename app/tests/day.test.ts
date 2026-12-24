@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Brief, EmailSummary, MeetingPrep, Metrics } from "../src/lib/api.ts";
 import { FIRST_QUESTIONS, isQuestion, matches, order, start } from "../src/lib/commands.ts";
-import { factsFor, headline, looksLikeBug, planDay } from "../src/lib/day.ts";
+import { factsFor, headline, issueLike, looksLikeBug, planDay } from "../src/lib/day.ts";
 
 const now = new Date("2026-12-22T12:00:00Z");
 const mail = (id: string, from_email: string, subject = "Hi") => ({ id, from_email, from_name: from_email.split("@")[0], subject, lane: "urgent", status: "new" }) as EmailSummary;
@@ -45,6 +46,23 @@ test("nothing is joined that no tool connected", () => {
   const other = meeting({ attendees: [{ email: "x@y.co", name: null }], context: { emails: [], customers: [{ email: "boss@y.co", mrr: 50 }], pull_requests: [] } });
   assert.deepEqual(factsFor(mail("4", "x@y.co"), { ...known, meetings: [other] }).map((f) => f.kind), ["meeting"]);
   assert.deepEqual(factsFor(dana, { ...known, metrics: null }), []);
+});
+
+const sams = { repo: "lumenlabs/app", number: 151, title: "CSV export times out for workspaces over 50k rows", labels: [], assignee: "sam", comments: 4, created_at: "2026-12-21T12:00:00Z", url: "https://github.com/lumenlabs/app/issues/151" };
+
+test("an email says who is on the same problem already", () => {
+  const facts = factsFor(priya, { ...known, issues: [{ ...sams, number: 160, assignee: null }, sams] });
+  assert.deepEqual(facts.map((f) => f.kind), ["customer", "code", "issue", "meeting"]);
+  assert.deepEqual([facts[2].value, facts[2].note, facts[2].url], ["Issue #151, sam is on it", `Similar: ${sams.title}`, sams.url]);
+  assert.equal(factsFor(priya, { ...known, meetings: [], issues: [{ ...sams, assignee: null }] })[0].value, "Issue #151, nobody is on it");
+  assert.equal(planDay(brief, { ...known, emails: [priya], issues: [sams] }).decisions[0].facts[2].kind, "issue");
+  assert.deepEqual(factsFor(dana, { ...known, metrics: null, issues: [sams] }), []);
+});
+
+test("an issue is only matched to an email about the same problem, as on the server", () => {
+  const cases = JSON.parse(readFileSync(new URL("../../api/tests/issue_matches.json", import.meta.url), "utf8")) as Record<"same" | "different", [string | null, string][]>;
+  for (const [subject, title] of cases.same) assert.ok(issueLike(subject, [{ title, assignee: null }]), `${subject} / ${title}`);
+  for (const [subject, title] of cases.different) assert.equal(issueLike(subject, [{ title, assignee: null }]), null, `${subject} / ${title}`);
 });
 
 test("a meeting that is over says so, and the next one wins", () => {
