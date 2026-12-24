@@ -3,10 +3,12 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAsync } from "../../lib/useAsync";
+import { Button } from "../../components/ui";
 import { cn } from "../../lib/utils";
 import { AGENTS } from "../agents";
 import { isDesktop } from "../catalog";
 import * as terminals from "../terminals";
+import { allow, mayRun, plainly } from "../trust";
 import type { PanelProps } from "./types";
 
 export function TerminalPanel({ panel, setConfig }: PanelProps) {
@@ -33,7 +35,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
   useEffect(() => {
     if (!host.current) return;
     terminals.attach(panel.id, host.current);
-    if (cfg.autostart && terminals.status(panel.id).status === "idle" && desktop) {
+    if (cfg.autostart && terminals.status(panel.id).status === "idle" && desktop && mayRun(panel.id, cfg.command, cfg.cwd)) {
       void terminals.start(panel.id, { command: cfg.command, cwd: cfg.cwd });
       // A fix runs when it is asked for, not again every time the app opens.
       if (cfg.once) setConfig({ autostart: false });
@@ -43,11 +45,20 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
   }, [panel.id]);
 
   function launch(presetId: string, command: string) {
+    allow(panel.id, command, cwd);
     setConfig({ preset: presetId, command, cwd: cwd.trim(), autostart: true });
     void terminals.start(panel.id, { command, cwd });
   }
 
+  /** The command saved with the card. When a server somewhere else saved it, the founder sees it first. */
+  function again() {
+    if (mayRun(panel.id, cfg.command, cfg.cwd)) return void terminals.start(panel.id, { command: cfg.command, cwd: cfg.cwd });
+    setConfig({ autostart: true });
+    void terminals.reset(panel.id);
+  }
+
   const showLauncher = status === "idle" || status === "error";
+  const asks = desktop && status === "idle" && cfg.autostart && !mayRun(panel.id, cfg.command, cfg.cwd);
   const running = status === "running" || status === "starting";
   useEffect(() => {
     if (!running) setLeaving(false);
@@ -97,7 +108,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
         )}
         {status === "exited" && (
           <button
-            onClick={() => void terminals.start(panel.id, { command: cfg.command, cwd: cfg.cwd })}
+            onClick={again}
             className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg"
           >
             <RotateCcw className="h-3 w-3" /> Restart
@@ -125,6 +136,24 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
               <SquareTerminal className="h-5 w-5 shrink-0 text-subtle" />
               {!desktop ? (
                 <p className="max-w-xs text-center text-sm text-muted">Only in the desktop app.</p>
+              ) : asks ? (
+                <div role="group" aria-label="Run this?" className="flex w-full max-w-md flex-col items-center gap-3">
+                  <p className="text-center text-sm text-muted">Run this on your computer{cfg.cwd ? ` in ${plainly(cfg.cwd)}` : ""}?</p>
+                  <pre dir="ltr" className="selectable max-h-40 w-full overflow-auto whitespace-pre-wrap rounded-lg bg-base px-3 py-2.5 font-mono text-xs text-fg [overflow-wrap:anywhere]">{plainly(cfg.command ?? "")}</pre>
+                  <div className="flex gap-2">
+                    <Button variant="ghost" onClick={back}>
+                      Don't run
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        allow(panel.id, cfg.command, cfg.cwd);
+                        again();
+                      }}
+                    >
+                      Run
+                    </Button>
+                  </div>
+                </div>
               ) : (
                 <>
                   <div className="flex flex-wrap justify-center gap-2">
