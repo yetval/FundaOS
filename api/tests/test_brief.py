@@ -8,9 +8,9 @@ from sqlalchemy import delete, func, select
 from app.agent import llm
 from app.config import get_settings
 from app.db import SessionLocal
-from app.integrations import calendar, github, mercury, stripe
+from app.integrations import calendar, demo, github, mercury, stripe
 from app.integrations.demo import seed_user
-from app.models import Brief, Email, Incident, Monitor, User
+from app.models import Brief, Credential, Email, Incident, Monitor, User
 from app.services import brief, inbox, metrics
 from app.worker import _brief_is_due
 
@@ -25,7 +25,7 @@ async def founder(client):
         db.add(user)
         await db.commit()
         yield db, user
-        for table in (Brief, Incident, Monitor):
+        for table in (Brief, Incident, Monitor, Email, Credential):
             await db.execute(delete(table).where(table.user_id == user.id))
         await db.delete(user)
         await db.commit()
@@ -51,6 +51,7 @@ async def test_demo_brief_is_ready_on_first_open_without_ai_and_matches_the_samp
 
     monkeypatch.setattr(llm, "available", lambda: True)
     monkeypatch.setattr(llm, "parse", fail)
+    await db.execute(delete(Email).where(Email.id.startswith("demo-")))  # another test's founder may have the sample mail
     await seed_user(db, user)
     b = await brief.today(db, user, 0)
     titles = [i["title"] for i in b.items]
@@ -58,6 +59,20 @@ async def test_demo_brief_is_ready_on_first_open_without_ai_and_matches_the_samp
     assert titles[:2] == ["Reply to Priya Raman", "Reply to Dana Whitfield"]
     since = next(i for i in b.items if i["title"] == "Since yesterday")
     assert since["detail"] == "MRR up $142 to $18,420. Cash down $3,120 to $1,450,000. 1 new customer."
+
+
+async def test_a_demo_brief_without_gmail_asks_for_it_and_never_calls_the_mail_quiet(founder, monkeypatch):
+    db, user = founder
+    await db.execute(delete(Email).where(Email.id.startswith("demo-")))
+    await seed_user(db, user)
+    monkeypatch.setattr(demo, "_open", demo.Open(linked=["stripe", "mercury", "github"]))
+    b = await brief.today(db, user, 0)
+    assert b.facts["missing"] == ["gmail", "calendar"] and "email" not in b.facts["checked"]
+    assert "email" not in b.headline and not any(i["kind"] == "email" for i in b.items)
+    assert "Link Gmail" in [i["title"] for i in b.items]
+    monkeypatch.setattr(demo, "_open", demo.Open())
+    b = await brief.today(db, user, 0)  # linked since, so it is written again
+    assert b.headline == "2 things need you today."
 
 
 def test_todays_brief_route(client):

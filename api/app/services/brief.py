@@ -114,31 +114,20 @@ async def _ask(call: Awaitable[Any]) -> tuple[Any, str]:
 
 
 async def _emails(db: AsyncSession, user: User) -> list[dict[str, Any]]:
-    any_mail = select(Email.id).where(Email.user_id == user.id).limit(1)
-    # Looked up before the mail itself, since the inbox may be filling at this very moment.
-    if get_settings().demo_mode and not (await db.execute(any_mail)).first():
-        # The sample mail isn't in the inbox until the app first opens it.
-        from ..integrations.demo import demo_emails
-
-        rows = [
-            Email(id=r.id, from_name=r.from_name, from_email=r.from_email, subject=r.subject, snippet=r.snippet, body=r.body)
-            for r in demo_emails()
-        ]
-    else:
-        rows = list(
-            (
-                await db.execute(
-                    select(Email)
-                    .where(
-                        Email.user_id == user.id,
-                        inbox.in_view("open"),
-                        or_(Email.lane.is_(None), Email.lane.in_(["urgent", "reply"])),
-                    )
-                    .order_by(Email.received_at.desc())
-                    .limit(15)
+    rows = list(
+        (
+            await db.execute(
+                select(Email)
+                .where(
+                    Email.user_id == user.id,
+                    inbox.in_view("open"),
+                    or_(Email.lane.is_(None), Email.lane.in_(["urgent", "reply"])),
                 )
-            ).scalars()
-        )
+                .order_by(Email.received_at.desc())
+                .limit(15)
+            )
+        ).scalars()
+    )
     out = []
     for e in rows:
         # Mail that is still being sorted gets the simple rules, without saving them.
@@ -356,9 +345,7 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
 
 async def _write(db: AsyncSession, user: User, offset: int, ai: bool) -> Brief:
     now = datetime.now(timezone.utc)
-    mail = "ok"
-    if not (get_settings().demo_mode and not ai):  # the sample brief needs no mail sorted, so it never waits
-        _, mail = await _ask(inbox.sync(db, user))  # pull the latest mail first so the brief sees it
+    _, mail = await _ask(inbox.sync(db, user))  # pull the latest mail first so the brief sees it
     data = await gather(db, user, offset, mail, now)
     result = fallback_brief(data)
     written_by = "rules"
