@@ -163,7 +163,7 @@ export default function FixStart({
               aria-describedby="fix-folder-note"
               className={cn(fieldClass, "min-w-0 flex-1 bg-base-4 font-mono")}
             />
-            <Button type="button" onClick={() => void browse()}>
+            <Button type="button" className="bg-base-4" onClick={() => void browse()}>
               <FolderOpen aria-hidden className="h-4 w-4 text-subtle" strokeWidth={1.75} /> Browse
             </Button>
           </div>
@@ -200,7 +200,7 @@ export default function FixStart({
         </div>
       )}
       <p className={cn("text-xs text-muted", desktop && "mt-3")}>
-        {desktop ? `Runs ${agent.name} in this folder.` : `Copies a command that runs ${agent.name}. Paste it in your repo.`} It asks before it changes anything.
+        {desktop ? `Runs ${agent.name} here.` : `Copies a command that runs ${agent.name}. Paste it in your repo.`} It asks before it changes anything.
         {desktop && !found && (
           <>
             {" "}
