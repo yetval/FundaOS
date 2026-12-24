@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { api, type EmailFull, type EmailSummary, type Lane, type SideView } from "./api";
+import { signedInAs } from "./auth";
 import * as cache from "./cache";
 import { createDrafts, withTyped, type Typed } from "./drafts";
+import { serverName } from "./server";
 
 /* The lists of mail, shared by the top bar, the Home panel and the Inbox. "open" is what still needs the founder. */
 
@@ -29,6 +31,7 @@ export const useInbox = () => useMail("open");
 const changing = new Map<string, Promise<unknown>>();
 
 export function loadMail(view: View, fresh = false) {
+  restoreDrafts();
   return cache.load(
     listKey(view),
     async () => {
@@ -103,7 +106,16 @@ export function keepEmail(email: EmailFull) {
   }
 }
 
-const drafts = createDrafts((id, { text, sources }) => api.patchEmail(id, { draft: text, draft_sources: sources }));
+const place = () => `${serverName()}:${signedInAs()}`;
+const drafts = createDrafts((id, { text, sources }) => api.patchEmail(id, { draft: text, draft_sources: sources }), { storage: localStorage, place });
+
+/** Replies the app closed on before the server had them. Once for each account that is opened. */
+let restoredFor: string | null = null;
+function restoreDrafts() {
+  if (restoredFor === place()) return;
+  restoredFor = place();
+  drafts.restore();
+}
 
 /** Saves a typed reply on the server. It is kept and tried again until that worked. */
 export const saveDraft = (id: string, draft: Typed) => drafts.save(id, draft);

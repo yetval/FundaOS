@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createDrafts, draftLabels, NO_AI_SOURCE, sendProblem, sourcesAfter, templateOf, withTyped, type Typed } from "../src/lib/drafts.ts";
+import { autosaveIn, createDrafts, draftLabels, NO_AI_SOURCE, sendProblem, sourcesAfter, templateOf, withTyped, type Typed } from "../src/lib/drafts.ts";
 import { problemText, settingsFor } from "../src/lib/mailErrors.ts";
 
 const settle = () => new Promise<void>((r) => setImmediate(r));
@@ -149,4 +149,85 @@ test("an error leads to the account that fixes it, or to nothing", () => {
   assert.equal(part("Your Claude sign-in has ended. Sign in again under AI models.", "ai_error"), "ai");
   assert.equal(part("The AI took too long to answer. Try again.", "ai_error"), null);
   assert.equal(settingsFor(null), null);
+});
+
+function disk() {
+  const items = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => items.get(k) ?? null,
+    setItem: (k: string, v: string) => void items.set(k, v),
+    removeItem: (k: string) => void items.delete(k),
+    key: (i: number) => [...items.keys()][i] ?? null,
+    get length() {
+      return items.size;
+    },
+  };
+  return { items, storage };
+}
+
+test("text the server never got is back after the app closed, and leaves the disk once it is saved", async () => {
+  const { items, storage } = disk();
+  const first = server();
+  void createDrafts(first.put, { storage, place: () => "home" }).save("a", typed("Hello", ["Stripe"]));
+  await settle(); // the app closes before an answer
+
+  const { calls, put } = server();
+  const drafts = createDrafts(put, { storage, place: () => "home" });
+  drafts.restore();
+  await settle();
+  assert.deepEqual([drafts.get("a"), drafts.state("a"), calls[0].text], [typed("Hello", ["Stripe"]), "failed", "Hello"]);
+  await calls[0].ok();
+  assert.deepEqual([drafts.state("a"), items.size], [null, 0]);
+});
+
+test("text on disk never reaches another account, or an email whose reply went out", async () => {
+  const { items, storage } = disk();
+  let place = "home";
+  void createDrafts(server().put, { storage, place: () => place }).save("a", typed("Hello"));
+  const { calls, put } = server();
+  const drafts = createDrafts(put, { storage, place: () => place });
+  place = "other";
+  drafts.restore();
+  await settle();
+  assert.deepEqual([calls.length, drafts.get("a"), items.size], [0, undefined, 1]);
+  place = "home";
+  drafts.restore();
+  drafts.drop("a");
+  await settle();
+  assert.equal(items.size, 0);
+});
+
+test("an old copy from disk never lands on what another window saved since", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { storage } = disk();
+  const one = server();
+  const first = createDrafts(one.put, { storage, place: () => "" });
+  void first.save("a", typed("old"));
+  await settle();
+  const two = server();
+  const second = createDrafts(two.put, { storage, place: () => "" });
+  second.restore();
+  await settle();
+  await two.calls[0].fail();
+  await one.calls[0].ok(); // the first window got through
+  t.mock.timers.tick(3000);
+  await settle();
+  assert.deepEqual([two.calls.length, second.get("a")], [1, undefined]);
+});
+
+test("a disk that is full or broken changes nothing for typing", async () => {
+  const broken = { ...disk().storage, setItem: () => assert.fail("full"), getItem: () => "{" };
+  const { calls, put } = server();
+  const drafts = createDrafts(put, { storage: broken, place: () => "" });
+  drafts.restore();
+  void drafts.save("a", typed("Hello"));
+  await settle();
+  await calls[0].ok();
+  assert.equal(drafts.state("a"), null);
+});
+
+test("typing without a pause is saved every few seconds", () => {
+  assert.equal(autosaveIn(1000, 1000), 1500);
+  assert.equal(autosaveIn(1000, 5200), 800);
+  assert.equal(autosaveIn(1000, 9000), 0);
 });
