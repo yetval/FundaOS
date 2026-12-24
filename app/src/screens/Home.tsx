@@ -281,8 +281,8 @@ function PanelLibrary({
             </select>
           </label>
           <div className="ml-auto flex items-center gap-2">
-            {full && <span className="text-sm text-muted">This board has {MAX_PANELS} cards, the most it can hold.</span>}
-            <Button variant="ghost" onClick={onReset} title="Swaps every card on this board for the suggested ones. You can undo it.">
+            {full && <span className="text-sm text-muted">{MAX_PANELS} cards is the most.</span>}
+            <Button variant="ghost" onClick={onReset} title="Swaps this board for the suggested cards">
               Replace all cards
             </Button>
             <button onClick={onClose} title="Close" aria-label="Close" className="rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
@@ -661,7 +661,7 @@ export default function Home() {
       <div className="mb-4 flex min-h-9 items-center justify-between gap-4">
         <div className="flex min-w-0 items-baseline gap-3">
           <h1 className="shrink-0 text-base font-medium text-fg">{customizing ? "Customize" : new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</h1>
-          {customizing && <p className="text-sm text-subtle">Drag a card, or pull its edge. The dots have color and more. Z undoes.</p>}
+          {customizing && <p className="text-sm text-subtle">Drag to move, pull an edge to resize.</p>}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {customizing && (
@@ -723,7 +723,7 @@ export default function Home() {
             className="flex h-60 w-full flex-col items-center justify-center gap-2 rounded-2xl bg-base-2 text-sm text-subtle transition-colors duration-150 hover:text-fg"
           >
             <LayoutGrid className="h-5 w-5" />
-            This board is empty. Add the cards you check every day, like to-dos, your numbers or your inbox.
+            Add a card
           </button>
         )}
         {mounted && board.panels.length > 0 && (

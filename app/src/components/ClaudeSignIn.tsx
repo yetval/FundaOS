@@ -80,18 +80,18 @@ export default function ClaudeSignIn({ logo, command, check, onClose }: { logo: 
           <AppMark app={{ name: "Claude", logo }} className="h-12 w-12 rounded-xl" />
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-medium text-fg">Sign in with Claude</h2>
-            <p className="text-sm text-subtle">With your Claude Console account, and no key to copy</p>
+            <p className="text-sm text-subtle">With your Claude Console account</p>
           </div>
           <button type="button" onClick={close} aria-label="Close" className="self-start rounded-lg p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
             <X className="h-4 w-4" />
           </button>
         </div>
         <p className="text-sm leading-relaxed text-muted">
-          Your browser opens, and you pick a workspace there. What FundaOS uses is billed to that Console organization, not to a claude.ai plan.
+          Pick a workspace in your browser. Its Console organization is billed, not a claude.ai plan.
         </p>
         <div>
           <div className="mb-1.5 flex items-center justify-between text-xs text-subtle">
-            {desktop ? "This runs on your computer. It gets Anthropic's ant tool first, if you don't have it" : "Run this in a terminal on this computer"}
+            {desktop ? "Runs on your computer, and gets Anthropic's ant tool if it's missing" : "Run this in a terminal on this computer"}
             {!desktop && (
               <button type="button" onClick={() => void navigator.clipboard.writeText(command).then(() => setCopied(true))} className="hit flex items-center gap-1 text-muted hover:text-fg">
                 <Copy className="h-3 w-3" /> {copied ? "Copied" : "Copy"}

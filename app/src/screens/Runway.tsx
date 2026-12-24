@@ -206,7 +206,7 @@ export default function Runway() {
       <div>
         <PageHeader title="Runway" />
         <div className="mx-8 max-w-md">
-          <p className="mb-4 text-sm leading-relaxed text-muted">Runway needs two numbers: cash in the bank and what you spend in a month. Link Mercury and FundaOS works both out from your transactions, and keeps them up to date.</p>
+          <p className="mb-4 text-sm leading-relaxed text-muted">Needs your cash and what you spend in a month. Mercury fills in both.</p>
           <div className="flex gap-2">
             <Button variant="primary" onClick={() => navigate(settingsLink("mercury"))}>
               Link Mercury
@@ -247,7 +247,7 @@ export default function Runway() {
             {next && <Figure label="With your plan" forecast={next} months={forecastText(next)} today={today} mark="bg-fg" />}
           </div>
           {base.months === 0 && (!next || next.months === 0) ? (
-            <p className="text-sm text-muted">Nothing to draw without cash. Add a raise to see how long it would last.</p>
+            <p className="text-sm text-muted">No cash left. Add a raise to see how long it would last.</p>
           ) : (
             <>
               <CashChart base={base} plan={next} today={today} summary={summary} />
@@ -255,15 +255,14 @@ export default function Runway() {
             </>
           )}
           <p className="mt-3 max-w-[80ch] text-xs leading-relaxed text-subtle">
-            Starts from {money(now.cash)} and {now.burn > 0 ? `${money(now.burn)} net burn a month` : "money in that covers money out"}. {now.extra ? "Spending follows its trend for six months. " : ""}Everything else stays as it is today, and changes start on the 1st of their month.
+            From {money(now.cash)} and {now.burn > 0 ? `${money(now.burn)} net burn a month` : "money in that covers money out"}. {now.extra ? "Spending follows its trend for six months. " : ""}Changes start on the 1st.
           </p>
           {m.cash_source === "manual" && (
             <p className="mt-2 text-xs leading-relaxed text-subtle">
-              These are numbers you typed in.{" "}
               <button onClick={() => navigate(settingsLink("mercury"))} className="text-muted underline underline-offset-4 hover:text-fg">
                 Link Mercury
               </button>{" "}
-              and runway follows what you really spend.
+              to use what you really spend.
             </p>
           )}
         </Card>
@@ -272,10 +271,9 @@ export default function Runway() {
 
         <Card className="p-6">
           <CardTitle>Your plan</CardTitle>
-          {!planned && <p className="mt-1 text-xs leading-relaxed text-subtle">Add what you're thinking about. It saves by itself.</p>}
           {offer && (
             <div role="status" className="mt-3 rounded-lg bg-base-3 p-3 text-sm text-fg">
-              Add the {offer.length === 1 ? "hire" : `${offer.length} hires`} you tried on Home to this plan?
+              Add the {offer.length === 1 ? "hire" : `${offer.length} hires`} you tried on Home?
               <div className="mt-2.5 flex gap-2">
                 <Button
                   className="bg-base-4"
@@ -359,7 +357,7 @@ export default function Runway() {
             >
               <Plus className="h-3.5 w-3.5" /> Add a hire
             </Button>
-            {plan.hires.length >= MAX_HIRES && <p className="text-xs text-subtle">A plan holds {MAX_HIRES} hires at most.</p>}
+            {plan.hires.length >= MAX_HIRES && <p className="text-xs text-subtle">{MAX_HIRES} hires is the most.</p>}
           </section>
 
           <section className="mt-4">
@@ -370,10 +368,10 @@ export default function Runway() {
             {now.mrr ? (
               <Effect text={effect("growth_pct") ?? `On top of ${money(now.mrr, m.currency)} MRR.`} />
             ) : m.connected ? (
-              <Effect text="There is no revenue to grow yet." />
+              <Effect text="No revenue yet." />
             ) : (
               <button onClick={() => navigate(settingsLink("stripe"))} className="mt-1.5 text-xs text-muted underline underline-offset-4 hover:text-fg">
-                Connect Stripe to plan growth
+                Link Stripe to plan growth
               </button>
             )}
           </section>

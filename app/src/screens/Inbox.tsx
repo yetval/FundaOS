@@ -18,13 +18,13 @@ import { settingsLink } from "../lib/settings";
 import { whenLabel } from "../lib/snooze";
 import { cn, timeAgo } from "../lib/utils";
 
-const PLACES: { id: Place; label: string; hint: string; empty: string }[] = [
-  { id: "urgent", label: "Urgent", hint: "Needs you today", empty: "No urgent mail." },
-  { id: "reply", label: "Reply", hint: "A person is waiting", empty: "Nobody is waiting on a reply." },
-  { id: "fyi", label: "FYI", hint: "No reply needed", empty: "No other mail." },
-  { id: "snoozed", label: "Snoozed", hint: "Hidden until later", empty: "Nothing snoozed. Press S on an email to hide it until later." },
-  { id: "sent", label: "Sent", hint: "Replies you sent", empty: "Replies you send show up here." },
-  { id: "done", label: "Done", hint: "Marked done", empty: "Email you mark done shows up here." },
+const PLACES: { id: Place; label: string; empty: string }[] = [
+  { id: "urgent", label: "Urgent", empty: "No urgent mail." },
+  { id: "reply", label: "Reply", empty: "Nobody is waiting on a reply." },
+  { id: "fyi", label: "FYI", empty: "No other mail." },
+  { id: "snoozed", label: "Snoozed", empty: "Nothing snoozed." },
+  { id: "sent", label: "Sent", empty: "No replies sent yet." },
+  { id: "done", label: "Done", empty: "Nothing done yet." },
 ];
 const SIDE: Place[] = ["snoozed", "sent", "done"];
 const labelOf = (place: Place) => PLACES.find((p) => p.id === place)!.label;
@@ -290,7 +290,7 @@ export default function Inbox() {
       <div>
         <PageHeader title="Inbox" />
         <div className="mx-8 max-w-md">
-          <p className="mb-4 text-sm leading-relaxed text-muted">Link Gmail to see who needs a reply first, with a draft for each. Nothing sends until you press Send.</p>
+          <p className="mb-4 text-sm leading-relaxed text-muted">See who needs a reply first.</p>
           <Button variant="primary" onClick={connect}>
             Link Gmail
           </Button>
@@ -319,7 +319,6 @@ export default function Inbox() {
                       "flex items-center gap-2 rounded-lg px-2.5 py-1 text-sm font-medium transition-colors duration-150",
                       on ? "bg-base-3 text-fg" : "text-subtle hover:text-fg",
                     )}
-                    title={p.hint}
                   >
                     {p.label}
                     {count !== null && <span className={cn("tabular text-xs", p.id === "urgent" && count > 0 && "font-medium text-accent")}>{count}</span>}
@@ -339,7 +338,7 @@ export default function Inbox() {
         <div className="flex items-center gap-4 px-8 pb-3">
           {unconnected ? (
             <>
-              <p className="text-sm text-muted">Gmail isn't linked, so no new mail arrives.</p>
+              <p className="text-sm text-muted">Gmail isn't linked.</p>
               <Button onClick={connect}>Link Gmail</Button>
             </>
           ) : (
@@ -376,7 +375,7 @@ export default function Inbox() {
               maxLength={200}
               autoComplete="off"
               spellCheck={false}
-              placeholder="Search mail in FundaOS"
+              placeholder="Search mail"
               className="h-10 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
             />
             {query ? (
@@ -402,7 +401,7 @@ export default function Inbox() {
                     <p className="text-fg [overflow-wrap:anywhere]">
                       No mail matches “<bdi>{results.query}</bdi>”.
                     </p>
-                    <p className="mt-1.5 text-xs leading-relaxed">FundaOS only searches the inbox mail it has synced, which starts about a week before you linked Gmail. Look in Gmail for the rest.</p>
+                    <p className="mt-1.5 text-xs leading-relaxed">Search starts about a week before you linked Gmail. Older mail is in Gmail.</p>
                   </div>
                 )}
                 {!searchError &&
@@ -411,7 +410,7 @@ export default function Inbox() {
                       <Row e={e} on={selectedId === e.id} onOpen={() => select(e.id)} aiEnabled={aiEnabled} showPlace />
                     </div>
                   ))}
-                {!searchError && results?.more && <div className="px-8 py-4 text-xs text-subtle">These are the newest 50. Add a word to narrow it down.</div>}
+                {!searchError && results?.more && <div className="px-8 py-4 text-xs text-subtle">Newest 50 shown.</div>}
               </>
             ) : (
               <>

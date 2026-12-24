@@ -146,7 +146,7 @@ export default function Raise() {
         <div className="grid min-w-0 gap-4">
           {noMail && (
             <Card className="p-6">
-              <p className="mb-3 max-w-lg text-sm leading-relaxed text-muted">Link Gmail, and FundaOS finds your investors, the round and where each conversation stands. Until then you can add them by hand.</p>
+              <p className="mb-3 max-w-lg text-sm leading-relaxed text-muted">FundaOS finds your investors and the round in your email.</p>
               <Button variant="primary" onClick={() => navigate(settingsLink("gmail"))}>
                 Link Gmail
               </Button>
@@ -161,15 +161,13 @@ export default function Raise() {
               </Button>
             </div>
             {adding && <AddInvestor onAdd={(patch) => save(() => api.changeInvestor(patch))} onClose={() => setAdding(false)} />}
-            {open.length === 0 && <p className="px-6 pt-3 text-sm text-subtle">{scanning ? "Looking through your email…" : "No investors yet. They show up here when they write to you."}</p>}
+            {open.length === 0 && <p className="px-6 pt-3 text-sm text-subtle">{scanning ? "Looking through your email…" : "No investors yet."}</p>}
             <ul className="mt-2 px-3">
               {open.map((i) => (
                 <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
               ))}
             </ul>
-            <p className="px-6 pt-3 text-xs leading-relaxed text-subtle">
-              Ranked by how far you've got with them and how recently they wrote. It's a guide for who to call next, not a forecast.
-            </p>
+            {open.length > 0 && <p className="px-6 pt-3 text-xs text-subtle">Ranked by stage and how recently they wrote. Not a forecast.</p>}
           </Card>
           {passed.length > 0 && (
             <Card className="py-6">
@@ -235,7 +233,7 @@ export default function Raise() {
                 </p>
               )}
               <button onClick={() => navigate("/runway")} className="hit text-xs text-muted underline underline-offset-4 hover:text-fg">
-                Plan it on the runway page
+                Plan it in Runway
               </button>
             </div>
           )}

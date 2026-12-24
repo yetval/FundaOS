@@ -54,7 +54,6 @@ export function NumbersPanel({ panel, setConfig, offerUndo }: PanelProps) {
   if (numbers.length === 0) {
     return (
       <div className="h-full overflow-y-auto px-6 pb-4 pt-px">
-        <p className="mb-3 text-sm text-muted">Name a number you check every week, like orders, signups or open quotes.</p>
         <SettingsForm submit="Add number" onSubmit={add} />
       </div>
     );
@@ -335,7 +334,7 @@ function SettingsForm({
           setError(null);
         }}
         aria-label="Name"
-        placeholder="Name"
+        placeholder="Name, like Orders"
         className={cn(field, "w-full")}
       />
       <div className="flex gap-1.5">

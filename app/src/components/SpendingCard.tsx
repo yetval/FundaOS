@@ -29,12 +29,12 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
     <Card className="min-w-0 p-6">
       <CardTitle>Spending</CardTitle>
       <p className="mt-1 text-sm leading-relaxed text-muted">
-        You spent {money(m.monthly_expenses)} a month on average over the last {days} days.{" "}
+        {money(m.monthly_expenses)} a month on average, over the last {days} days.{" "}
         {trend === 0
           ? history.length < 3
-            ? "Three full months are needed to see a trend, so the forecast keeps it there."
-            : "It has been steady, so the forecast keeps it there."
-          : `It has been ${trend > 0 ? "rising" : "falling"} by about ${Math.abs(trend)}% a month, so the forecast goes to ${money(last.out)} by ${name(last.month, "long")} and stays there.`}
+            ? "Showing a trend takes three full months."
+            : "Steady, so the forecast keeps it there."
+          : `${trend > 0 ? "Rising" : "Falling"} by about ${Math.abs(trend)}% a month, so the forecast goes to ${money(last.out)} by ${name(last.month, "long")} and stays there.`}
       </p>
       {!steady && (
         <>
@@ -80,7 +80,7 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
           </span>
         ))}
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-subtle">From your Mercury transactions. Transfers between your own accounts don't count.</p>
+      <p className="mt-3 text-xs leading-relaxed text-subtle">From Mercury, without transfers between your own accounts.</p>
         </>
       )}
     </Card>

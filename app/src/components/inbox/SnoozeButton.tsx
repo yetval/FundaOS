@@ -15,7 +15,7 @@ export default function SnoozeButton({ open, setOpen, onSnooze }: { open: boolea
         onClick={() => setOpen(!open)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Hide it until later (S)"
+        title="Snooze (S)"
       >
         <Clock className="h-4 w-4" /> Snooze
       </Button>

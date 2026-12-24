@@ -135,7 +135,7 @@ export function NewBoard({ onCreate, onClose }: { onCreate: (name: string, layou
         maxLength={40}
         onChange={(e) => setName(e.target.value)}
         aria-label="Board name"
-        placeholder="Name, like Morning or Fundraising"
+        placeholder="Name"
         className={cn(fieldClass, "w-64 py-1")}
       />
       <label className="flex items-center gap-2 text-subtle">
