@@ -152,7 +152,7 @@ pnpm install
 pnpm tauri dev
 ```
 
-On the first screen, choose "I run my own FundaOS server" and enter `http://localhost:8000` with the token `dev`. Or skip the last command in step 1 and choose the sample company, and the app starts the code in `api/` itself.
+On the first screen, choose "Use my own server" and enter `http://localhost:8000` with the token `dev`. Or skip the last command in step 1 and choose the sample company, and the app starts the code in `api/` itself.
 
 Add an AI key in the app under **AI models**, or `ANTHROPIC_API_KEY=...` to the backend's environment, to turn on AI triage, drafts, the brief, ⌘K and the investor update. Without it the app still runs on simple rules so you can click through every screen.
 
@@ -200,7 +200,7 @@ node demo/setup.mjs           # creates ~/lumen-app, a small app with a real exp
 node demo/setup.mjs --reset   # undoes the fix, ready for the next run
 ```
 
-To rehearse again with every email unanswered, open Settings and press **Start the sample over**. If you run the backend yourself, stop it, delete `api/fundaos.db` and start it again. Set `DEV_USER_NAME` to your name, or replies are signed "Founder".
+To rehearse again with every email unanswered, press **Demo** at the top right and **Start the sample over**. If you run the backend yourself, stop it, delete `api/fundaos.db` and start it again. Set `DEV_USER_NAME` to your name, or replies are signed "Founder".
 
 The demo account opens on the B2B SaaS board. Runway is at the top right, beside the brief. Install Claude Code, sign in, and open it once in `~/lumen-app` to accept its folder prompt.
 

@@ -5,7 +5,7 @@ Runway, a customer's bug, an investor's question. The live fix takes too long fo
 ## Before you go on
 
 1. Reset the sample repo: `node demo/setup.mjs --reset` (leave out `--reset` the first time).
-2. In the app, press **Skip, show me the demo**, or **Demo** at the top right and **Start the sample over**. Check your name there too, since replies are signed with it. If you run the backend yourself instead: stop it, delete `api/fundaos.db`, and start it again with `DEMO_MODE=true` and `DEV_USER_NAME` set to your name. Then open the app.
+2. In the app, press **Skip, show me the demo**, or **Demo** at the top right and **Start the sample over**. Check your name in Settings too, since replies are signed with it. If you run the backend yourself instead: stop it, delete `api/fundaos.db`, and start it again with `DEMO_MODE=true` and `DEV_USER_NAME` set to your name. Then open the app.
 3. Do the fix: Inbox, Priya's email, **Fix with AI**, choose `~/lumen-app`, and approve the change. Check it with `npm run export -- brightpath` in that folder. It should write the file instead of timing out.
 4. Don't press Send on anything. Close the fix beside the email with **×**.
 5. If you set `ANTHROPIC_API_KEY`, the AI takes longer to write than this script allows. Press **Reply with the fix** on Priya's email and **Draft** on Dana's now, and read both. They're saved, so on stage you only open and send them. Without a key, the replies use fixed wording and appear at once, even with no internet.
