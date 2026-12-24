@@ -50,6 +50,8 @@ const ran = join(dir, "ran");
 writeFileSync(join(dir, "seen.mjs"), `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.argv.slice(2)));`);
 // What npm makes for a program, which PowerShell starts through cmd.
 writeFileSync(join(dir, "viacmd.cmd"), `@ECHO off\r\n"${process.execPath}" "%~dp0\\seen.mjs" %*\r\n`);
+// The other thing npm makes for it, which PowerShell picks first where scripts are allowed.
+writeFileSync(join(dir, "viaps1.ps1"), `\ufeff& '${process.execPath}' "$PSScriptRoot/seen.mjs" $args\r\n`);
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
 function type(command: string): { args: string[] | null; ran: boolean } {
@@ -67,7 +69,7 @@ function type(command: string): { args: string[] | null; ran: boolean } {
 }
 
 const programs = windows
-  ? { "a program": `& '${process.execPath}' '${join(dir, "seen.mjs")}'`, "a program from npm": `& '${join(dir, "viacmd.cmd")}'` }
+  ? { "a program": `& '${process.execPath}' '${join(dir, "seen.mjs")}'`, "a program from npm": `& '${join(dir, "viacmd.cmd")}'`, "a program from npm, as a script": `& '${join(dir, "viaps1.ps1")}'` }
   : { "a program": `'${process.execPath}' '${join(dir, "seen.mjs")}'` };
 
 for (const [name, program] of Object.entries(programs)) {
