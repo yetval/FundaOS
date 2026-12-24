@@ -6,6 +6,7 @@ from functools import lru_cache
 from typing import Any, TypeVar
 
 from anthropic import AnthropicError, APIError, APITimeoutError, AsyncAnthropic, AuthenticationError, NotFoundError, PermissionDeniedError, RateLimitError
+from anthropic.types.beta import BetaMessage
 from pydantic import BaseModel
 
 from ..config import get_settings
@@ -143,7 +144,7 @@ async def parse(system: str, prompt: str, schema: type[T], *, effort: str = "low
         if choice.provider != "anthropic":
             text = await providers.structured(choice, key, system, prompt, schema, effort=effort, timeout=timeout(), on_usage=count)
             return schema.model_validate_json(text)
-        response = await client(key).beta.messages.parse(
+        raw = await client(key).beta.messages.with_raw_response.parse(
             model=choice.model,
             max_tokens=16000,
             system=system,
@@ -151,15 +152,20 @@ async def parse(system: str, prompt: str, schema: type[T], *, effort: str = "low
             output_format=schema,
             **claude_options(choice.model, effort),
         )
+        message = BetaMessage.construct(**raw.http_response.json())
     except AIError as exc:
         if exc.kind == "refused":
             raise Refused("The model declined this request") from exc
         raise
     except ValueError as exc:  # cut off or malformed
         raise NoAnswer("Unreadable structured output") from exc
-    await count(claude_usage(response))
-    if response.stop_reason == "refusal":
+    await count(claude_usage(message))
+    if message.stop_reason == "refusal":
         raise Refused("The model declined this request")
+    try:
+        response = await raw.parse()
+    except ValueError as exc:  # cut off or malformed, and paid for all the same
+        raise NoAnswer("Unreadable structured output") from exc
     parsed = response.parsed_output
     if parsed is None:
         raise NoAnswer(f"No structured output (stop_reason={response.stop_reason})")
