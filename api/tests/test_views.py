@@ -126,7 +126,7 @@ def test_transfers_between_own_accounts_are_not_spending():
 
 def test_runway_ends_and_edges():
     assert spending.runway_months(0, 100, [], TODAY) == 0
-    assert spending.runway_months(-5, -1, [], TODAY) is None
+    assert spending.runway_months(-5, -1, [], TODAY) == 0  # overdrawn is out of cash, as in the app
     assert spending.runway_months(1000, 0, [50], TODAY) is not None  # not burning today, but will
     assert spending.runway_months(1e9, 1, [], TODAY) is None
     for day in (1, 15, 28, 31):
@@ -171,6 +171,7 @@ def test_what_the_founder_corrects_stays(client):
     by = {i["email"]: i for i in out["investors"]}
     assert by["tess@harborventures.com"]["stage"] == "committed" and out["committed"] == 300_000
     assert "ben@copperline.vc" not in by and by["new@angel.co"]["name"] == "New"
+    assert client.patch("/raise", headers=AUTH, json={"round": "none"}).json()["round"] == {"value": None, "from": None, "by": "you"}
     back = client.patch("/raise", headers=AUTH, json={"round": None, "target": None}).json()
     assert back["round"]["value"] == "Seed"
 
