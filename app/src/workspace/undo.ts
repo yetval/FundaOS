@@ -7,9 +7,13 @@ import type { Boards } from "./boards.ts";
  */
 
 export const UNDO_MS = 6000;
+/** For a whole card, board or investor, which hold more than one line. */
+export const LONG_UNDO_MS = 15_000;
 
 interface Removal {
   id: number;
+  /** When it was offered, to tell it from other changes since. */
+  at: number;
   label: string;
   /** Panels that are off the board. They can still save, and their programs keep running, until time is up. */
   panels: WorkspacePanel[];
@@ -33,15 +37,15 @@ export function subscribe(fn: () => void): () => void {
 
 export const latest = (): Removal | null => removals[removals.length - 1] ?? null;
 
-export function offer(removal: Omit<Removal, "id" | "onGone">, onGone?: (panels: WorkspacePanel[]) => void) {
+export function offer(removal: Omit<Removal, "id" | "at" | "onGone">, onGone?: (panels: WorkspacePanel[]) => void, ms = UNDO_MS) {
   const id = nextId++;
-  set([...removals, { ...removal, id, onGone }]);
+  set([...removals, { ...removal, id, at: performance.now(), onGone }]);
   setTimeout(() => {
     const gone = removals.find((r) => r.id === id);
     if (!gone) return;
     set(removals.filter((r) => r !== gone));
     onGone?.(gone.panels);
-  }, UNDO_MS);
+  }, ms);
 }
 
 /** Lets go of everything at once, for when other boards open and there is nothing to put it back on. */
@@ -51,11 +55,11 @@ export function endAll() {
   gone.forEach((r) => r.onGone?.(r.panels));
 }
 
-/** Takes the newest removal back, or returns null when its time has passed. */
-export function take(doc: Boards): Boards | null {
-  const removal = latest();
+/** Takes one removal back, the newest unless `id` names another. Null when its time has passed. */
+export function take(doc: Boards, id = latest()?.id): Boards | null {
+  const removal = removals.find((r) => r.id === id);
   if (!removal) return null;
-  set(removals.slice(0, -1));
+  set(removals.filter((r) => r !== removal));
   return removal.putBack(doc, removal.panels);
 }
 

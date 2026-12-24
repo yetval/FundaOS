@@ -3,7 +3,7 @@ import { Check, Copy, ExternalLink, Puzzle, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AppMark } from "../components/AppPicker";
-import { Bone, Button, Card, ErrorNote, fieldClass, PageHeader } from "../components/ui";
+import { Bone, Button, Card, CardTitle, ErrorNote, fieldClass, PageHeader, pickClass } from "../components/ui";
 import { api, isOffline, type Market as MarketData, type MarketItem } from "../lib/api";
 import { useDialogFocus } from "../lib/dialog";
 import { useAsync } from "../lib/useAsync";
@@ -12,17 +12,21 @@ import { installCommand, installed, isInstalled, isSkill, readable, search, unin
 import { isDesktop } from "../workspace/catalog";
 import * as terminals from "../workspace/terminals";
 
-type Item = MarketItem & { topic?: string };
+type Item = MarketItem & { topic?: string; can?: string };
 const PAGE = 24;
 const nameOf = (i: MarketItem) => (isSkill(i.id) ? readable(i.name) : i.name);
 
 /** The maker's logo. Ours are drawn on white, a GitHub picture fills the whole square. */
 function Mark({ item, className }: { item: MarketItem; className?: string }) {
-  const [failed, setFailed] = useState(false);
+  const [state, setState] = useState<"loading" | "shown" | "failed">("loading");
   if (item.logo.startsWith("data:")) return <AppMark app={item} className={cn("h-9 w-9", className)} />;
   return (
     <span aria-hidden className={cn("flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-base-3 text-subtle", className)}>
-      {failed ? <Puzzle className="h-4 w-4" /> : <img src={item.logo} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} className="h-full w-full bg-white object-cover" />}
+      {state === "failed" ? (
+        <Puzzle className="h-4 w-4" />
+      ) : (
+        <img src={item.logo} alt="" loading="lazy" draggable={false} onLoad={() => setState("shown")} onError={() => setState("failed")} className={cn("h-full w-full object-cover", state === "shown" ? "bg-white" : "opacity-0")} />
+      )}
     </span>
   );
 }
@@ -53,7 +57,7 @@ export default function Market() {
         <PageHeader title="Marketplace" />
         <div className="mx-8">
           {market.error ? (
-            <ErrorNote error={isOffline(market.error) ? "The marketplace shows up here when the server is back." : market.error} className="max-w-xl" />
+            <ErrorNote error={isOffline(market.error) ? "The marketplace shows up here when the server is back." : market.error} action={{ label: "Try again", run: () => void market.reload() }} className="max-w-xl" />
           ) : (
             <div className="appear-late grid grid-cols-3 gap-4" aria-busy="true" aria-label="Loading">
               {[0, 1, 2].map((i) => (
@@ -81,16 +85,14 @@ export default function Market() {
 
   return (
     <div className="pb-16">
-      <PageHeader title="Marketplace" subtitle="AI agents and Claude skills for your tech stack" />
+      <PageHeader title="Marketplace" />
       <div className="mx-8 grid gap-10">
+        {yours.length > 0 && (
         <section aria-labelledby="stack-title">
-          <h2 id="stack-title" className="mb-3 text-base font-medium text-fg">
-            Your tech stack
-          </h2>
-          <Card className="p-5">
-            {yours.length === 0 ? (
-              <p className="text-sm text-muted">Nothing here yet. Add an agent to use in your terminals, or a skill for Claude Code.</p>
-            ) : (
+          <div className="mb-3">
+            <CardTitle id="stack-title">Your tech stack</CardTitle>
+          </div>
+          <Card className="p-6">
               <ul className="flex flex-wrap gap-x-7 gap-y-4">
                 {yours.map((i) => (
                   <li key={i.id}>
@@ -106,16 +108,16 @@ export default function Market() {
                   </li>
                 ))}
               </ul>
-            )}
           </Card>
         </section>
+        )}
 
         {suggested.length > 0 && (
           <section aria-labelledby="for-you-title">
-            <h2 id="for-you-title" className="mb-3 text-base font-medium text-fg">
-              For you
-            </h2>
-            <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">{suggested.map((s) => card(everything.get(s.id)!, s.why))}</div>
+            <div className="mb-3">
+              <CardTitle id="for-you-title">Suggested for your role and linked apps</CardTitle>
+            </div>
+            <div className={rows}>{suggested.map((s) => card(everything.get(s.id)!, s.why))}</div>
           </section>
         )}
 
@@ -131,7 +133,7 @@ export default function Market() {
                     setParams(k === "agents" ? { show: "agents" } : {}, { replace: true });
                     setShown(PAGE);
                   }}
-                  className={cn("rounded-lg px-3 py-1.5 text-sm font-medium transition-colors", kind === k ? "bg-base-3 text-fg" : "text-subtle hover:text-fg")}
+                  className={cn("rounded-lg px-3 py-1.5 text-sm font-medium transition-colors", pickClass(kind === k))}
                 >
                   {k === "skills" ? "Claude skills" : "AI agents"} <span className="tabular font-normal text-subtle">{k === "skills" ? m.skills.length : m.agents.length}</span>
                 </button>
@@ -170,7 +172,7 @@ export default function Market() {
           {found.length === 0 ? (
             <p className="text-sm text-muted">Nothing matches that.</p>
           ) : (
-            <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">{found.slice(0, shown).map((i) => card(i))}</div>
+            <div className={rows}>{found.slice(0, shown).map((i) => card(i))}</div>
           )}
           {found.length > shown && (
             <Button className="mt-5" onClick={() => setShown(shown + PAGE)}>
@@ -203,9 +205,12 @@ function stateOf(i: Item, m: MarketData, here: Installed | null): State {
 
 const STATE = { installed: "Installed", stack: "In your stack", waiting: "Not installed yet" };
 
+/** One surface with rows in it, like the list of cards on Home. */
+const rows = "grid grid-cols-2 gap-1 rounded-2xl bg-base-2 p-2 xl:grid-cols-3";
+
 function ItemCard({ item, why, state, onOpen }: { item: Item; why?: string; state: State; onOpen: () => void }) {
   return (
-    <button onClick={onOpen} className="flex min-w-0 flex-col gap-3 rounded-2xl bg-base-2 p-5 text-left transition-colors duration-150 hover:bg-base-3">
+    <button onClick={onOpen} className="flex min-w-0 flex-col gap-2 rounded-xl p-4 text-left transition-colors duration-150 hover:bg-base-3">
       <span className="flex w-full items-center gap-3">
         <Mark item={item} />
         <span className="min-w-0 flex-1">
@@ -220,7 +225,8 @@ function ItemCard({ item, why, state, onOpen }: { item: Item; why?: string; stat
           </span>
         )}
       </span>
-      <span className="line-clamp-2 text-sm leading-relaxed text-muted">{why ?? item.about}</span>
+      <span className="line-clamp-2 pl-12 text-xs text-muted">{why ?? item.about}</span>
+      {item.can && <span className="pl-12 text-xs text-subtle">Can also {item.can}</span>}
     </button>
   );
 }
@@ -362,7 +368,10 @@ function Details({
           </button>
         </div>
 
-        <p className="selectable text-sm leading-relaxed text-muted">{item.about}</p>
+        <div className="selectable text-sm leading-relaxed text-muted">
+          <p>{item.about}</p>
+          {item.can && <p className="mt-2 text-fg">By its own description, it can {item.can}, not only read.</p>}
+        </div>
 
         {there ? (
           <p className="text-sm leading-relaxed text-muted">
@@ -376,7 +385,7 @@ function Details({
                 {!desktop && (
                   <button
                     onClick={() => void navigator.clipboard.writeText(command).then(() => setCopied(true))}
-                    className="flex items-center gap-1 rounded text-muted hover:text-fg"
+                    className="hit flex items-center gap-1 rounded text-muted hover:text-fg"
                   >
                     <Copy className="h-3 w-3" /> {copied ? "Copied" : "Copy"}
                   </button>

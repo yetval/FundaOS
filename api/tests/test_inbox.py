@@ -333,7 +333,7 @@ async def test_an_investor_update_pressed_twice_goes_out_once(client, monkeypatc
     from app.integrations import gmail
 
     u = client.post("/updates/generate", headers=AUTH).json()
-    client.patch(f"/updates/{u['id']}", headers=AUTH, json={"recipients": ["x@vc.com"]})
+    client.patch(f"/updates/{u['id']}", headers=AUTH, json={"recipients": ["x@vc.com"], "body": "MRR is up."})
     sent = []
 
     async def slow(*_, **kw):
@@ -358,3 +358,98 @@ def test_reply_goes_where_the_sender_asked(client, add, monkeypatch):
     assert client.get(f"/inbox/{i}", headers=AUTH).json()["reply_to"] == "customer@x.co"
     assert client.post(f"/inbox/{i}/send", json={"body": "Hi"}, headers=AUTH).status_code == 200
     assert sent == ["customer@x.co"]
+
+
+# ---- sorting without AI
+
+
+def sorted_as(subject="Hello", body="", sender="ana@x.com", investors=()):
+    item = inbox.heuristic_lane(Email(id="h", from_email=sender, subject=subject, body=body), investors)
+    return item.lane, item.reason
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "You can download the app here", "A countdown to launch", "Here is what happened today", "Can we sit down next week?",
+        "This is not urgent", "We are down to two vendors", "I'm down for lunch", "No deadline on this",
+    ],
+)
+def test_ordinary_words_do_not_make_mail_urgent(text):
+    assert sorted_as(text) == sorted_as(body=text) == ("reply", "A person wrote to you")
+
+
+@pytest.mark.parametrize(
+    "text,said",
+    [
+        ("There is an outage", "outage"), ("The site is down", "is down"), ("API down since noon", "API down"), ("URGENT: invoice", "URGENT"),
+        ("Need this today please", "Need this today"), ("Can you answer before\nThursday?", "before Thursday"), ("The export failed", "failed"),
+    ],
+)
+def test_the_reason_names_the_words_that_made_it_urgent(text, said):
+    assert sorted_as(body=text) == ("urgent", f'Says "{said}"')
+
+
+@pytest.mark.parametrize("sender", ["no-reply@a.co", "marketing@a.co", "product-updates@a.co", "news@a.co", "hello@notifications.a.co", "do_not_reply@a.co"])
+def test_automated_senders_need_no_reply(sender):
+    assert sorted_as("Final hours, deadline tonight", sender=sender) == ("fyi", "Automated sender")
+
+
+@pytest.mark.parametrize("sender", ["newsom@a.co", "ana@newsroom.co", "ana@mail.utoronto.ca", "updike@a.co"])
+def test_people_with_similar_addresses_are_people(sender):
+    assert sorted_as(sender=sender)[0] == "reply"
+
+
+@pytest.mark.parametrize("footer", ["Unsubscribe", "Terms | Unsubscribe", "To unsubscribe, click here", "You are receiving this email because you signed up", "Manage your email preferences", "View in browser"])
+def test_mail_to_a_list_is_never_urgent(footer):
+    assert sorted_as("Deadline: the sale ends", f"Our server is down.\n\n{footer}") == ("fyi", "Sent to a mailing list")
+
+
+def test_a_customer_asking_about_a_list_is_a_person():
+    for body in ("How do I unsubscribe from the Pro plan?", "I can't view this in the browser", "I tried to unsubscribe my team and it didn't work"):
+        assert sorted_as(body=body)[0] == "reply", body
+    # Their reply carries the founder's own newsletter below it, with its footer and its words.
+    quoted = "Love it, thanks!\n\nOn Tue, Dec 22, 2026 at 9:00 AM Lumen <hi@lumen.co> wrote:\n> The outage is over\n> Unsubscribe"
+    assert sorted_as(body=quoted) == ("reply", "A person wrote to you")
+
+
+def test_an_investor_is_named_as_one():
+    known = ["Dana@Northside.vc"]
+    assert sorted_as(sender="dana@northside.vc", investors=known) == ("reply", "On your investor list")
+    assert sorted_as("Numbers before Thursday?", "Unsubscribe", "dana@northside.vc", known) == ("urgent", 'On your investor list. Says "before Thursday"')
+
+
+def test_the_sample_is_sorted_as_the_pitch_needs(client):
+    from app.integrations.demo import demo_emails
+
+    lanes = {e.id: inbox.heuristic_lane(Email(id=e.id, from_email=e.from_email, subject=e.subject, body=e.body)).lane for e in demo_emails()}
+    assert lanes == {"demo-1": "urgent", "demo-2": "urgent", "demo-3": "reply", "demo-4": "reply", "demo-5": "fyi", "demo-6": "fyi"}
+
+
+def test_sorting_hostile_mail_is_quick():
+    import time
+
+    began = time.perf_counter()
+    for body in ("\n" * 20000, "|" * 20000, "On a " * 4000, ("On " + "x" * 190 + "\n") * 100, "-" * 20000, "to unsubscribe " * 1300, " " * 20000):
+        sorted_as(body=body)
+    assert time.perf_counter() - began < 0.5
+
+
+# ---- what a draft was made from
+
+
+def test_sources_go_when_the_text_is_rewritten(client, add):
+    i = add(draft="MRR is $5", draft_sources=["Stripe"], status="drafted")
+    sources = lambda **change: patch(client, i, **change).json()["draft_sources"]  # noqa: E731
+    assert sources(draft="MRR is $5") == ["Stripe"] and sources(status="new") == ["Stripe"]
+    # A shorter version by the AI still rests on the same numbers, and the app says so.
+    assert sources(draft="MRR: $5", draft_sources=["Stripe"]) == ["Stripe"]
+    assert sources(draft="Call me") == []
+    # Sources alone change nothing.
+    assert sources(draft_sources=["Stripe"]) == []
+
+
+def test_numbers_in_a_fixed_reply_carry_their_date(client):
+    client.post("/inbox/sync", headers=AUTH)
+    out = client.post("/inbox/demo-2/draft", headers=AUTH).json()["draft"]
+    assert "as of " in out and "today" not in out

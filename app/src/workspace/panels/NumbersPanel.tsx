@@ -23,7 +23,7 @@ import {
 import type { PanelProps } from "./types";
 
 const field =
-  "h-7 min-w-0 rounded-md bg-base-3 px-2 text-sm text-fg outline-none placeholder:text-subtle focus:ring-1 focus:ring-[rgb(var(--ring))]";
+  "h-7 min-w-0 rounded-md border border-edge bg-transparent px-2 text-sm text-fg outline-none placeholder:text-subtle focus:ring-1 focus:ring-[rgb(var(--ring))]";
 const quiet = "rounded-md px-2 py-1 text-xs text-subtle hover:bg-base-3 hover:text-fg";
 const solid = "rounded-md bg-base-3 px-2.5 py-1 text-xs font-medium text-fg hover:bg-base-4";
 
@@ -62,7 +62,7 @@ export function NumbersPanel({ panel, setConfig, offerUndo }: PanelProps) {
 
   return (
     <div ref={scroller} tabIndex={-1} className="h-full overflow-y-auto px-6 pb-4 pt-px outline-none">
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-6 gap-y-6">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-6 gap-y-6">
         {numbers.map((n) => (
           <NumberTile
             key={n.id}
@@ -279,7 +279,7 @@ function ValueForm({
         replaces && (
           <p className="mt-1 text-xs text-subtle">
             Replaces the value from {shortDate(date)}.{" "}
-            <button type="button" onClick={() => onRemove(date)} className="text-muted underline underline-offset-2 hover:text-fg">
+            <button type="button" onClick={() => onRemove(date)} className="hit text-muted underline underline-offset-2 hover:text-fg">
               Remove it
             </button>
           </p>

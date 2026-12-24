@@ -2,8 +2,10 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUp, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { TeamMember } from "../lib/api";
+import { useNavigate } from "react-router-dom";
 import { useApp } from "../lib/app";
 import { useDialogFocus } from "../lib/dialog";
+import { canLookUp } from "../lib/lookup";
 import { roleDef, roleOf } from "../workspace/roles";
 import AiKeyNote from "./AiKeyNote";
 import RichText from "./RichText";
@@ -14,6 +16,7 @@ const credits = (team: TeamMember[]) => [...new Set(team.map((t) => `${t.name} $
 /** The conversation opens over the page, centered, where ⌘K left off. */
 export default function AskOverlay() {
   const { chatOpen, setChatOpen, chat, asking, ask, resetChat, me, held, setHeld } = useApp();
+  const navigate = useNavigate();
   const [input, setInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -42,7 +45,9 @@ export default function AskOverlay() {
   }, [chatOpen, setChatOpen]);
 
   const aiOn = me?.server?.ai_enabled;
-  const needsKey = <AiKeyNote what="Answers" onLeave={() => setChatOpen(false)} />;
+  const needsKey = (what: string) => <AiKeyNote what={what} onLeave={() => setChatOpen(false)} />;
+  // Without AI, only what the data answers by itself is offered.
+  const offered = roleDef(roleOf(me)).questions.filter((q) => aiOn || canLookUp(q));
 
   function send() {
     const text = input.trim();
@@ -93,10 +98,10 @@ export default function AskOverlay() {
               {chat.length === 0 && (
                 <div>
                   <p className="text-sm text-muted">
-                    {aiOn ? "Try one of these, or type your own question below." : needsKey}
+                    {aiOn ? "Try one of these, or type your own question below." : <>These can be looked up in your data. {needsKey("Other questions")}</>}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {roleDef(roleOf(me)).questions.map((s) => (
+                    {offered.map((s) => (
                       <button
                         key={s}
                         onClick={() => void ask(s)}
@@ -117,11 +122,29 @@ export default function AskOverlay() {
                     </div>
                   ) : (
                     <div key={i} className="selectable text-sm leading-relaxed text-muted">
-                      {msg.needsKey ? needsKey : <RichText text={msg.content} />}
-                      {msg.sources && msg.sources.length > 0 && (
+                      {msg.needsKey ? needsKey("Questions like this one") : msg.lookedUp ? <p>{msg.content}</p> : <RichText text={msg.content} />}
+                      {msg.lookedUp && (
+                        <button
+                          onClick={() => {
+                            setChatOpen(false);
+                            navigate(msg.lookedUp!.to);
+                          }}
+                          className="hit mt-2 block text-fg underline underline-offset-4 hover:no-underline"
+                        >
+                          {msg.lookedUp.label}
+                        </button>
+                      )}
+                      {msg.lookedUp ? (
                         <div className="mt-2 text-xs text-subtle">
-                          Sources: <span className="text-muted">{msg.sources.join(", ")}</span>
+                          Looked up, not written by AI.{msg.sources?.length ? ` Source: ${msg.sources.join(", ")}.` : ""}
                         </div>
+                      ) : (
+                        msg.sources &&
+                        msg.sources.length > 0 && (
+                          <div className="mt-2 text-xs text-subtle">
+                            Sources: <span className="text-muted">{msg.sources.join(", ")}</span>
+                          </div>
+                        )
                       )}
                       {msg.team && msg.team.length > 0 && <div className="mt-1 text-xs text-subtle">Answered by {credits(msg.team)}</div>}
                     </div>
@@ -139,7 +162,7 @@ export default function AskOverlay() {
             </div>
 
             <div className="shrink-0 border-t border-base p-3">
-              <div className="flex items-end gap-2 rounded-lg border border-base bg-base px-3 py-2 focus-within:border-[rgb(var(--accent))]">
+              <div className="flex items-end gap-2 rounded-lg border border-edge px-3 py-2 focus-within:border-[rgb(var(--accent))]">
                 <textarea
                   ref={inputRef}
                   value={input}

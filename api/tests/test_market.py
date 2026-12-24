@@ -39,6 +39,15 @@ def test_suggestions_exist_and_fit_the_role():
     assert len(pick("engineer", market.FOR_APPS)) == market.MOST
 
 
+def test_a_card_says_what_a_skill_can_change_and_never_guesses(client):
+    can = {s["name"]: s["can"] for s in client.get("/market", headers=AUTH).json()["skills"]}
+    assert can["intuit-quickbooks"] == "change payroll" and can["postiz"] == "publish posts" and can["resend"] == "send email"
+    assert can["github"] == "change your issues" and can["hubspot-sales"] == "change your contacts"
+    # These only say they read, look things up, or work on code here.
+    for name in ("circleback", "carta-cap-table", "context7", "sentry", "slack", "legalzoom", "stripe", "frontend-design", "code-review", "mcp-apps"):
+        assert can[name] == "", name
+
+
 def test_the_stack_is_kept_and_only_takes_what_is_in_the_marketplace(client, stack):
     assert stack("codex").json() == {"stack": ["codex"]}
     assert stack("codex").json() == {"stack": ["codex"]}

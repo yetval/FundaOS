@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
@@ -130,6 +130,8 @@ async def fix_prompt(email_id: str, user: User = Depends(current_user), db: Asyn
 
 class EmailPatch(BaseModel):
     draft: str | None = Field(None, max_length=20000)
+    # What the text is based on. Left out for text the founder typed.
+    draft_sources: list[Annotated[str, Field(max_length=200)]] | None = Field(None, max_length=50)
     status: Literal["new", "drafted", "archived"] | None = None
     lane: Literal["urgent", "reply", "fyi"] | None = None
     snoozed_until: AwareDatetime | None = None
@@ -140,8 +142,12 @@ async def patch_email(email_id: str, patch: EmailPatch, user: User = Depends(cur
     e = await _get(db, user, email_id)
     changes = patch.model_dump(exclude_unset=True)
     if e.status == "sent":  # a late Done, Undo or autosave must not reopen it or change what was sent
-        for key in ("status", "draft", "snoozed_until"):
+        for key in ("status", "draft", "draft_sources", "snoozed_until"):
             changes.pop(key, None)
+    sources = changes.pop("draft_sources", None)
+    if "draft" in changes and changes["draft"] != e.draft:
+        # Rewritten by hand, the text no longer rests on what the draft was made from.
+        e.draft_sources = sources or []
     for key, value in changes.items():
         setattr(e, key, value)
     if "status" in changes:

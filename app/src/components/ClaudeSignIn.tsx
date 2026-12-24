@@ -93,7 +93,7 @@ export default function ClaudeSignIn({ logo, command, check, onClose }: { logo: 
           <div className="mb-1.5 flex items-center justify-between text-xs text-subtle">
             {desktop ? "This runs on your computer. It gets Anthropic's ant tool first, if you don't have it" : "Run this in a terminal on this computer"}
             {!desktop && (
-              <button type="button" onClick={() => void navigator.clipboard.writeText(command).then(() => setCopied(true))} className="flex items-center gap-1 text-muted hover:text-fg">
+              <button type="button" onClick={() => void navigator.clipboard.writeText(command).then(() => setCopied(true))} className="hit flex items-center gap-1 text-muted hover:text-fg">
                 <Copy className="h-3 w-3" /> {copied ? "Copied" : "Copy"}
               </button>
             )}

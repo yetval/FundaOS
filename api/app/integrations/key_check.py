@@ -25,7 +25,23 @@ READS = {
 }
 
 
-async def _read(name: str, key: str) -> None:
+# What a classic GitHub token can do beyond reading. Fine-grained tokens don't say what they may do.
+_GITHUB_WRITES = {"repo", "public_repo", "repo_deployment", "workflow", "delete_repo", "gist", "user", "project", "codespace"}
+
+
+def _too_much(name: str, key: str, scopes: str) -> str:
+    """Said before the key is saved, when it shows that it can do more than read. "" when it doesn't show."""
+    if name == "STRIPE_API_KEY" and key.startswith("sk_") and not key.startswith("sk_test_"):
+        return "This is a full-access key. Whoever has it can move money. FundaOS only reads, so a restricted key is enough."
+    if name == "GITHUB_TOKEN":
+        writes = [s for s in (part.strip() for part in scopes.split(",")) if s in _GITHUB_WRITES or s.startswith(("admin:", "write:", "delete:"))]
+        if writes:
+            return f"This token can also change things on GitHub ({', '.join(writes[:4])}). FundaOS only reads, so a fine-grained, read-only token is enough."
+    return ""
+
+
+async def _read(name: str, key: str) -> str:
+    """One read with the key. The answer says when it can do more than FundaOS needs."""
     label, url, access = READS[name]
     if not key.isascii() or not key.isprintable():
         raise Rejected("That doesn't look like a key. Copy it again.")
@@ -41,6 +57,7 @@ async def _read(name: str, key: str) -> None:
         raise Rejected(f"{label} knows this key, but it isn't allowed to read enough. {access}")
     if resp.status_code >= 400:
         raise Unreachable(f"{label} isn't answering right now.")
+    return _too_much(name, key, resp.headers.get("x-oauth-scopes", ""))
 
 
 async def _gmail(address: str, password: str) -> None:
@@ -49,16 +66,18 @@ async def _gmail(address: str, password: str) -> None:
 
 async def _result(work: Any) -> dict[str, str]:
     try:
-        await work
+        warning = await work
     except Rejected as exc:
         return {"status": "rejected", "detail": str(exc)}
     except ProviderError as exc:
         return {"status": "unchecked", "detail": str(exc)}
-    return {"status": "ok", "detail": ""}
+    return {"status": "ok", "detail": "", **({"warning": warning} if warning else {})}
 
 
 async def check(values: dict[KeyName, str]) -> dict[str, dict[str, str]]:
-    """A result for each name: ok, rejected (with the reason), or unchecked (no answer, so nothing is known)."""
+    """A result for each name: ok, rejected (with the reason), or unchecked (no answer, so nothing is known).
+
+    `warning` comes with a key that can do more than read."""
     values = {k: v.strip() for k, v in values.items() if v.strip()}  # type: ignore[misc]
     settings = get_settings()
     if settings.demo_mode:  # the sample company never calls anyone
@@ -79,4 +98,8 @@ async def check(values: dict[KeyName, str]) -> dict[str, dict[str, str]]:
         else:
             out["GMAIL_ADDRESS"] = {"status": "rejected", "detail": "Add the Gmail address this app password is for."}
     results = await asyncio.gather(*(_result(job) for job in jobs.values()))
-    return {**out, **dict(zip(jobs, results, strict=True))}
+    out |= dict(zip(jobs, results, strict=True))
+    for name, result in out.items():  # a key says some of it by itself, so this also works offline
+        if result["status"] == "unchecked" and (warning := _too_much(name, values.get(name, ""), "")):
+            result["warning"] = warning
+    return out

@@ -32,6 +32,14 @@ Keep it under 300 words, confident and plain. Sign with the founder's first name
 subject: "<Company> update: <Month Year>"."""
 
 
+# What only the founder can write. The app counts the ones left, by the same words (app/src/lib/updates.ts).
+PROMPTS = {"Shipped": "[Reword these for investors]", "What went well": "[Two or three wins]", "What was hard": "[One or two honest lines]", "Where you can help": "[One specific ask]"}
+
+
+def unfilled(body: str) -> list[str]:
+    return [p for p in PROMPTS.values() if p in body]
+
+
 def period_label(now: datetime | None = None) -> str:
     return (now or datetime.now(timezone.utc)).strftime("%B %Y")
 
@@ -101,10 +109,11 @@ async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
         if numbers:
             lines += ["\nMetrics", *numbers]
         shipped = [p["title"] for r in (code or {}).get("repos", []) for p in r["merged_pull_requests"]]
-        if shipped:
-            lines += ["\nShipped", *(f"- {title}" for title in shipped[:5])]
-        if not numbers and not shipped:
-            lines += ["\nWhat went well\n[Two or three wins]", "\nWhat was hard\n[One or two honest lines]", "\nWhere you can help\n[One specific ask]"]
+        for title, prompt in PROMPTS.items():
+            if title != "Shipped":
+                lines.append(f"\n{title}\n{prompt}")
+            elif shipped:  # pull request titles are written for engineers, so they are a start and not the text
+                lines += [f"\n{title}", prompt, *(f"- {name}" for name in shipped[:5])]
         lines.append(f"\nThanks,\n{(user.name or '').split(' ')[0]}")
         draft = UpdateDraft(subject=f"{user.company_name or 'Company'} update: {data['period']}", body="\n".join(lines))
     update = InvestorUpdate(
@@ -124,6 +133,10 @@ async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
 _sending: set[int] = set()
 
 
+def is_sending(update: InvestorUpdate) -> bool:
+    return update.id in _sending
+
+
 async def send(db: AsyncSession, user: User, update: InvestorUpdate) -> InvestorUpdate:
     if update.id in _sending:
         raise AlreadySent("This update is already being sent")
@@ -141,6 +154,8 @@ async def _send(db: AsyncSession, user: User, update: InvestorUpdate) -> Investo
     recipients = gmail.valid_addresses(update.recipients or [])
     if not recipients:
         raise ValueError("Add at least one investor email address")
+    if left := unfilled(update.body):
+        raise ValueError(f"Fill in or delete {' and '.join(left)} first")
     await gmail.send_new(user.id, to=recipients, subject=update.subject, body=update.body)
     update.status = "sent"
     update.sent_at = datetime.now(timezone.utc)

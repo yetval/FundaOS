@@ -1,0 +1,151 @@
+import { useEffect, useState } from "react";
+import { api, type StoredData } from "../lib/api";
+import { useApp } from "../lib/app";
+import * as cache from "../lib/cache";
+import { useAsync } from "../lib/useAsync";
+import { apiUrl, localServer, saveKeys, usingLocal, type ServerKey } from "../lib/server";
+import { saver } from "../workspace/saver";
+import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
+
+const KEY_OF: Record<ServerKey, string> = {
+  ANTHROPIC_API_KEY: "Anthropic",
+  STRIPE_API_KEY: "Stripe",
+  MERCURY_API_TOKEN: "Mercury",
+  GITHUB_TOKEN: "GitHub",
+  GMAIL_ADDRESS: "Gmail",
+  GMAIL_APP_PASSWORD: "Gmail",
+  CALENDAR_ICS_URL: "Google Calendar",
+};
+const WORD = "delete";
+
+const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? ""));
+const count = (n: number, one: string, many = `${one}s`) => (n ? [`${n.toLocaleString()} ${n === 1 ? one : many}`] : []);
+const kept = (d: StoredData) => list([...count(d.emails, "email"), ...count(d.briefs, "brief"), ...count(d.updates, "investor update"), ...count(d.sites, "watched site"), "your boards", "notes", "runway plan", "raise", "company details"]);
+
+/** What is kept and where, and the way to delete it. */
+export default function YourData() {
+  const { me } = useApp();
+  const stored = useAsync("my-data", () => api.myData());
+  const linked = useAsync("connections", () => api.connections());
+  const [asking, setAsking] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<Error | null>(null);
+  const local = usingLocal();
+  const d = stored.data;
+
+  // Linking or unlinking an app above clears what was loaded.
+  const lost = !d && !stored.loading && !stored.error;
+  useEffect(() => {
+    if (!lost) return;
+    void stored.reload();
+    void linked.reload();
+  }, [lost]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!d) return stored.error ? <ErrorNote error={stored.error} action={{ label: "Try again", run: () => void stored.reload() }} /> : <Spinner />;
+
+  const keysHere = local ? localServer().keys : [];
+  const access = [...new Set([...d.access, ...keysHere.map((k) => KEY_OF[k])])].sort();
+
+  async function deleteMail() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { deleted } = await api.deleteMyMail();
+      setNote(`${deleted.toLocaleString()} stored ${deleted === 1 ? "email" : "emails"} deleted.`);
+      cache.clear(); // the inbox and the brief on screen came from it
+    } catch (e) {
+      setError(e as Error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteAll() {
+    setBusy(true);
+    setError(null);
+    let keysGone = false;
+    try {
+      // The keys go first. With them, the server would fetch the mail again.
+      if (keysHere.length) await saveKeys(Object.fromEntries(keysHere.map((k) => [k, ""])));
+      keysGone = keysHere.length > 0;
+      await api.deleteMe();
+      if (me) {
+        saver.forget(me.id);
+        localStorage.removeItem(`fundaos.media.${me.id}`);
+      }
+      localStorage.removeItem("fundaos.fixes");
+      window.location.hash = "#/";
+      window.location.reload();
+    } catch (e) {
+      setError(keysGone ? new Error(`Your keys are deleted, but the rest isn't yet. ${(e as Error).message}`) : (e as Error));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="text-sm leading-relaxed text-muted">
+      <p className="max-w-[65ch]">
+        {local ? "On this computer" : d.file ? "On the computer your FundaOS server runs on" : `On your FundaOS server, ${apiUrl()}`}
+        {d.file && (
+          <>
+            , in <span className="selectable font-mono text-xs text-fg [overflow-wrap:anywhere]">{d.file}</span>
+          </>
+        )}
+        . It holds {kept(d)}.
+      </p>
+      {me?.server?.demo_mode ? (
+        <p className="mt-2 text-subtle">All of it is made up.{local && " To begin again, start the sample over under Server."}</p>
+      ) : asking ? (
+        <form
+          className="mt-4"
+          onKeyDown={(e) => e.key === "Escape" && !busy && setAsking(false)}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (typed.trim().toLowerCase() === WORD) void deleteAll();
+          }}
+        >
+          <p className="text-fg">This deletes {kept(d)}, for this account only. It can't be undone.</p>
+          {access.length > 0 && <p className="mt-2">Your saved keys and sign-ins go too: {list(access)}. A key you pasted keeps working elsewhere until you revoke it where you made it.</p>}
+          <p className="mt-2">Nothing changes in the apps themselves. FundaOS then starts empty, with setup.</p>
+          <label className="mt-4 block text-xs text-subtle">
+            Type {WORD} to confirm
+            <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} className={`${fieldClass} mt-1.5 block max-w-52`} />
+          </label>
+          <div className="mt-3 flex gap-2">
+            <Button type="submit" loading={busy} disabled={typed.trim().toLowerCase() !== WORD} className="text-bad">
+              Delete everything
+            </Button>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => setAsking(false)}>
+              Keep it
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {/* While Gmail is linked, the next sync would bring it back. */}
+          {d.emails > 0 && linked.data?.providers.gmail.connected === false && (
+            <Button onClick={() => void deleteMail()} loading={busy}>
+              Delete the stored mail
+            </Button>
+          )}
+          <Button
+            onClick={() => {
+              setTyped("");
+              setAsking(true);
+            }}
+            disabled={busy}
+            className="text-bad"
+          >
+            Delete everything stored here
+          </Button>
+        </div>
+      )}
+      <p role="status" className="mt-2 text-xs">
+        {note}
+      </p>
+      <ErrorNote error={error} className="mt-3" />
+    </div>
+  );
+}

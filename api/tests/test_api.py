@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
 
 import anthropic
 import httpx
@@ -7,8 +8,10 @@ import pytest
 from app.agent import llm
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import Email
+from app.models import Check, Email, Incident, Monitor, User
 from app.services import inbox as inbox_service
+from app.services import uptime
+from app.services.updates import PROMPTS, unfilled
 from tests.conftest import AUTH
 
 
@@ -95,7 +98,67 @@ def test_systems(client):
     assert len(data["incidents"]) == 1
     inc = client.get(f"/systems/incidents/{data['incidents'][0]['id']}", headers=AUTH).json()
     assert len(inc["log"]) == 5
+    assert "UTC" not in inc["summary"] and " AM" not in inc["summary"]  # the app shows the time, on the founder's own clock
+    api = data["monitors"][1]
+    assert 99 < api["uptime_24h"] < 100 and 1430 <= api["watched_24h_minutes"] <= 1441
+    assert data["monitors"][0]["uptime_24h"] == 100
     assert client.post("/systems/monitors", headers=AUTH, json={"name": "x", "url": "ftp://nope"}).status_code == 400
+
+
+def test_a_good_explanation_is_not_replaced_by_a_plain_one(client):
+    id = client.get("/systems", headers=AUTH).json()["incidents"][0]["id"]
+    before = client.get(f"/systems/incidents/{id}", headers=AUTH).json()["summary"]
+    assert client.post(f"/systems/incidents/{id}/summarize", headers=AUTH).json()["summary"] == before
+    assert client.patch(f"/systems/incidents/{id}", headers=AUTH, json={"summary": "Mine"}).json()["summary"] == "Mine"
+    assert client.patch(f"/systems/incidents/{id}", headers=AUTH, json={"summary": before}).json()["summary"] == before
+    assert client.patch(f"/systems/incidents/{id}", headers=AUTH, json={"summary": ""}).status_code == 422
+    assert client.patch("/systems/incidents/9999", headers=AUTH, json={"summary": "x"}).status_code == 404
+
+
+async def test_uptime_counts_outages_and_only_the_time_somebody_was_looking(client):
+    client.get("/me", headers=AUTH)
+    now = datetime.now(timezone.utc)
+    ago = lambda **kw: now - timedelta(**kw)  # noqa: E731
+    async with SessionLocal() as db:
+        m = Monitor(user_id="founder", name="x", url="https://x.example")
+        db.add(m)
+        await db.flush()
+        assert await uptime.uptime(db, m.id) == (None, 0)
+        db.add(Check(monitor_id=m.id, checked_at=ago(minutes=60), ok=True))
+        await db.flush()
+        assert await uptime.uptime(db, m.id) == (None, 0)  # one look says nothing about a day
+        db.add_all(Check(monitor_id=m.id, checked_at=ago(minutes=n), ok=True) for n in range(0, 60))
+        # Yesterday evening's hour, and nobody looking in between.
+        db.add_all(Check(monitor_id=m.id, checked_at=ago(hours=20, minutes=n), ok=True) for n in range(0, 61))
+        await db.flush()
+        assert await uptime.uptime(db, m.id) == (100, 120)
+        # Down for 12 minutes, though every raw check that is left says up.
+        db.add(Incident(user_id="founder", monitor_id=m.id, started_at=ago(minutes=30), resolved_at=ago(minutes=18), log=[]))
+        await db.flush()
+        assert await uptime.uptime(db, m.id) == (90, 120)
+        db.add(Incident(user_id="founder", monitor_id=m.id, started_at=ago(seconds=1), resolved_at=now, log=[]))
+        await db.flush()
+        assert (await uptime.uptime(db, m.id))[0] < 90
+        await db.rollback()
+
+
+async def test_an_explanation_from_during_the_outage_hears_how_it_ended(client):
+    client.get("/me", headers=AUTH)
+    started = datetime.now(timezone.utc) - timedelta(minutes=9)
+    async with SessionLocal() as db:
+        user = await db.get(User, "founder")
+        m = Monitor(user_id="founder", name="Shop", url="https://x.example")
+        db.add(m)
+        await db.flush()
+        texts = []
+        for summary in (None, "The database is full."):
+            i = Incident(user_id="founder", monitor_id=m.id, started_at=started, cause="HTTP 500", summary=summary, log=[])
+            db.add(i)
+            await uptime.summarize_incident(db, user, i)
+            i.resolved_at = started + timedelta(minutes=9)
+            texts.append((await uptime.summarize_recovery(db, user, i)).summary)
+        assert texts == ["Shop failed for about 9 minutes. First error: HTTP 500.", "The database is full. It came back up after about 9 minutes."]
+    client.delete(f"/systems/monitors/{m.id}", headers=AUTH)
 
 
 def test_brief_fallback(client):
@@ -114,6 +177,10 @@ def test_investor_update_flow(client):
     assert u["status"] == "draft" and "MRR" in u["body"]
     u = client.patch(f"/updates/{u['id']}", headers=AUTH, json={"recipients": ["x@vc.com", "junk"]}).json()
     assert u["recipients"] == ["x@vc.com"]
+    # The template's open questions never reach an investor.
+    refused = client.post(f"/updates/{u['id']}/send", headers=AUTH)
+    assert refused.status_code == 400 and "[One specific ask]" in refused.json()["detail"]
+    client.patch(f"/updates/{u['id']}", headers=AUTH, json={"body": "MRR is up. We'd love an intro to Acme."})
     sent = client.post(f"/updates/{u['id']}/send", headers=AUTH).json()
     assert sent["status"] == "sent"
 
@@ -353,5 +420,7 @@ async def test_triage_falls_back_and_picks_up_unsorted_mail(client, broken_ai):
 
 def test_plain_investor_update_has_no_empty_bullets(client):
     body = client.post("/updates/generate", headers=AUTH).json()["body"]
-    assert "Raise CSV export timeout" in body
+    # Pull request titles are only a start: the update can't go out before the founder reworded them.
+    assert "Shipped\n[Reword these for investors]\n- Raise CSV export timeout" in body
+    assert unfilled(body) == list(PROMPTS.values())
     assert not [line for line in body.splitlines() if line.strip() == "-"]

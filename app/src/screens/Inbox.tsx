@@ -3,22 +3,25 @@ import { Clock, PenLine, RefreshCw, Search, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import EmailDetail from "../components/inbox/EmailDetail";
+import { focusIsFree, focusReply } from "../components/inbox/focusReply";
+import Problem from "../components/inbox/Problem";
 import { useSearch } from "../components/inbox/useSearch";
-import { Bone, Button, ErrorNote, Kbd, PageHeader } from "../components/ui";
+import Waiting, { Cleared } from "../components/inbox/Waiting";
+import { Bone, Button, Kbd, PageHeader } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { ApiError, isOffline, type EmailSummary, type Lane, type SideView } from "../lib/api";
 import { useApp } from "../lib/app";
-import { changeEmail, fetchEmail, loadInbox, loadMail, placeOf, refreshMail, syncInbox, takeOut, useInbox, useMail, warmEmail, type EmailChange, type Place } from "../lib/inbox";
+import { changeEmail, fetchEmail, loadInbox, loadMail, placeOf, refreshMail, syncInbox, takeOut, useDraftState, useInbox, useMail, warmEmail, type EmailChange, type Place } from "../lib/inbox";
 import { useKeys } from "../lib/keys";
 import { useReconnect } from "../lib/online";
 import { settingsLink } from "../lib/settings";
 import { whenLabel } from "../lib/snooze";
-import { cn, timeAgo, modKey } from "../lib/utils";
+import { cn, timeAgo } from "../lib/utils";
 
 const PLACES: { id: Place; label: string; hint: string; empty: string }[] = [
-  { id: "urgent", label: "Urgent", hint: "Needs you today", empty: "Nothing here. Nice." },
-  { id: "reply", label: "Reply", hint: "A person is waiting", empty: "Nothing here. Nice." },
-  { id: "fyi", label: "FYI", hint: "No reply needed", empty: "Nothing here. Nice." },
+  { id: "urgent", label: "Urgent", hint: "Needs you today", empty: "No urgent mail." },
+  { id: "reply", label: "Reply", hint: "A person is waiting", empty: "Nobody is waiting on a reply." },
+  { id: "fyi", label: "FYI", hint: "No reply needed", empty: "No other mail." },
   { id: "snoozed", label: "Snoozed", hint: "Hidden until later", empty: "Nothing snoozed. Press S on an email to hide it until later." },
   { id: "sent", label: "Sent", hint: "Replies you sent", empty: "Replies you send show up here." },
   { id: "done", label: "Done", hint: "Marked done", empty: "Email you mark done shows up here." },
@@ -26,6 +29,7 @@ const PLACES: { id: Place; label: string; hint: string; empty: string }[] = [
 const SIDE: Place[] = ["snoozed", "sent", "done"];
 const labelOf = (place: Place) => PLACES.find((p) => p.id === place)!.label;
 const isOpen = (e: EmailSummary) => e.status === "new" || e.status === "drafted";
+const EMPTY = "px-3.5 py-3 text-sm text-subtle";
 const senderOf = (e: EmailSummary) => e.from_name || e.from_email || "Email";
 
 export default function Inbox() {
@@ -40,8 +44,12 @@ export default function Inbox() {
   const sideMail = useMail(side ?? "snoozed");
   const [query, setQuery] = useState("");
   const { searching, results, error: searchError, again: searchAgain } = useSearch(query);
-  const [error, setError] = useState<Error | null>(null);
+  const [problem, setProblem] = useState<{ error: Error; retry?: () => void } | null>(null);
+  const error = problem?.error ?? null;
+  const setError = useCallback((error: Error | null, retry?: () => void) => setProblem(error && { error, retry }), []);
   const [syncing, setSyncing] = useState(false);
+  // Whether new mail was really looked for. Without that an empty lane says nothing about the founder's mail.
+  const [checked, setChecked] = useState(false);
   const [undo, setUndo] = useState<{ text: string; run: () => Promise<void> } | null>(null);
   const [selectedId, select] = useState<string | null>(() => params.get("id"));
   const [snoozing, setSnoozing] = useState<string | null>(null);
@@ -69,23 +77,25 @@ export default function Inbox() {
     try {
       await syncInbox();
       setError(null);
+      setChecked(true);
     } catch (e) {
       setError(e as Error);
+      setChecked(false);
     } finally {
       setSyncing(false);
     }
-  }, []);
+  }, [setError]);
 
   useEffect(() => {
     void loadInbox().catch((e) => setError(e as Error));
     void sync();
-  }, [sync]);
+  }, [sync, setError]);
 
   // Snoozed mail leaves its list as it comes back to a lane, so the two are read together.
   useEffect(() => void loadMail("snoozed", true).catch(() => undefined), [emails]);
   const loadSide = useCallback(() => {
     if (side) void loadMail(side, true).catch((e) => setError(e as Error));
-  }, [side]);
+  }, [side, setError]);
   useEffect(loadSide, [loadSide]);
   useReconnect(() => {
     void sync();
@@ -98,7 +108,8 @@ export default function Inbox() {
     for (const e of emails ?? []) if (e.lane) c[e.lane] += 1;
     return c;
   }, [emails]);
-  const countOf = (p: Place) => (p === "snoozed" ? snoozed?.length || null : p === "sent" || p === "done" ? null : counts[p]);
+  // Nothing until the list is here: a 0 would say the mail was read.
+  const countOf = (p: Place) => (p === "snoozed" ? snoozed?.length || null : p === "sent" || p === "done" ? null : emails && counts[p]);
 
   // When opening a specific email (from the brief), switch to its lane.
   useEffect(() => {
@@ -126,11 +137,26 @@ export default function Inbox() {
     setQuery("");
   }
 
+  function nextTo(id: string): EmailSummary | undefined {
+    const at = visible.findIndex((e) => e.id === id);
+    return visible[at + 1] ?? visible[at - 1];
+  }
+
+  /** The button that had the focus goes away with its email. The next row takes it, or the lane when that was the last. */
+  function focusAfter(id: string) {
+    if (focusIsFree()) return;
+    const row = searching ? id : nextTo(id)?.id;
+    window.setTimeout(() => {
+      if (!focusIsFree()) return;
+      const list = row && document.getElementById(`email-${row}`)?.querySelector("button");
+      (list || document.querySelector<HTMLElement>("[role=tab][aria-selected=true]"))?.focus({ preventScroll: true });
+    }, 60);
+  }
+
   /** Takes a handled email off the list and opens the next one. Returns a way to put it back. */
   function leave(id: string) {
     if (searching) return () => undefined;
-    const idx = visible.findIndex((e) => e.id === id);
-    const next = visible[idx + 1] ?? visible[idx - 1];
+    const next = nextTo(id);
     const putBack = takeOut(id);
     // The founder may have opened another email since, for example while this one was sending.
     select((now) => (now === id ? (next?.id ?? null) : now));
@@ -145,6 +171,7 @@ export default function Inbox() {
 
   /** Every way of handling an email without a reply. Each can be undone for a few seconds. */
   function handle(email: EmailSummary, change: EmailChange, back: EmailChange, text: string) {
+    focusAfter(email.id);
     setSnoozing(null);
     const putBack = leave(email.id);
     const from = place;
@@ -161,7 +188,7 @@ export default function Inbox() {
           await changeEmail(email.id, back);
           refreshSearch();
         } catch (e) {
-          setError(e as Error);
+          setError(e as Error, () => void toast.run());
         }
       },
     };
@@ -169,9 +196,12 @@ export default function Inbox() {
     changeEmail(email.id, change).then(refreshSearch, (e) => {
       putBack();
       setUndo((now) => (now === toast ? null : now));
-      setError(e as Error);
+      setError(e as Error, () => (setError(null), handleNow.current(email, change, back, text)));
     });
   }
+
+  const handleNow = useRef(handle);
+  handleNow.current = handle;
 
   const stateOf = (e: EmailSummary): EmailChange => ({ status: e.status, snoozed_until: e.snoozed_until });
   const openStatus = (e: EmailSummary) => (e.has_draft ? "drafted" : "new");
@@ -191,8 +221,8 @@ export default function Inbox() {
 
   function onSent(id: string) {
     leave(id);
-    // The button that sent it is gone. Reading starts at the next one.
-    window.setTimeout(() => document.getElementById("email-title")?.focus({ preventScroll: true }), 80);
+    // The button that sent it is gone. Reading starts at the next one, unless the founder is somewhere else by now.
+    window.setTimeout(() => focusIsFree() && document.getElementById("email-title")?.focus({ preventScroll: true }), 80);
     refreshMail();
     refreshSearch();
   }
@@ -230,7 +260,7 @@ export default function Inbox() {
       k: () => move(-1),
       ArrowRight: () => movePlace(1),
       ArrowLeft: () => movePlace(-1),
-      r: () => document.getElementById("reply")?.focus(),
+      r: () => void focusReply(),
       d: () => document.querySelector<HTMLButtonElement>("[data-draft]")?.click(),
       e: () => archive(visible[selected]),
       s: () => visible[selected] && isOpen(visible[selected]) && setSnoozing(selectedId),
@@ -244,6 +274,11 @@ export default function Inbox() {
     },
     !chatOpen && !commandOpen,
   );
+
+  function again() {
+    void sync();
+    loadSide();
+  }
 
   const listError = searching ? searchError : error;
   const unconnected = error instanceof ApiError && error.code === "not_connected";
@@ -308,7 +343,7 @@ export default function Inbox() {
               <Button onClick={connect}>Link Gmail</Button>
             </>
           ) : (
-            <ErrorNote error={error} className="flex-1" />
+            <Problem error={error} retry={problem?.retry ?? again} className="flex-1" />
           )}
         </div>
       )}
@@ -341,7 +376,7 @@ export default function Inbox() {
               maxLength={200}
               autoComplete="off"
               spellCheck={false}
-              placeholder="Search all mail"
+              placeholder="Search mail in FundaOS"
               className="h-10 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
             />
             {query ? (
@@ -360,14 +395,14 @@ export default function Inbox() {
                   {results && `${results.emails.length} found`}
                 </div>
                 {searchError && (
-                  <div className="p-8 text-center text-sm text-subtle">
-                    {isOffline(searchError) ? "Search works again when your server is back." : searchError.message}
-                  </div>
+                  isOffline(searchError) ? <p className={EMPTY}>Search works again when your server is back.</p> : <Problem error={searchError} retry={() => void searchAgain()} />
                 )}
                 {!searchError && results?.emails.length === 0 && (
-                  <div className="p-8 text-center text-sm text-subtle">
-                    <p className="text-fg [overflow-wrap:anywhere]">No mail matches “{results.query}”.</p>
-                    <p className="mt-1.5 text-xs leading-relaxed">Search looks at names, subjects and text in the mail FundaOS has synced, sent and done included.</p>
+                  <div className={EMPTY}>
+                    <p className="text-fg [overflow-wrap:anywhere]">
+                      No mail matches “<bdi>{results.query}</bdi>”.
+                    </p>
+                    <p className="mt-1.5 text-xs leading-relaxed">FundaOS only searches the inbox mail it has synced, which starts about a week before you linked Gmail. Look in Gmail for the rest.</p>
                   </div>
                 )}
                 {!searchError &&
@@ -381,8 +416,8 @@ export default function Inbox() {
             ) : (
               <>
                 {loaded !== null && visible.length === 0 && (
-                  <div className="p-8 text-center text-sm text-subtle">
-                    {side ? PLACES.find((p) => p.id === place)!.empty : syncing && (emails ?? []).every((e) => !e.lane) ? "Sorting your mail…" : error ? "No mail to show." : "Nothing here. Nice."}
+                  <div className={EMPTY}>
+                    {side ? PLACES.find((p) => p.id === place)!.empty : syncing && (emails ?? []).every((e) => !e.lane) ? "Sorting your mail…" : error ? "No mail to show." : PLACES.find((p) => p.id === place)!.empty}
                   </div>
                 )}
                 {/* A handled email folds away. Switching lanes changes the whole list at once. */}
@@ -419,15 +454,14 @@ export default function Inbox() {
               onSnooze={snooze}
               onReturn={bringBack}
               onSent={() => onSent(selectedId)}
-              onSendFailed={setError}
             />
           ) : (
             !searching &&
             loaded !== null &&
             (visible.length > 0 ? (
-              <Start next={visible[0]} count={visible.length} place={place} onOpen={() => move(1)} />
+              <Waiting emails={visible} place={place} onOpen={select} />
             ) : (
-              !side && <Clear place={place} counts={counts} onOpen={changePlace} />
+              !side && <Cleared place={place} counts={counts} checked={checked} onOpen={changePlace} />
             ))
           )}
         </div>
@@ -440,6 +474,7 @@ export default function Inbox() {
 
 function Row({ e, on, onOpen, aiEnabled, showPlace = false }: { e: EmailSummary; on: boolean; onOpen: () => void; aiEnabled: boolean; showPlace?: boolean }) {
   const sent = e.status === "sent";
+  const saving = useDraftState(e.id);
   const back = isOpen(e) && e.snoozed_until && !e.snoozed;
   return (
     <button
@@ -449,12 +484,20 @@ function Row({ e, on, onOpen, aiEnabled, showPlace = false }: { e: EmailSummary;
       className={cn("block w-full rounded-xl px-3.5 py-3 text-left -outline-offset-2 transition-colors duration-150", on ? "bg-base-3" : "hover:bg-base-2")}
     >
       <div className="flex items-center gap-2">
-        <span className="flex-1 truncate text-sm font-medium text-fg">{e.from_name || e.from_email}</span>
+        <span dir="auto" className="flex-1 truncate text-sm font-medium text-fg">{e.from_name || e.from_email}</span>
         <span className="shrink-0 text-2xs text-subtle">{timeAgo(sent ? e.sent_at : e.received_at)}</span>
       </div>
-      <div className="mt-0.5 truncate text-sm text-muted">{e.subject || "(no subject)"}</div>
-      <div className="mt-0.5 truncate text-sm text-subtle [overflow-wrap:anywhere]">{sent ? `You: ${e.sent_preview}` : e.summary || e.snippet}</div>
-      {(showPlace || back || e.snoozed || (e.has_draft && isOpen(e))) && (
+      <div dir="auto" className="mt-0.5 truncate text-sm text-muted">{e.subject || "(no subject)"}</div>
+      <div dir={sent ? undefined : "auto"} className="mt-0.5 truncate text-sm text-subtle [overflow-wrap:anywhere]">
+        {sent ? (
+          <>
+            You: <bdi>{e.sent_preview}</bdi>
+          </>
+        ) : (
+          e.summary || e.snippet
+        )}
+      </div>
+      {(showPlace || back || e.snoozed || ((e.has_draft || saving) && isOpen(e))) && (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted">
           {showPlace && !e.snoozed && <span>{labelOf(placeOf(e))}</span>}
           {(back || e.snoozed) && (
@@ -462,78 +505,14 @@ function Row({ e, on, onOpen, aiEnabled, showPlace = false }: { e: EmailSummary;
               <Clock className="h-3 w-3" /> {back ? "Back from snooze" : `Until ${whenLabel(e.snoozed_until!)}`}
             </span>
           )}
-          {e.has_draft && isOpen(e) && (
+          {(e.has_draft || saving) && isOpen(e) && (
             <span className="flex items-center gap-1">
-              <PenLine className="h-3 w-3" /> {aiEnabled ? "Draft ready" : "Reply saved"}
+              <PenLine className="h-3 w-3" /> {saving === "failed" ? "Not saved yet" : saving ? "Saving…" : aiEnabled ? "Draft ready" : "Reply saved"}
             </span>
           )}
         </div>
       )}
     </button>
-  );
-}
-
-const SHORTCUTS: [string[], string][] = [
-  [["↑", "↓"], "Move"],
-  [["←", "→"], "Lanes"],
-  [["R"], "Reply"],
-  [["D"], "Draft"],
-  [[`${modKey}↵`], "Send"],
-  [["E"], "Done"],
-  [["S"], "Snooze"],
-  [["U"], "Back to inbox"],
-  [["/"], "Search"],
-];
-
-const WAITING: Partial<Record<Place, (n: number) => string>> = {
-  urgent: (n) => `${n} urgent ${n === 1 ? "email" : "emails"}`,
-  reply: (n) => `${n} ${n === 1 ? "person is" : "people are"} waiting on a reply`,
-  fyi: (n) => `${n} to skim, no reply needed`,
-};
-
-/** Before anything is open: how much is here, the way in, and the keys that make it quick. */
-function Start({ next, count, place, onOpen }: { next: EmailSummary; count: number; place: Place; onOpen: () => void }) {
-  const title = WAITING[place]?.(count);
-  return (
-    <div className="flex h-full flex-col items-center justify-center p-8 text-center">
-      {title && (
-        <>
-          <h2 className="text-2xl font-medium tracking-[-0.025em] text-fg">{title}</h2>
-          <p className="mt-1.5 text-sm text-subtle">{senderOf(next)} is first</p>
-          <Button className="mt-5" onClick={onOpen}>
-            Open
-          </Button>
-        </>
-      )}
-      <dl aria-label="Shortcuts" className="mt-12 flex max-w-md flex-wrap justify-center gap-x-5 gap-y-2.5 text-xs text-subtle">
-        {SHORTCUTS.map(([keys, what]) => (
-          <div key={what} className="flex items-center gap-1.5">
-            <dt className="flex gap-0.5">
-              {keys.map((k) => (
-                <Kbd key={k}>{k}</Kbd>
-              ))}
-            </dt>
-            <dd>{what}</dd>
-          </div>
-        ))}
-      </dl>
-    </div>
-  );
-}
-
-/** An empty lane: someone is still waiting in another one, or the founder is done. */
-function Clear({ place, counts, onOpen }: { place: Place; counts: Record<Lane, number>; onOpen: (place: Place) => void }) {
-  const other = (["urgent", "reply"] as const).find((lane) => lane !== place && counts[lane] > 0);
-  return (
-    <div className="flex h-full flex-col items-center justify-center p-8 text-center">
-      <h2 className="text-2xl font-medium tracking-[-0.025em] text-fg">{!other ? "All clear" : place === "urgent" ? "Nothing urgent" : "Nothing here"}</h2>
-      <p className="mt-1.5 text-sm text-subtle">{other ? WAITING[other]!(counts[other]) : "No mail is waiting on you"}</p>
-      {other && (
-        <Button className="mt-5" onClick={() => onOpen(other)}>
-          Show {counts[other] === 1 ? "it" : "them"}
-        </Button>
-      )}
-    </div>
   );
 }
 

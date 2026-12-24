@@ -136,4 +136,4 @@ async def publish(body: Publish, user: User = Depends(current_user)):
         return {"results": [{"channel": p.channel, "ok": True, "error": None} for p in body.posts], "demo": True}
     if await buffer.state(user.id) != "linked":
         raise ProviderError("Sign in to Buffer first.")
-    return {"results": await buffer.post(user.id, [(p.channel, p.text) for p in body.posts], when, body.when == "queue", picture), "demo": False}
+    return {"results": await media.post_once(user.id, [(p.channel, p.text) for p in body.posts], when, body.when == "queue", picture), "demo": False}

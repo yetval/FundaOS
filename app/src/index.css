@@ -7,13 +7,14 @@
   :root {
     --bg: 246 245 241;
     --bg-2: 255 255 253;
-    --bg-3: 238 236 230;
-    --bg-4: 228 225 217;
+    --bg-3: 236 233 226;
+    --bg-4: 225 221 212;
     --fg: 24 23 20;
     --fg-2: 70 67 61;
     --fg-3: 95 91 84;
     --border: 219 216 207;
     --line-strong: 150 145 135;
+    --edge: 142 137 127;
     --accent: 150 85 0;
     --good: 17 110 52;
     --bad: 182 36 27;
@@ -24,13 +25,14 @@
   .dark {
     --bg: 14 14 13;
     --bg-2: 24 24 22;
-    --bg-3: 34 34 31;
-    --bg-4: 48 47 43;
+    --bg-3: 42 41 38;
+    --bg-4: 58 56 51;
     --fg: 244 242 237;
     --fg-2: 208 204 196;
     --fg-3: 166 161 152;
     --border: 40 39 36;
     --line-strong: 74 72 66;
+    --edge: 106 103 96;
     --accent: 242 178 59;
     --good: 98 214 141;
     --bad: 255 112 97;
@@ -121,10 +123,10 @@
   --text-3xl--line-height: 1.12;
   --text-5xl: 3.25rem;
   --text-5xl--line-height: 1.1;
-  --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
-  --radius-2xl: 18px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-2xl: 14px;
 }
 
 @theme inline {
@@ -133,6 +135,8 @@
   --color-muted: rgb(var(--fg-2));
   --color-subtle: rgb(var(--fg-3));
   --color-accent: rgb(var(--accent));
+  /* Around a field, and nothing else: 3 to 1 against the card and the page, so it can be seen without effort. */
+  --color-edge: rgb(var(--edge));
   --color-good: rgb(var(--good));
   --color-bad: rgb(var(--bad));
 }
@@ -142,6 +146,12 @@
 @utility bg-base-3 { background-color: rgb(var(--bg-3)); }
 @utility bg-base-4 { background-color: rgb(var(--bg-4)); }
 @utility border-base { border-color: rgb(var(--border)); }
+
+/* A small text button that takes a click anywhere in 24px, without moving what is around it. */
+@utility hit {
+  position: relative;
+  &::after { content: ""; position: absolute; top: 50%; left: 0; right: 0; height: 24px; transform: translateY(-50%); }
+}
 
 /* Placeholders wait a moment, so a quick load never flashes one. */
 .appear-late { animation: appear 160ms ease-out 140ms both; }
@@ -164,6 +174,21 @@
 :hover::-webkit-scrollbar-thumb { background-color: rgb(var(--bg-4)); }
 ::-webkit-scrollbar-thumb:hover { background: rgb(var(--fg-3)); }
 
+/* A row under the pointer. Lighter than a button's fill, so the buttons in it keep their shape. */
+@utility row-hover { &:hover { background-color: rgb(var(--bg-3) / 0.5); } }
+
+/* One arrow for every select, as far from the edge as the text is. */
+select {
+  appearance: none;
+  padding-right: 2rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238f8a80' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-position: right 0.625rem center;
+  background-repeat: no-repeat;
+}
+
+/* The list a select opens has its own background on Windows, where a clear one would come out white. */
+option, optgroup { background-color: rgb(var(--bg-3)); color: rgb(var(--fg)); }
+
 /* Cards. A color the founder picks becomes the card's own surfaces, so fields and buttons on it match. */
 .card { background-color: rgb(var(--bg-2)); isolation: isolate; }
 .card[data-tint="amber"] { --bg-2: 253 245 228; --bg-3: 239 228 206; --bg-4: 230 218 193; }
@@ -177,8 +202,8 @@
 .card[data-tint="rose"] { --bg-2: 250 236 244; --bg-3: 235 218 223; --bg-4: 226 208 211; }
 .dark .card[data-tint="rose"] { --bg-2: 49 35 43; --bg-3: 59 45 52; --bg-4: 73 56 64; }
 /* Text a shade stronger, to read as well on color as it does on gray. */
-.card[data-tint]:not([data-tint="none"]) { --fg-3: 80 76 70; --accent: 128 71 0; --good: 13 88 42; --bad: 160 28 20; }
-.dark .card[data-tint]:not([data-tint="none"]) { --fg-3: 192 187 178; --accent: 246 190 84; --good: 120 224 160; --bad: 255 152 140; }
+.card[data-tint]:not([data-tint="none"]) { --edge: 126 121 112; --fg-3: 80 76 70; --accent: 128 71 0; --good: 13 88 42; --bad: 160 28 20; }
+.dark .card[data-tint]:not([data-tint="none"]) { --edge: 134 130 122; --fg-3: 192 187 178; --accent: 246 190 84; --good: 120 224 160; --bad: 255 152 140; }
 .card-swatch { background: rgb(var(--bg-2)); box-shadow: inset 0 0 0 1px rgb(var(--line-strong)); }
 .card-swatch[data-swatch="amber"] { background: rgb(247 209 137); box-shadow: none; }
 .dark .card-swatch[data-swatch="amber"] { background: rgb(144 109 42); box-shadow: none; }
@@ -208,7 +233,7 @@
 .react-grid-item.react-draggable-dragging { z-index: 30; }
 .react-grid-item.react-draggable-dragging .card { box-shadow: 0 30px 60px -18px rgb(0 0 0 / 0.65); }
 .customizing .card::before { content: ""; position: absolute; inset: 0; z-index: 15; pointer-events: none; border: 1.5px dashed rgb(var(--line-strong)); border-radius: inherit; }
-.react-grid-item.react-grid-placeholder { background: rgb(var(--fg)) !important; opacity: 0.07 !important; border-radius: 18px; }
+.react-grid-item.react-grid-placeholder { background: rgb(var(--fg)) !important; opacity: 0.07 !important; border-radius: var(--radius-2xl); }
 
 /* Terminal scrollbars follow the theme too. */
 .xterm .xterm-viewport::-webkit-scrollbar-thumb { background: rgb(var(--border)); }

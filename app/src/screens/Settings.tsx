@@ -2,23 +2,25 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import AppPicker from "../components/AppPicker";
 import LinkApps, { useApps } from "../components/LinkApps";
-import { Button, ErrorNote, fieldClass, PageHeader, Spinner } from "../components/ui";
+import { Button, ErrorNote, fieldClass, PageHeader, pickClass, Spinner } from "../components/ui";
+import YourData from "../components/YourData";
 import { api } from "../lib/api";
 import { apiUrl, localServer, openLocal, openRemote, usingLocal, type LocalMode } from "../lib/server";
 import { useApp } from "../lib/app";
 import { useOpenSettingsPart } from "../lib/settings";
 import * as cache from "../lib/cache";
-import { parseAmount, parseEmails } from "../lib/utils";
+import { setDark, useDark } from "../lib/theme";
+import { cn, parseAmount, parseEmails } from "../lib/utils";
 import { devToken, firebaseEnabled, setDevToken, useAuth } from "../lib/auth";
 import { saver } from "../workspace/saver";
 
 const input = fieldClass;
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+function Section({ id, title, hint, children }: { id?: string; title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <section className="grid gap-x-12 gap-y-5 rounded-2xl bg-base-2 p-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
+    <section id={id} tabIndex={id ? -1 : undefined} className="grid gap-x-12 gap-y-5 rounded-2xl bg-base-2 p-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
       <div>
-        <h2 className="text-base font-medium text-fg">{title}</h2>
+        <h2 className="text-sm font-medium text-fg">{title}</h2>
         {hint && <p className="mt-1 max-w-[42ch] text-xs text-subtle">{hint}</p>}
       </div>
       <div className="min-w-0">{children}</div>
@@ -52,7 +54,7 @@ function AppsSection() {
     );
   }
 
-  if (!data) return error ? <ErrorNote error={error} /> : <Spinner />;
+  if (!data) return error ? <ErrorNote error={error} action={{ label: "Try again", run: () => void load() }} /> : <Spinner />;
   const shown = data.apps.filter((a) => a.state !== "off" || picked.includes(a.id) || a.id === wanted).map((a) => a.id);
   return (
     <div id="settings-apps" tabIndex={-1} className="outline-none">
@@ -100,7 +102,7 @@ export default function Settings() {
   const [token, setToken] = useState(devToken());
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const [dark, setDark] = useState(document.documentElement.classList.contains("dark"));
+  const dark = useDark();
 
   const set = (k: keyof Company) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const next = { ...form, [k]: e.target.value };
@@ -158,26 +160,15 @@ export default function Settings() {
     void switchTo(() => openRemote(server));
   }
 
-  function toggleTheme() {
-    const next = !dark;
-    document.documentElement.classList.toggle("dark", next);
-    localStorage.setItem("fundaos.theme", next ? "dark" : "light");
-    setDark(next);
-  }
-
   return (
     <div className="pb-16">
       <PageHeader title="Settings" />
       <div className="mx-8 grid max-w-5xl gap-4">
-        <Section title="Setup" hint="Go through the first questions again: your role, your apps, the AI models and the rest. Nothing is lost.">
-          <Button onClick={() => navigate("/setup")}>Go through setup again</Button>
-        </Section>
-
         <Section
           title="Apps"
           hint={
             local
-              ? "Keys and sign-ins are saved on this computer, where only your account can read them. FundaOS reads from your apps, and only sends email or posts when you press the button."
+              ? "Keys and sign-ins are saved in files on this computer that only your account can open. Programs you run can open them too. FundaOS reads from your apps, and only sends email or posts when you press the button."
               : "Keys and sign-ins are held by your own server, never in this app. FundaOS reads from your apps, and only sends email or posts when you press the button."
           }
         >
@@ -239,14 +230,22 @@ export default function Settings() {
         <Section title="Appearance" hint="Dark is the default.">
           <div role="group" aria-label="Theme" className="flex gap-2">
             {[true, false].map((d) => (
-              <Button key={String(d)} aria-pressed={dark === d} onClick={() => dark !== d && toggleTheme()} className={dark === d ? "ring-2 ring-inset ring-[rgb(var(--fg-3))]" : "text-muted"}>
+              <Button key={String(d)} variant="ghost" aria-pressed={dark === d} onClick={() => setDark(d)} className={cn(pickClass(dark === d), dark === d && "hover:bg-base-4")}>
                 {d ? "Dark" : "Light"}
               </Button>
             ))}
           </div>
         </Section>
 
-        <Section title="Server" hint={local ? "FundaOS runs on this computer. It stops when you quit the app." : "Where your FundaOS backend runs."}>
+        <Section title="Your data" hint="What FundaOS keeps, and where.">
+          <YourData />
+        </Section>
+
+        <Section title="Setup" hint="Go through the first questions again: your role, your apps, the AI models and the rest. Nothing is lost.">
+          <Button onClick={() => navigate("/setup")}>Go through setup again</Button>
+        </Section>
+
+        <Section id="settings-server" title="Server" hint={local ? "FundaOS runs on this computer. It stops when you quit the app." : "Where your FundaOS backend runs."}>
           {localServer().available && (
             <div className={`flex flex-wrap gap-2 ${own ? "mb-5" : ""}`}>
               {demo && (

@@ -23,7 +23,18 @@ router = APIRouter(tags=["assistant"])
 
 async def brief_out(db: AsyncSession, user: User, b: Brief) -> dict:
     headline, items = await brief_service.still_open(db, user, b)
-    return {"id": b.id, "created_at": b.created_at.isoformat(), "headline": headline, "items": items, "written_by": b.written_by}
+    facts = b.facts or {}
+    return {
+        "id": b.id,
+        "created_at": b.created_at.isoformat(),
+        "headline": headline,
+        "items": items,
+        "written_by": b.written_by,
+        # What was looked at and what wasn't, so the app never calls an unchecked inbox quiet. Null in briefs from before this was kept.
+        "checked": facts.get("checked"),
+        "missing": facts.get("missing") or [],
+        "failed": [brief_service.NAMES.get(k, k) for k in facts.get("failed") or []],
+    }
 
 
 @router.get("/brief")
@@ -121,6 +132,8 @@ async def patch_update(update_id: int, patch: UpdatePatch, user: User = Depends(
     u = await _update(db, user, update_id)
     if u.status == "sent":
         raise HTTPException(status_code=409, detail="Already sent")
+    if update_service.is_sending(u):  # the page would show text that isn't what went out
+        raise HTTPException(status_code=409, detail="This update is being sent")
     data = patch.model_dump(exclude_unset=True)
     if "recipients" in data:
         data["recipients"] = gmail.valid_addresses(data["recipients"] or [])

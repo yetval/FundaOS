@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
-import { api, isOffline, type EmailFull, type EmailSummary, type Lane, type SideView } from "./api";
+import { api, type EmailFull, type EmailSummary, type Lane, type SideView } from "./api";
 import * as cache from "./cache";
+import { createDrafts, withTyped, type Typed } from "./drafts";
 
 /* The lists of mail, shared by the top bar, the Home panel and the Inbox. "open" is what still needs the founder. */
 
@@ -102,36 +103,36 @@ export function keepEmail(email: EmailFull) {
   }
 }
 
-const saving = new Map<string, Promise<unknown>>();
+const drafts = createDrafts((id, { text, sources }) => api.patchEmail(id, { draft: text, draft_sources: sources }));
 
-/** Replies typed while the server was away. They are saved before their email is read again, or its older text would win. */
-const unsaved = new Map<string, string>();
+/** Saves a typed reply on the server. It is kept and tried again until that worked. */
+export const saveDraft = (id: string, draft: Typed) => drafts.save(id, draft);
 
-/** Saves a typed reply on the server. */
-export function saveDraft(id: string, draft: string): Promise<unknown> {
-  unsaved.delete(id);
-  const request = api
-    .patchEmail(id, { draft })
-    .catch((e: Error) => {
-      if (isOffline(e) && saving.get(id) === request) unsaved.set(id, draft);
-      throw e;
-    })
-    .finally(() => {
-      if (saving.get(id) === request) saving.delete(id);
-    });
-  saving.set(id, request);
-  return request;
+/** For a reply that was sent or replaced: what was typed before must not be saved over it. */
+export const dropDraft = (id: string) => drafts.drop(id);
+
+/** Waits for a reply that is being saved, whether or not that works. */
+export const settleDraft = (id: string) => drafts.flush(id).catch(() => undefined);
+
+/** Replies the server hasn't confirmed go out again, for when it is back. */
+export const retryDrafts = () => drafts.retryAll();
+
+/** Whether a reply is still on its way to the server, or couldn't be saved so far. Null when the server has it. */
+export const useDraftState = (id: string) => useSyncExternalStore(drafts.subscribe, () => drafts.state(id));
+
+async function read(id: string): Promise<EmailFull> {
+  const email = await api.email(id);
+  if (email.status === "sent") drafts.drop(id);
+  return withTyped(email, drafts.get(id));
 }
 
 /** Fetches an email, after any change still being saved, so the answer is never older than the screen. */
 export async function fetchEmail(id: string): Promise<EmailFull> {
-  await Promise.allSettled([saving.get(id), changing.get(id)]);
-  const typed = unsaved.get(id);
-  if (typed !== undefined) await saveDraft(id, typed);
-  return api.email(id);
+  await Promise.allSettled([drafts.flush(id), changing.get(id)]);
+  return read(id);
 }
 
 /** Fetches an email before it is opened, so opening it is instant. */
 export function warmEmail(id: string) {
-  if (!peekEmail(id)) void cache.load(emailKey(id), () => api.email(id)).catch(() => undefined);
+  if (!peekEmail(id)) void cache.load(emailKey(id), () => read(id)).catch(() => undefined);
 }

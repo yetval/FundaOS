@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Brief, EmailSummary, MeetingPrep, Metrics } from "../src/lib/api.ts";
-import { isQuestion, matches, order } from "../src/lib/commands.ts";
+import { FIRST_QUESTIONS, isQuestion, matches, order, start } from "../src/lib/commands.ts";
 import { factsFor, headline, looksLikeBug, planDay } from "../src/lib/day.ts";
 
 const now = new Date("2026-12-22T12:00:00Z");
@@ -70,7 +70,32 @@ test("the day leads with what is open", () => {
 test("answered mail leaves the day, and the headline counts down", () => {
   const day = planDay(brief, { ...known, emails: [dana] });
   assert.deepEqual(day.decisions.map((d) => d.item.ref_id), ["2"]);
-  assert.deepEqual([headline(2, 2), headline(1, 2), headline(0, 2), headline(0, 0)], ["2 things need you today", "1 thing needs you today", "That's everything for today", "Nothing needs you right now"]);
+  const all = { headline: "", checked: ["email", "revenue"], missing: [], failed: [] };
+  assert.deepEqual([headline(2, 2, all), headline(1, 2, all), headline(0, 2, all), headline(0, 0, all)], ["2 things need you today", "1 thing needs you today", "That's everything for today", "Nothing needs you right now"]);
+  assert.equal(headline(0, 2, all, 2), "Nothing urgent. 2 people are waiting on a reply");
+});
+
+test("urgent mail that came after the brief still counts, and the waiting line follows the inbox", () => {
+  const omar = mail("9", "omar@acme.co", "Production login is broken");
+  const waiting = (id: string) => ({ ...mail(id, `p${id}@x.co`), lane: "reply" }) as EmailSummary;
+  const real = { ...brief, items: brief.items.map((i) => (i.ref_id === "3" ? { ...i, title: "2 people are waiting on a reply" } : i)) };
+  const day = planDay(real, { ...known, emails: [omar, waiting("3"), waiting("4"), waiting("5")] });
+  assert.deepEqual(day.decisions.map((d) => d.item.ref_id), ["9"]);
+  assert.equal(day.rest.find((r) => r.kind === "email")?.title, "3 people are waiting on a reply");
+  // Already in the brief's "2 more urgent emails": not said twice.
+  const grouped = { ...brief, items: [{ title: "2 more urgent emails", detail: "", kind: "email" as const, priority: "medium" as const, ref_id: "9", refs: ["9", "10"] }] };
+  assert.equal(planDay(grouped, { ...known, emails: [omar] }).decisions.length, 0);
+  assert.equal(planDay(real, { ...known, emails: [] }).rest.some((r) => r.kind === "email"), false);
+});
+
+test("the headline never calls a day quiet that wasn't checked", () => {
+  const known = { headline: "Written by the server.", checked: [] as string[], missing: ["gmail", "stripe"], failed: [] as string[] };
+  assert.equal(headline(0, 0, known), "Nothing is linked yet");
+  assert.equal(headline(0, 0, { ...known, checked: ["revenue", "cash"], missing: ["gmail"] }), "Nothing urgent in your revenue and cash. Email isn't linked");
+  assert.equal(headline(0, 1, { ...known, checked: ["revenue"], missing: [], failed: ["Gmail", "Mercury"] }), "Gmail and Mercury didn't answer, so this may be incomplete");
+  assert.equal(headline(1, 1, { ...known, failed: ["Gmail"] }), "1 thing needs you today");
+  // A server from before this was kept: its own words, not a guess.
+  assert.equal(headline(0, 0, { headline: "Connect an account and your brief starts here." }), "Connect an account and your brief starts here");
 });
 
 test("the fix button leads on bug reports, not on an investor's question", () => {
@@ -90,4 +115,12 @@ test("⌘K goes places first, and asks when it reads like a question", () => {
   assert.ok(!isQuestion("will smith") && isQuestion("will we run out of money?"));
   assert.ok(matches("Dana: Follow-up on terms", "follow-up") && matches("Sean O'Brien: Hi", "o'brien") && matches("PR #142", "#142"));
   assert.ok(matches("Go to Investor update", "inv up") && matches("Go to Inbox", "inbox") && !matches("Go to Inbox", "box"));
+});
+
+test("⌘K opens on a few questions, then where to go, then what to do", () => {
+  const pages = [{ to: "/", label: "Home" }, { to: "/inbox", label: "Inbox" }];
+  const list = start("/inbox", { ask: ["q1", "q2", "q3", "q4"], pages, actions: ["add"] });
+  assert.equal(FIRST_QUESTIONS, 3);
+  assert.deepEqual(list, ["q1", "q2", "q3", pages[0], "add"]);
+  assert.equal(start("/settings", { ask: [], pages, actions: [] }).length, 2);
 });

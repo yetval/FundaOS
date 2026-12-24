@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import Brief, Incident, Monitor, User
+from ..models import Brief, Check, Incident, Monitor, User
 from .gmail import RawEmail
 
 COMPANY = "Lumen Labs"
@@ -261,6 +261,13 @@ async def seed_user(db: AsyncSession, user: User) -> None:
     start = _now().replace(hour=3, minute=2, second=0, microsecond=0)
     if start > _now():
         start -= timedelta(days=1)
+    # The sample sites were watched all day, so their uptime is worked out like a real one's.
+    db.add_all(
+        Check(monitor_id=m.id, checked_at=at, ok=True, status_code=200, latency_ms=m.last_latency_ms)
+        for m in (site, api)
+        for at in (_ago(minutes=n) for n in range(0, 24 * 60, 5))
+        if m is site or not start <= at < start + timedelta(minutes=7)
+    )
     db.add(
         Incident(
             user_id=user.id,
@@ -276,9 +283,9 @@ async def seed_user(db: AsyncSession, user: User) -> None:
                 {"at": (start + timedelta(minutes=7)).isoformat(), "ok": True, "status": 200, "latency_ms": 140, "error": None},
             ],
             summary=(
-                "The API returned 503 errors for about 7 minutes starting at 3:02 AM UTC because its database "
+                "The API returned 503 errors for about 7 minutes because its database "
                 "connection pool ran out, which happens when the nightly CSV export job holds connections open. "
-                "The container restarted on its own and the API recovered at 3:09 AM. PR #142 only "
+                "The container restarted on its own and the API recovered. PR #142 only "
                 "raised the export timeout, so large exports are still slow and this can happen again."
             ),
         )

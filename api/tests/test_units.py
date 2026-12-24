@@ -118,3 +118,12 @@ def test_own_numbers_for_the_update():
     ws["boards"] = [panel(number("Margin", "%", ["2026-12-20", 41.5]), number("Refunds", "$", ["2026-12-20", -30]))]
     assert [(n["name"], n["value"]) for n in own_numbers(ws, date(2026, 12, 22))] == [("Orders", "1,240"), ("Margin", "41.5%"), ("Refunds", "-$30")]
     assert own_numbers(None, date(2026, 12, 22)) == []
+
+
+def test_the_agent_knows_the_founders_clock():
+    from app.agent.agent import system_prompt
+    from app.models import User
+
+    assert "at UTC-05:00." in system_prompt(User(id="u", tz_offset=-300))
+    assert "at UTC+05:30." in system_prompt(User(id="u", tz_offset=330))
+    assert "at UTC+00:00." in system_prompt(User(id="u"))

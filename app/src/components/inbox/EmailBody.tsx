@@ -33,14 +33,16 @@ export default function EmailBody({ body, className }: { body: string; className
   const [open, setOpen] = useState(false);
   return (
     <div className={cn("selectable max-w-[72ch] whitespace-pre-wrap text-base leading-relaxed text-fg [overflow-wrap:anywhere]", className)}>
-      <MailText text={text} />
+      <div dir="auto" className="[unicode-bidi:plaintext]">
+        <MailText text={text} />
+      </div>
       {quoted && (
         <div className="mt-3">
           <button onClick={() => setOpen(!open)} aria-expanded={open} className="text-xs text-subtle hover:text-fg">
             {open ? "Hide earlier messages" : "Show earlier messages"}
           </button>
           {open && (
-            <div className="mt-2 text-sm text-muted">
+            <div dir="auto" className="mt-2 text-sm text-muted [unicode-bidi:plaintext]">
               <MailText text={quoted} />
             </div>
           )}

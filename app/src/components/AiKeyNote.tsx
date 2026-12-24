@@ -13,7 +13,7 @@ export default function AiKeyNote({ what, onLeave }: { what: string; onLeave?: (
           onLeave?.();
           navigate(settingsLink("ai"));
         }}
-        className="text-muted underline underline-offset-2 hover:text-fg"
+        className="hit text-muted underline underline-offset-2 hover:text-fg"
       >
         Set one up
       </button>

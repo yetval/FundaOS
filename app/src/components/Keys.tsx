@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, type AppInfo, type KeyResult } from "../lib/api";
 import * as cache from "../lib/cache";
+import { afterCheck } from "../lib/keyCheck";
 import { saveKeys, type ServerKey } from "../lib/server";
 import { cn, openExternal } from "../lib/utils";
 import { AppMark } from "./AppPicker";
 import { Button, ErrorNote, fieldClass } from "./ui";
+import UnlinkMail from "./UnlinkMail";
 
 const input = fieldClass;
 
@@ -34,8 +36,8 @@ const FIELDS: Field[] = [
     link: { text: "Open settings", url: "https://calendar.google.com/calendar/r/settings" },
     wide: true,
   },
-  { name: "STRIPE_API_KEY", label: "Stripe key", hint: "Use a restricted, read-only key.", link: { text: "Get one", url: "https://dashboard.stripe.com/apikeys" } },
-  { name: "MERCURY_API_TOKEN", label: "Mercury token", hint: "Use a read-only token.", link: { text: "Get one", url: "https://app.mercury.com/settings/tokens" } },
+  { name: "STRIPE_API_KEY", label: "Stripe key", hint: "Use a restricted, read-only key. A full key can move money.", link: { text: "Get one", url: "https://dashboard.stripe.com/apikeys" } },
+  { name: "MERCURY_API_TOKEN", label: "Mercury token", hint: "Use a read-only token. One that can also write can send money, and FundaOS can't see which kind this is.", link: { text: "Get one", url: "https://app.mercury.com/settings/tokens" } },
   { name: "GITHUB_TOKEN", label: "GitHub token", hint: "Read access to the repos you want to watch.", link: { text: "Get one", url: "https://github.com/settings/personal-access-tokens" } },
 ];
 const GMAIL: ServerKey[] = ["GMAIL_ADDRESS", "GMAIL_APP_PASSWORD"];
@@ -56,6 +58,8 @@ export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: Ap
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState<Error | null>(null);
+  const [sure, setSure] = useState(false); // the warnings below were seen
+  const [mail, setMail] = useState<number | null>(null); // stored emails, while asking what to do with them
   const appOf = (name: ServerKey) => apps.find((a) => KEY_APPS[a.id]?.includes(name));
   const fields = FIELDS.filter((f) => appOf(f.name));
 
@@ -63,7 +67,7 @@ export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: Ap
   const any = Object.keys(typed).length > 0;
   useEffect(() => onTyped?.(any), [any, onTyped]);
 
-  async function save(change: Values, check: boolean) {
+  async function save(change: Values, check: boolean, deleteCopy = false) {
     setBusy(true);
     setError(null);
     setNote("");
@@ -71,16 +75,21 @@ export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: Ap
     try {
       const checked = check ? await api.checkKeys(change) : {};
       setResults(checked);
-      const wrong = fields.find((f) => checked[f.name]?.status === "rejected");
-      if (wrong) {
-        setNote("Nothing was saved. Fix the field marked above.");
-        document.getElementById(wrong.name)?.focus();
+      const next = afterCheck(checked, sure);
+      if (next !== "save") {
+        const marked = fields.find((f) => (next === "fix" ? checked[f.name]?.status === "rejected" : checked[f.name]?.warning));
+        setSure(next === "ask");
+        setNote(next === "fix" ? "Nothing was saved. Fix the field marked above." : "Nothing is saved yet. Paste a key that can only read, or save this one anyway.");
+        if (marked) document.getElementById(marked.name)?.focus();
         return;
       }
+      setSure(false);
       await saveKeys(change);
+      if (deleteCopy) await api.deleteMyMail(); // after the restart, so no sync brings the mail back
       cache.clear();
       const unchecked = [...new Set(Object.values(checked).flatMap((r) => (r.status === "unchecked" ? [r.detail] : [])))];
-      setNote(!check ? "Removed." : unchecked.length ? `Saved, but not checked. ${unchecked.join(" ")}` : "Saved.");
+      setMail(null);
+      setNote(!check ? ("GMAIL_APP_PASSWORD" in change ? `Removed here${deleteCopy ? ", with the stored copy of your mail" : ""}. Delete the app password at Google too, or it keeps working.` : "Removed here. Revoke the key where you made it, or it keeps working.") : unchecked.length ? `Saved, but not checked. ${unchecked.join(" ")}` : "Saved.");
       setValues({});
       setResults({});
       await onSaved();
@@ -91,9 +100,21 @@ export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: Ap
     }
   }
 
-  function remove(name: ServerKey) {
-    const names = GMAIL.includes(name) ? GMAIL : [name]; // half of a Gmail sign-in is no use
-    void save(Object.fromEntries(names.map((n) => [n, ""])), false);
+  const drop = (names: ServerKey[], deleteCopy = false) => void save(Object.fromEntries(names.map((n) => [n, ""])), false, deleteCopy);
+
+  async function remove(name: ServerKey) {
+    if (!GMAIL.includes(name)) return drop([name]);
+    setBusy(true);
+    setError(null);
+    try {
+      const { emails } = await api.myData();
+      if (emails) return setMail(emails);
+      drop(GMAIL); // half of a Gmail sign-in is no use
+    } catch (e) {
+      setError(e as Error);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -115,14 +136,14 @@ export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: Ap
                   {label}
                 </label>
                 {set && (
-                  <button type="button" disabled={busy} onClick={() => remove(name)} className="hover:text-fg" aria-label={`Remove ${GMAIL.includes(name) ? "Gmail" : label}`}>
+                  <button type="button" disabled={busy} onClick={() => void remove(name)} className="hit hover:text-fg" aria-label={`Remove ${GMAIL.includes(name) ? "Gmail" : label}`}>
                     Remove
                   </button>
                 )}
               </div>
               <input
                 id={name}
-                className={cn(input, "mt-1", wrong ? "border-[rgb(var(--bad))]" : "border-base")}
+                className={cn(input, "mt-1", wrong && "border-[rgb(var(--bad))]")}
                 type={name === "GMAIL_ADDRESS" ? "text" : "password"}
                 inputMode={name === "GMAIL_ADDRESS" ? "email" : undefined}
                 autoComplete="off"
@@ -132,6 +153,7 @@ export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: Ap
                   setValues((v) => ({ ...v, [name]: e.target.value }));
                   setResults((r) => ({ ...r, [name]: undefined }));
                   setNote("");
+                  setSure(false);
                 }}
                 placeholder={set ? "Saved" : "Not set"}
                 aria-invalid={Boolean(wrong)}
@@ -139,12 +161,17 @@ export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: Ap
               />
               <span id={`${name}-hint`} className="mt-1 block">
                 {wrong && <span className="mb-0.5 block text-bad">{wrong}</span>}
-                {hint}{" "}
+                {results[name]?.warning && (
+                  <span role="alert" className="mb-0.5 block text-accent">
+                    {results[name].warning}
+                  </span>
+                )}
+                {!results[name]?.warning && hint}{" "}
                 {link && (
                   <button
                     type="button"
                     onClick={() => void openExternal(link.url)}
-                    className="text-muted underline underline-offset-2 hover:text-fg"
+                    className="hit text-muted underline underline-offset-2 hover:text-fg"
                     aria-label={`${link.text}: ${label}`}
                   >
                     {link.text}
@@ -160,9 +187,10 @@ export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: Ap
           ];
         })}
       </div>
+      {mail !== null && <UnlinkMail emails={mail} busy={busy} onUnlink={(copy) => drop(GMAIL, copy)} onCancel={() => setMail(null)} />}
       <div className="mt-3 flex items-center gap-3">
         <Button type="submit" loading={busy} disabled={!any} className="shrink-0">
-          Save keys
+          {sure ? "Save anyway" : "Save keys"}
         </Button>
         <span role="status" className="text-xs text-muted">
           {note}

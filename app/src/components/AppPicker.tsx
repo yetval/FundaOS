@@ -1,6 +1,7 @@
 import { Check } from "lucide-react";
 import type { AppInfo } from "../lib/api";
 import { cn } from "../lib/utils";
+import { pickClass } from "./ui";
 
 /** An app's or AI company's real logo. Most are drawn for white, so they sit on white in both themes. */
 export function AppMark({ app, className }: { app: { name: string; logo: string }; className?: string }) {
@@ -27,16 +28,17 @@ export default function AppPicker({ apps, picked, onChange }: { apps: AppInfo[];
             title={linked ? `${a.name} is linked` : a.why}
             onClick={() => onChange(on ? picked.filter((id) => id !== a.id) : [...picked, a.id])}
             className={cn(
-              "relative flex min-w-0 flex-col gap-2.5 rounded-lg border p-3 text-left transition-colors duration-150",
-              on ? "border-[rgb(var(--fg-3))] bg-base-3" : "border-transparent bg-base-2 enabled:hover:bg-base-3",
+              "relative flex min-w-0 flex-col gap-2.5 rounded-lg p-3 text-left transition-colors duration-150",
+              pickClass(on),
+              !on && "bg-base-2 hover:bg-base-3",
             )}
           >
             <AppMark app={a} />
             <span className="min-w-0">
               <span className="block truncate text-sm font-medium text-fg">{a.name}</span>
-              <span className="block truncate text-2xs text-subtle">{linked ? "Linked" : a.category}</span>
+              <span className="block truncate text-2xs text-muted">{linked ? "Linked" : a.category}</span>
             </span>
-            {on && <Check className="absolute right-2.5 top-2.5 h-3.5 w-3.5 text-muted" aria-hidden />}
+            {on && <Check className="absolute right-2.5 top-2.5 h-3.5 w-3.5" aria-hidden />}
           </button>
         );
       })}

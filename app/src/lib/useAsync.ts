@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { isOffline } from "./api";
+import { ApiError, isOffline } from "./api";
 import * as cache from "./cache";
 import { useReconnect } from "./online";
 
@@ -44,6 +44,21 @@ export function useAsync<T>(key: string, fn: () => Promise<T>) {
   }, [run]);
 
   useReconnect(() => void run(true));
+
+  // A server that stumbled is asked again by itself, a little later each time.
+  const tries = useRef(0);
+  useEffect(() => {
+    if (!(error instanceof ApiError) || error.status < 500) {
+      if (!error) tries.current = 0;
+      return;
+    }
+    if (tries.current >= 5) return;
+    const timer = window.setTimeout(() => {
+      tries.current++;
+      void run(true);
+    }, 3000 * 2 ** tries.current);
+    return () => window.clearTimeout(timer);
+  }, [error, run]);
 
   // With the server away, the last numbers are worth more than an error in their place.
   return { data, setData, error: data !== null && isOffline(error) ? null : error, loading, reload };

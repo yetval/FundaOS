@@ -4,8 +4,10 @@ import { AppMark } from "../../components/AppPicker";
 import { TIERS } from "../../components/AiModels";
 import { Button, ErrorNote } from "../../components/ui";
 import { api, ApiError, type AiState, type Raise } from "../../lib/api";
+import { useApp } from "../../lib/app";
 import { settingsLink } from "../../lib/settings";
 import { useAsync } from "../../lib/useAsync";
+import CardError from "./CardError";
 import { Loading, SetUp } from "./shared";
 import { cn, money, openExternal, parseAmount, timeAgo } from "../../lib/utils";
 
@@ -20,7 +22,7 @@ export function IssuesPanel() {
   const navigate = useNavigate();
   const issues = useAsync("issues", () => api.issues());
   const d = issues.data;
-  if (issues.error) return <ErrorNote error={issues.error} className="m-4" />;
+  if (issues.error) return <CardError error={issues.error} retry={() => void issues.reload()} />;
   if (!d) return <Loading />;
   const { github } = d;
   if (!github.connected && !d.down.length && !d.reports.length)
@@ -55,7 +57,7 @@ export function IssuesPanel() {
         </button>
       ))}
       <div className={heading}>{github.connected ? `GitHub${github.issues.length ? ", newest first" : ""}` : "GitHub isn't linked"}</div>
-      <ErrorNote error={github.error} className="mx-3" />
+      <CardError error={github.error} retry={() => void issues.reload()} className="mx-3 mb-2" />
       {!github.connected && (
         <Button className="mx-3 mt-1" onClick={() => navigate(settingsLink("github"))}>
           Link GitHub
@@ -79,12 +81,28 @@ export function IssuesPanel() {
 
 // ---- AI tokens ----
 
+/** Never "0%" for a little, or "100%" for almost all. */
+const atLeast1 = (percent: number) => (percent > 0 && percent < 1 ? 1 : percent < 100 ? Math.min(99, Math.round(percent)) : Math.round(percent));
+
+/** A bar that says what its filled part is. On one card that is what's left, on another what's in. */
+function Meter({ filled, label, bad, className }: { filled: number; label: string; bad?: boolean; className?: string }) {
+  return (
+    <div className={cn("flex shrink-0 items-center gap-3", className)}>
+      <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-base-3">
+        <div className={cn("h-full rounded-full", bad ? "bg-bad" : "bg-fg")} style={{ width: `${filled}%` }} />
+      </div>
+      <span className={cn("tabular text-xs", bad ? "text-bad" : "text-subtle")}>{label}</span>
+    </div>
+  );
+}
+
 const count = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 export const tokens = (n: number) => count.format(n);
 
 /** What is left of the month's budget, and who used the rest. */
 export function TokenUsage({ state, change }: { state: AiState; change: (work: () => Promise<AiState>) => Promise<AiState> }) {
   const { usage } = state;
+  const { me } = useApp();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [error, setError] = useState<Error | null>(null);
@@ -108,12 +126,11 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
     <div className="px-6">
       <div className="tabular text-3xl font-medium leading-tight tracking-[-0.03em] text-fg">{tokens(usage.left ?? usage.used)}</div>
       <div className="text-sm text-muted">
+        {me?.server?.demo_mode && "Sample: "}
         {usage.left === null ? "tokens used this month" : `tokens left, ${usage.days_left} ${usage.days_left === 1 ? "day" : "days"} to go`}
       </div>
       {usage.budget !== null && (
-        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-base-3" role="img" aria-label={`${Math.round(100 - share)}% of the budget left`}>
-          <div className={cn("h-full rounded-full", share >= 100 ? "bg-bad" : "bg-fg")} style={{ width: `${share >= 100 ? 100 : 100 - share}%` }} />
-        </div>
+        <Meter filled={share >= 100 ? 100 : 100 - share} label={share >= 100 ? "Nothing left" : `${atLeast1(100 - share)}% left`} bad={share >= 100} className="mt-4" />
       )}
       <div className="tabular mt-2 text-xs leading-relaxed text-subtle">
         {usage.budget !== null && (
@@ -135,7 +152,7 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
             onChange={(e) => setText(e.target.value)}
             placeholder="10M"
             aria-label="Tokens for a month"
-            className="h-8 w-28 rounded-md bg-base-3 px-2 text-sm text-fg outline-none focus:ring-1 focus:ring-[rgb(var(--ring))]"
+            className="h-8 w-28 rounded-md border border-edge bg-transparent px-2 text-sm text-fg outline-none focus:ring-1 focus:ring-[rgb(var(--ring))]"
           />
           <Button type="submit">Save</Button>
           <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
@@ -148,7 +165,7 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
             setText(usage.budget ? String(usage.budget) : "");
             setEditing(true);
           }}
-          className="mt-2 text-xs text-muted underline underline-offset-4 hover:text-fg"
+          className="hit mt-2 text-xs text-muted underline underline-offset-4 hover:text-fg"
         >
           {usage.budget === null ? "Set a monthly budget" : "Change the budget"}
         </button>
@@ -184,7 +201,7 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
 export function AiUsagePanel() {
   const navigate = useNavigate();
   const ai = useAsync("ai", () => api.ai());
-  if (ai.error) return <ErrorNote error={ai.error} className="m-4" />;
+  if (ai.error) return <CardError error={ai.error} retry={() => void ai.reload()} />;
   if (!ai.data) return <Loading />;
   if (!ai.data.usage.used && !ai.data.providers.some((p) => p.key))
     return (
@@ -214,7 +231,7 @@ export function AiUsagePanel() {
 export function LeadsPanel() {
   const navigate = useNavigate();
   const leads = useAsync("leads", () => api.leads());
-  if (leads.error) return <ErrorNote error={leads.error} className="m-4" />;
+  if (leads.error) return <CardError error={leads.error} retry={() => void leads.reload()} />;
   if (!leads.data) return <Loading />;
   const list = leads.data.leads;
   if (!list.length && !leads.data.mail)
@@ -279,15 +296,15 @@ export function useRaise() {
   }, [stale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const noMail = problem instanceof ApiError && problem.code === "not_connected";
-  return { data: raise.data, setData, error: raise.error, scan, scanning, problem: noMail ? null : problem, noMail };
+  return { data: raise.data, setData, error: raise.error, reload: raise.reload, scan, scanning, problem: noMail ? null : problem, noMail };
 }
 
 export const openInvestors = (r: Raise) => r.investors.filter((i) => i.stage !== "passed");
 
 export function RaisePanel() {
   const navigate = useNavigate();
-  const { data, error, scanning, problem, noMail } = useRaise();
-  if (error) return <ErrorNote error={error} className="m-4" />;
+  const { data, error, reload, scan, scanning, problem, noMail } = useRaise();
+  if (error) return <CardError error={error} retry={() => void reload()} />;
   if (!data) return <Loading />;
   const list = openInvestors(data);
   if (!list.length && noMail)
@@ -301,15 +318,13 @@ export function RaisePanel() {
       <button onClick={() => navigate("/raise")} className="-mx-3 rounded-xl px-3 py-1 text-left transition-colors duration-150 hover:bg-base-3">
         <span className="block text-2xl font-medium tracking-[-0.03em] text-fg">{data.round.value ?? "No round yet"}</span>
         <span className="tabular block text-sm text-muted">
-          {data.target.value ? `${money(data.committed)} of ${money(data.target.value)} committed` : data.committed ? `${money(data.committed)} committed` : "Set a target on the raise page"}
+          {data.target.value ? `${money(data.committed)} of ${money(data.target.value)}` : data.committed ? `${money(data.committed)} committed` : "Set a target on the raise page"}
         </span>
       </button>
       {data.target.value !== null && data.target.value > 0 && (
-        <div className="mt-3 h-1.5 shrink-0 overflow-hidden rounded-full bg-base-3">
-          <div className="h-full rounded-full bg-fg" style={{ width: `${Math.min(100, (data.committed / data.target.value) * 100)}%` }} />
-        </div>
+        <Meter filled={Math.min(100, (data.committed / data.target.value) * 100)} label={`${atLeast1((data.committed / data.target.value) * 100)}% committed`} className="mt-3" />
       )}
-      <ErrorNote error={problem} className="mt-3" />
+      <CardError error={problem} retry={() => void scan()} className="mx-0 mb-0 mt-3" />
       <div className="mt-4 text-xs text-subtle">{scanning ? "Reading your investor emails…" : list.length ? "Most likely first" : "No investors found in your email yet."}</div>
       <ul className="mt-1">
         {list.slice(0, 8).map((i) => (

@@ -30,6 +30,15 @@ export function parseAmount(text: string, label: string): number | null {
   return Math.round(Number(match[1]) * scale * 100) / 100;
 }
 
+/** The amount in a money field. Empty is 0. Throws, in words for the founder, when it isn't one or is more than `max`. */
+export function readAmount(text: string, label: string, max: number): number {
+  // "1,5M" means one and a half to most of the world, and would be read as fifteen.
+  if (/,\d{0,2}\s*[kmb]$/i.test(text.trim())) throw new Error(`${label} should be a number, like 12,000 or 1.5M.`);
+  const n = parseAmount(text, label) ?? 0;
+  if (n > max) throw new Error(`${label} can be ${money(max)} at most.`);
+  return n;
+}
+
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /** Splits a typed list of addresses into the ones that can be mailed and the ones that can't. */
@@ -50,13 +59,6 @@ export function timeAgo(iso: string | null | undefined): string {
 export function clock(iso: string | null | undefined): string {
   if (!iso) return "";
   return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
-export function greeting(): string {
-  const h = new Date().getHours();
-  if (h < 12) return "Good morning";
-  if (h < 18) return "Good afternoon";
-  return "Good evening";
 }
 
 export const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent);

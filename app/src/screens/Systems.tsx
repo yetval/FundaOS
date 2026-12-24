@@ -1,11 +1,13 @@
 import { Check, ChevronDown, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Bone, Button, Chip, ErrorNote, fieldClass, PageHeader, StatusDot } from "../components/ui";
+import { Bone, Button, CardTitle, Chip, ErrorNote, fieldClass, PageHeader, StatusDot } from "../components/ui";
 import UndoToast from "../components/UndoToast";
-import { api, type Incident, type Monitor } from "../lib/api";
+import { api, isOffline, type Incident, type Monitor } from "../lib/api";
 import { useApp } from "../lib/app";
+import * as cache from "../lib/cache";
 import { useKeys } from "../lib/keys";
+import { uptimeText, watchedBriefly } from "../lib/uptime";
 import { useAsync } from "../lib/useAsync";
 import { clock, cn, timeAgo } from "../lib/utils";
 import { UNDO_MS } from "../workspace/undo";
@@ -90,6 +92,7 @@ export default function Systems() {
       <PageHeader
         title="Systems"
         actions={
+          data &&
           !none && (
             <>
               <Button onClick={() => setAdding((v) => !v)}>
@@ -131,13 +134,16 @@ export default function Systems() {
           </div>
         )}
 
-        <ErrorNote error={error ?? actionError} />
+        <ErrorNote
+          error={error && isOffline(error) ? "Your websites show up here when the server is back." : (error ?? actionError)}
+          action={error ? { label: "Try again", run: () => void reload() } : undefined}
+        />
         {loading && !data && (
-          <div className="appear-late" aria-busy="true" aria-label="Loading">
+          <div className="appear-late grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading">
             {[0, 1].map((i) => (
-              <div key={i} className="flex gap-10 py-5">
-                <Bone className="w-56" />
+              <div key={i} className="space-y-3 rounded-2xl bg-base-2 p-6">
                 <Bone className="w-24" />
+                <Bone className="w-56" />
                 <Bone className="w-40" />
               </div>
             ))}
@@ -150,7 +156,7 @@ export default function Systems() {
               <li key={m.id} className="group rounded-2xl bg-base-2 p-6">
                 <div className="flex items-start gap-3">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2.5 text-lg font-medium tracking-[-0.01em] text-fg">
+                    <div className="flex items-center gap-2.5 text-base font-medium text-fg">
                       <StatusDot status={m.status} />
                       <span className="truncate">{m.name}</span>
                     </div>
@@ -163,7 +169,7 @@ export default function Systems() {
                 <p className="tabular mt-5 text-sm text-muted">
                   {[
                     m.status === "up" ? "Up" : m.status === "down" ? "Down" : "Not checked yet",
-                    m.uptime_24h !== null && `${m.uptime_24h}% in 24 h`,
+                    uptimeText(m),
                     m.latency_ms !== null && `${m.latency_ms} ms`,
                     m.last_checked_at && `checked ${timeAgo(m.last_checked_at)}`,
                   ]
@@ -174,48 +180,58 @@ export default function Systems() {
             ))}
           </ul>
         )}
+        {monitors?.some(watchedBriefly) && <p className="text-xs text-subtle">FundaOS can only check while it's open.</p>}
 
-        <div>
-          <h2 className="mb-3 mt-10 text-sm text-subtle">Incidents, last 7 days</h2>
-          {data && data.incidents.length === 0 && (
-            <div className="text-sm text-subtle">No incidents in the last 7 days. When a check fails, it shows up here with an explanation.</div>
-          )}
-          <div className={cn(data?.incidents.length && "rounded-2xl bg-base-2 p-3")}>
-            {data?.incidents.map((i) => {
-              const open = incidentId === String(i.id);
-              return (
-                <div key={i.id}>
-                  <button
-                    onClick={() => setParams(open ? {} : { incident: String(i.id) })}
-                    aria-expanded={open}
-                    className="flex w-full items-center gap-4 rounded-xl px-3 py-3 text-left transition-colors duration-150 hover:bg-base-3"
-                  >
-                    {i.resolved_at ? <Check aria-label="Recovered" className="h-4 w-4 shrink-0 text-subtle" /> : <StatusDot status="down" />}
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium text-fg">
-                        {i.monitor} {i.resolved_at ? "was down" : "is down"} · {duration(i)}
+        {data && (
+          <div>
+            <div className="mb-3 mt-8">
+              <CardTitle>Incidents, last 7 days</CardTitle>
+            </div>
+            {data.incidents.length === 0 && (
+              <div className="text-sm text-subtle">No incidents in the last 7 days. When a check fails, it shows up here with an explanation.</div>
+            )}
+            <div className={cn(data.incidents.length > 0 && "rounded-2xl bg-base-2 p-3")}>
+              {data.incidents.map((i) => {
+                const open = incidentId === String(i.id);
+                return (
+                  <div key={i.id}>
+                    <button
+                      onClick={() => setParams(open ? {} : { incident: String(i.id) })}
+                      aria-expanded={open}
+                      className="flex w-full items-center gap-4 rounded-xl px-3 py-3 text-left transition-colors duration-150 hover:bg-base-3"
+                    >
+                      {i.resolved_at ? <Check aria-label="Recovered" className="h-4 w-4 shrink-0 text-subtle" /> : <StatusDot status="down" />}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-medium text-fg">
+                          {i.monitor} {i.resolved_at ? "was down" : "is down"} · {duration(i)}
+                        </div>
+                        {!open && <div className="truncate text-xs text-subtle">{i.summary || i.cause}</div>}
                       </div>
-                      {!open && <div className="truncate text-xs text-subtle">{i.summary || i.cause}</div>}
-                    </div>
-                    <div className="shrink-0 text-xs text-subtle">
-                      {new Date(i.started_at).toLocaleDateString([], { weekday: "short" })} {clock(i.started_at)}
-                    </div>
-                    <ChevronDown aria-hidden className={cn("h-4 w-4 shrink-0 text-subtle transition-transform duration-150", open && "rotate-180")} />
-                  </button>
-                  {open && <IncidentDetail id={i.id} onClose={() => setParams({})} />}
-                </div>
-              );
-            })}
+                      <div className="shrink-0 text-xs text-subtle">
+                        {new Date(i.started_at).toLocaleDateString([], { weekday: "short" })} {clock(i.started_at)}
+                      </div>
+                      <ChevronDown aria-hidden className={cn("h-4 w-4 shrink-0 text-subtle transition-transform duration-150", open && "rotate-180")} />
+                    </button>
+                    {open && <IncidentDetail id={i.id} onClose={() => setParams({})} onExplained={() => void reload()} />}
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
       </div>
       <UndoToast label={removed && `Stopped watching ${removed.name}`} onUndo={putBack} />
     </div>
   );
 }
 
-function IncidentDetail({ id, onClose }: { id: number; onClose: () => void }) {
-  const { data, setData, error } = useAsync(`incident:${id}`, () => api.incident(id));
+function IncidentDetail({ id, onClose, onExplained }: { id: number; onClose: () => void; onExplained: () => void }) {
+  const { me } = useApp();
+  const aiOff = me?.server?.ai_enabled === false;
+  const { data, setData, error, reload } = useAsync(`incident:${id}`, () => api.incident(id));
+  // The explanation from before "Explain again". Kept with the rest of the screen, so a look elsewhere doesn't lose it.
+  const beforeKey = `incident-before:${id}`;
+  const before = cache.peek<string>(beforeKey);
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState<Error | null>(null);
 
@@ -228,8 +244,12 @@ function IncidentDetail({ id, onClose }: { id: number; onClose: () => void }) {
   async function explain() {
     setExplaining(true);
     setExplainError(null);
+    const old = data?.summary;
     try {
-      setData(await api.explainIncident(id));
+      const next = await api.explainIncident(id);
+      if (old && old !== next.summary) cache.put(beforeKey, old);
+      setData(next);
+      onExplained();
     } catch (e) {
       setExplainError(e as Error);
     } finally {
@@ -237,10 +257,23 @@ function IncidentDetail({ id, onClose }: { id: number; onClose: () => void }) {
     }
   }
 
+  async function putBack() {
+    if (!before) return;
+    setExplainError(null);
+    try {
+      const next = await api.restoreIncident(id, before);
+      cache.put(beforeKey, "");
+      setData(next);
+      onExplained();
+    } catch (e) {
+      setExplainError(e as Error);
+    }
+  }
+
   return (
     <div className="pb-5 pl-11 pr-3 pt-1">
-      <ErrorNote error={error} />
-      {!data ? (
+      <ErrorNote error={error} action={{ label: "Try again", run: () => void reload() }} />
+      {!data ? error ? null : (
         <div className="space-y-2" aria-busy="true">
           <div className="h-3 w-2/3 animate-pulse rounded bg-base-3" />
           <div className="h-3 w-1/2 animate-pulse rounded bg-base-3" />
@@ -255,11 +288,22 @@ function IncidentDetail({ id, onClose }: { id: number; onClose: () => void }) {
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-semibold text-fg">What happened</h3>
               <p className="selectable mt-1 max-w-[60ch] text-sm leading-relaxed text-muted">{data.summary || "No explanation yet."}</p>
+              {before && (
+                <p role="status" className="mt-2 text-xs text-subtle">
+                  This is a new explanation.{" "}
+                  <button onClick={() => void putBack()} className="text-muted underline underline-offset-4 hover:text-fg">
+                    Undo
+                  </button>
+                </p>
+              )}
               <ErrorNote error={explainError} className="mt-2" />
             </div>
-            <Button variant="secondary" onClick={explain} loading={explaining}>
-              {explaining ? "Investigating" : data.summary ? "Explain again" : "Explain"}
-            </Button>
+            {/* Without AI there is only fixed wording, which says less than what is already here. */}
+            {!(aiOff && data.summary) && (
+              <Button variant="secondary" onClick={explain} loading={explaining}>
+                {explaining ? "Investigating" : data.summary ? "Explain again" : "Explain"}
+              </Button>
+            )}
           </div>
           <h3 className="mb-2 mt-5 text-sm font-semibold text-fg">Check log</h3>
           <div className="selectable overflow-hidden rounded-xl bg-base font-mono text-xs">

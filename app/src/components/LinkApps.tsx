@@ -1,6 +1,6 @@
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, type AppInfo, type Apps, type Provider } from "../lib/api";
+import { api, ApiError, type AppInfo, type Apps, type Provider } from "../lib/api";
 import * as cache from "../lib/cache";
 import { localServer, usingLocal } from "../lib/server";
 import { useSignInWait } from "../lib/signin";
@@ -8,6 +8,7 @@ import { cn, openExternal } from "../lib/utils";
 import { AppMark } from "./AppPicker";
 import Keys, { KEY_APPS } from "./Keys";
 import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
+import UnlinkMail from "./UnlinkMail";
 
 /** Without Nango, this is what a server someone else runs has to have set. */
 const SETTING: Record<string, string> = {
@@ -88,13 +89,38 @@ export default function LinkApps({
     }
   }
 
-  async function unlink(app: AppInfo) {
+  // One Google sign-in is Gmail and the calendar, so taking away either ends the mail too.
+  const holdsMail = (app: AppInfo) => app.id === "gmail" || (app.id === "calendar" && data.apps.some((a) => a.id === "gmail" && a.via === "signin"));
+  const [asking, setAsking] = useState<{ app: AppInfo; emails: number } | null>(null);
+  const [unlinking, setUnlinking] = useState(false);
+
+  async function startUnlink(app: AppInfo) {
     setError(null);
+    if (!holdsMail(app)) return unlink(app, false);
+    try {
+      const { emails } = await api.myData();
+      if (emails) return setAsking({ app, emails });
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) return setError({ id: app.id, error: e as Error }); // an older server can't say
+    }
+    await unlink(app, false);
+  }
+
+  async function unlink(app: AppInfo, deleteCopy: boolean) {
+    setUnlinking(true);
     try {
       await api.unlinkApp(app.id);
-      await linked();
+      // After the sign-in has ended, or the next sync would bring the mail back.
+      if (deleteCopy)
+        await api.deleteMyMail().catch((e: Error) => {
+          throw new Error(`Gmail is unlinked, but the copy is still here. Delete it under Your data. ${e.message}`);
+        });
     } catch (e) {
       setError({ id: app.id, error: e as Error });
+    } finally {
+      setAsking(null);
+      setUnlinking(false);
+      await linked();
     }
   }
 
@@ -105,7 +131,7 @@ export default function LinkApps({
   const rows = apps.filter((a) => !pasted.includes(a));
 
   if (data.demo) {
-    return <p className="text-sm leading-relaxed text-muted">The sample company comes with made-up accounts, so there is nothing to link. Open your own company in Settings, under Server, to link the apps you picked.</p>;
+    return <p className="text-sm leading-relaxed text-muted">The sample company comes with made-up accounts, so there is nothing to link. To link yours, open your own company under Server, further down in Settings.</p>;
   }
   if (apps.length === 0) return <p className="text-sm text-muted">No apps picked yet.</p>;
 
@@ -127,7 +153,7 @@ export default function LinkApps({
                       <CheckCircle2 className="h-4 w-4" /> Linked
                     </span>
                     {(a.how !== "core" || a.via === "signin") && (
-                      <button type="button" onClick={() => void unlink(a)} className="hover:text-fg" aria-label={`Unlink ${a.name}`}>
+                      <button type="button" onClick={() => void startUnlink(a)} disabled={unlinking} className="hit hover:text-fg" aria-label={`Unlink ${a.name}`}>
                         Unlink
                       </button>
                     )}
@@ -135,14 +161,14 @@ export default function LinkApps({
                 ) : waiting === a.id ? (
                   <span className="flex items-center gap-2 text-xs text-subtle" role="status">
                     <Spinner /> Finish in your browser…
-                    <button type="button" onClick={() => setWaiting(null)} className="hover:text-fg">
+                    <button type="button" onClick={() => setWaiting(null)} className="hit hover:text-fg">
                       Cancel
                     </button>
                   </span>
                 ) : a.signin ? (
                   <span className="flex items-center gap-3">
                     {takesKey(a) && (
-                      <button type="button" onClick={() => setWithKey((ids) => [...ids, a.id])} className="text-xs text-subtle hover:text-fg" aria-label={`Use a key for ${a.name}`}>
+                      <button type="button" onClick={() => setWithKey((ids) => [...ids, a.id])} className="hit text-xs text-subtle hover:text-fg" aria-label={`Use a key for ${a.name}`}>
                         Use a key
                       </button>
                     )}
@@ -157,6 +183,9 @@ export default function LinkApps({
                 ) : null}
               </div>
               {a.how === "key" && a.state !== "linked" && <TokenField app={a} onTyped={markTyped} onSaved={linked} />}
+              {asking?.app.id === a.id && (
+                <UnlinkMail emails={asking.emails} both={a.id === "calendar" || data.apps.some((x) => x.id === "calendar" && x.via === "signin")} busy={unlinking} onUnlink={(copy) => void unlink(a, copy)} onCancel={() => setAsking(null)} />
+              )}
               <ErrorNote error={error?.id === a.id ? error.error : null} className="mt-2" />
             </div>
           ))}
@@ -207,7 +236,7 @@ function TokenField({ app, onSaved, onTyped }: { app: AppInfo; onSaved: () => Pr
       </div>
       <p id={`token-${app.id}-hint`} className="mt-1 leading-relaxed">
         {app.key_hint}{" "}
-        <button type="button" onClick={() => void openExternal(app.key_url)} className="text-muted underline underline-offset-2 hover:text-fg">
+        <button type="button" onClick={() => void openExternal(app.key_url)} className="hit text-muted underline underline-offset-2 hover:text-fg">
           Open {app.name}
         </button>
       </p>

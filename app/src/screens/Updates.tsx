@@ -1,54 +1,57 @@
 import { CheckCircle2, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Button, ErrorNote, fieldClass, PageHeader, Spinner } from "../components/ui";
-import { api, type InvestorUpdate } from "../lib/api";
+import { Bone, Button, Card, CardTitle, ErrorNote, fieldClass, PageHeader, Spinner } from "../components/ui";
+import { api, isOffline, type InvestorUpdate } from "../lib/api";
+import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
-import { monthsText } from "../lib/runway";
-import { cn, money, parseEmails } from "../lib/utils";
-
-type Saved = { updates: InvestorUpdate[] };
+import { useGrow } from "../lib/grow";
+import { useReconnect } from "../lib/online";
+import { textOf, type Typed } from "../lib/updateDrafts";
+import { drafts, putUpdate, useUpdateDraft } from "../lib/updateSaver";
+import { numbersUsed, partsLeft, unfilled } from "../lib/updates";
+import { useAsync } from "../lib/useAsync";
+import { cn, parseEmails } from "../lib/utils";
 
 const newest = (list: InvestorUpdate[]) => list.find((u) => u.status === "draft") ?? list[0] ?? null;
 
 export default function Updates() {
+  const { me } = useApp();
   const [params, setParams] = useSearchParams();
-  const [updates, setUpdates] = useState<InvestorUpdate[] | null>(() => cache.peek<Saved>("updates")?.updates ?? null);
-  const [current, setCurrent] = useState<InvestorUpdate | null>(() => (updates ? newest(updates) : null));
+  // The card on Home shows the same list.
+  const { data, error: loadError, reload } = useAsync("updates", () => api.updates());
+  const updates = data?.updates ?? null;
+  const [picked, setPicked] = useState<number | null>(null);
+  // Always the row in the list, never a copy of it: one that was sent meanwhile must not look like a draft.
+  const current = updates && (updates.find((u) => u.id === picked) ?? newest(updates));
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const started = useRef(false);
 
-  async function load() {
-    try {
-      const r = await cache.load("updates", () => api.updates(), true);
-      setUpdates(r.updates);
-      setCurrent((c) => c ?? newest(r.updates));
-    } catch (e) {
-      setError(e as Error);
-    }
-  }
+  // The one that opened stays open, also when it is sent and another draft is waiting.
+  const currentId = current?.id ?? null;
+  useEffect(() => {
+    if (picked === null && currentId !== null) setPicked(currentId);
+  }, [picked, currentId]);
+
+  useEffect(() => drafts.resume(), []);
+  useReconnect(drafts.resume);
 
   async function generate() {
     setGenerating(true);
     setError(null);
     try {
       const u = await api.generateUpdate();
-      setCurrent(u);
-      setUpdates((list) => [u, ...(list ?? [])]);
+      setPicked(u.id);
+      putUpdate(u);
+      if (!cache.peek("updates")) await reload();
     } catch (e) {
       setError(e as Error);
+      void reload(); // it can have worked without an answer
     } finally {
       setGenerating(false);
     }
   }
-
-  useEffect(() => void load(), []);
-
-  // The panel on Home shows the same list.
-  useEffect(() => {
-    if (updates) cache.put<Saved>("updates", { updates });
-  }, [updates]);
 
   // Asked for from Home or the command bar, which can happen while this screen is already open.
   const wanted = params.has("new");
@@ -60,27 +63,33 @@ export default function Updates() {
   }, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="pb-16">
       <PageHeader
-        className="max-w-5xl"
         title="Investor update"
         actions={
-          <Button variant={current ? "secondary" : "primary"} onClick={generate} disabled={generating}>
-            {generating ? "Writing…" : current ? "Start a new draft" : "Draft this month's update"}
-          </Button>
+          current && (
+            <Button onClick={generate} disabled={generating}>
+              {generating ? "Writing…" : "Start a new draft"}
+            </Button>
+          )
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="max-w-5xl px-8 py-7">
-            {updates === null && (
-              <div className="mb-4 h-8 w-64 animate-pulse rounded-lg bg-base-3" aria-busy="true" />
+          <div className="mx-8">
+            {updates === null && !loadError && (
+              <Card className="appear-late space-y-4 p-6">
+                <div aria-busy="true" aria-label="Loading" className="space-y-4">
+                  <Bone className="w-24" />
+                  <Bone className="w-1/2" />
+                  <Bone className="w-2/3" />
+                </div>
+              </Card>
             )}
             {updates && updates.length > 1 && (
               <label className="mb-4 flex items-center gap-2 text-sm text-subtle">
                 Version
                 <select
                   value={current?.id ?? ""}
-                  onChange={(e) => setCurrent(updates.find((u) => u.id === Number(e.target.value)) ?? null)}
+                  onChange={(e) => setPicked(Number(e.target.value))}
                   className={cn(fieldClass, "bg-base-2", "w-auto py-1.5")}
                 >
                   {updates.map((u) => (
@@ -91,130 +100,84 @@ export default function Updates() {
                 </select>
               </label>
             )}
+            <ErrorNote error={isOffline(loadError) ? "Your updates show up here when the server is back." : loadError} action={{ label: "Try again", run: () => void reload() }} className="mb-4" />
             <ErrorNote error={error} className="mb-4" />
             {generating && (
-              <div role="status" className="flex items-center gap-3 py-6 text-sm text-muted">
-                <Spinner /> Pulling this month's Stripe numbers, shipped work and customer moments…
-              </div>
+              <Card className="p-6">
+                <div role="status" className="flex items-center gap-3 text-sm text-muted">
+                  <Spinner /> Pulling this month's Stripe numbers, shipped work and customer moments…
+                </div>
+              </Card>
             )}
             {!generating && current && (
-              <Editor
-                key={current.id}
-                update={current}
-                onChange={(u) => {
-                  // A save can land after another version was opened.
-                  setCurrent((now) => (now?.id === u.id ? u : now));
-                  setUpdates((list) => (list ?? []).map((x) => (x.id === u.id ? u : x)));
-                }}
-              />
+              <Editor key={current.id} update={current} />
             )}
             {!generating && !current && updates?.length === 0 && (
-              <div>
-                <h2 className="text-lg font-medium tracking-[-0.01em] text-fg">Your first update takes one click.</h2>
-                <p className="mt-1 text-sm text-muted">FundaOS fills in your real numbers and what shipped. The wins, the lowlights and what you need are yours to add.</p>
-              </div>
+              <Card className="p-6">
+                <CardTitle>This month's update</CardTitle>
+                <p className="mb-5 mt-2 max-w-[60ch] text-base text-fg">FundaOS starts it with {me?.server?.demo_mode ? "the sample company's" : "your"} numbers and what shipped. The wins, the lowlights and what you need are yours to add.</p>
+                <Button variant="primary" onClick={generate}>
+                  Draft this month's update
+                </Button>
+              </Card>
             )}
           </div>
-      </div>
     </div>
   );
 }
 
-function Editor({ update, onChange }: { update: InvestorUpdate; onChange: (u: InvestorUpdate) => void }) {
-  const [subject, setSubject] = useState(update.subject);
-  const [body, setBody] = useState(update.body);
-  const [recipients, setRecipients] = useState(update.recipients.join(", "));
+function Editor({ update }: { update: InvestorUpdate }) {
+  const draft = useUpdateDraft(update.id);
+  const { subject, body, to } = textOf(update, draft);
   const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [state, setState] = useState<"" | "Saving…" | "Saved">("");
-  const [error, setError] = useState<Error | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const sent = update.status === "sent";
-  const { valid: list, invalid } = parseEmails(recipients);
-
-  /** Saves when a field is left, and says so. Nothing to say when nothing changed. */
-  function leave() {
-    if (!sent && (subject !== update.subject || body !== update.body || list.join() !== update.recipients.join())) void save();
-  }
-
+  const { valid: list, invalid } = parseEmails(to);
+  const left = sent ? [] : unfilled(body);
+  const ready = list.length > 0 && invalid.length === 0 && left.length === 0;
+  const figures = numbersUsed(body, update.metrics || {});
+  const type = (change: Partial<Typed>) => drafts.type(update, change);
+  /** Saves when a field is left. Nothing happens when nothing changed. */
+  const leave = () => void drafts.save(update.id);
   // A shortcut leaves the page without leaving the field, so what was typed is saved on the way out.
-  const typed = useRef({ update, subject, body, list, sent });
-  typed.current = { update, subject, body, list, sent };
-  useEffect(
-    () => () => {
-      const { update: u, subject: s, body: b, list: to, sent: gone } = typed.current;
-      if (gone || (s === u.subject && b === u.body && to.join() === u.recipients.join())) return;
-      void api.patchUpdate(u.id, { subject: s, body: b, recipients: to }).then(
-        (saved) => cache.put<Saved>("updates", { updates: (cache.peek<Saved>("updates")?.updates ?? []).map((x) => (x.id === saved.id ? saved : x)) }),
-        () => undefined,
-      );
-    },
-    [],
-  );
+  useEffect(() => drafts.watch(update.id), [update.id]);
+  useGrow(box, body);
+  // The row with Send covers the bottom of the window, so the line being typed stops above it.
+  useEffect(() => {
+    const page = box.current?.closest("main");
+    if (!page) return;
+    page.style.scrollPaddingBottom = "6rem";
+    return () => void (page.style.scrollPaddingBottom = "");
+  }, []);
 
-  async function save(): Promise<InvestorUpdate | null> {
-    setState("Saving…");
-    try {
-      const u = await api.patchUpdate(update.id, { subject, body, recipients: list });
-      onChange(u);
-      setState("Saved");
-      setError(null);
-      return u;
-    } catch (e) {
-      setState("");
-      setError(e as Error);
-      return null;
-    }
-  }
-
-  async function send() {
-    setBusy(true);
-    setError(null);
-    const saved = await save();
-    if (saved) {
-      try {
-        onChange(await api.sendUpdate(update.id));
-      } catch (e) {
-        setError(e as Error);
-      }
-    }
-    setConfirming(false);
-    setBusy(false);
-  }
-
-  const m = update.metrics || {};
-  const change = m.mrr_change_pct;
-  const figures: [string, string][] = [];
-  if (m.mrr != null) figures.push(["MRR", money(m.mrr, m.currency)]);
-  if (change != null) figures.push(["This week", `${change > 0 ? "+" : ""}${change}%`]);
-  if (m.new_customers_30d !== undefined) figures.push(["New customers, 30 days", String(m.new_customers_30d)]);
-  if (m.runway_months != null) figures.push(["Runway", monthsText(m.runway_months)]);
+  const problem = draft.sendError?.message ?? (draft.save === "waiting" ? "Not saved yet. It's kept here, and saves when the server answers." : draft.save === "refused" ? `Not saved. ${draft.error?.message}` : null);
   const id = (name: string) => `update-${update.id}-${name}`;
   const label = "mb-1.5 block text-xs font-medium text-subtle";
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_14rem] items-start gap-x-12">
-    <div className="min-w-0">
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <Card className="min-w-0 p-6">
       <label htmlFor={id("subject")} className={label}>
         Subject
       </label>
       <input
         id={id("subject")}
         value={subject}
-        onChange={(e) => setSubject(e.target.value)}
+        onChange={(e) => type({ subject: e.target.value })}
         onBlur={leave}
-        disabled={sent}
-        className={cn(fieldClass, "bg-base-2", "py-2.5 text-lg font-medium")}
+        disabled={sent || draft.sending}
+        className={cn(fieldClass, "py-2.5 text-lg font-medium")}
       />
       <label htmlFor={id("to")} className={cn(label, "mt-5")}>
         To, each in Bcc
       </label>
       <input
         id={id("to")}
-        value={recipients}
-        onChange={(e) => setRecipients(e.target.value)}
+        value={to}
+        onChange={(e) => type({ to: e.target.value })}
         onBlur={leave}
-        disabled={sent}
+        disabled={sent || draft.sending}
         placeholder="dana@fund.vc, alex@angel.com"
-        className={cn(fieldClass, "bg-base-2")}
+        className={fieldClass}
       />
       {!sent && invalid.length > 0 && (
         <p className="mt-1.5 text-xs text-bad">Not an email address: {invalid.join(", ")}</p>
@@ -222,55 +185,64 @@ function Editor({ update, onChange }: { update: InvestorUpdate; onChange: (u: In
       <label htmlFor={id("body")} className={cn(label, "mt-5")}>
         Update
       </label>
+      {left.length > 0 && <p className="mb-2 text-xs text-muted">This is a template{figures.length > 0 && " with this month's numbers"}. The parts in [brackets] are yours to write, or delete.</p>}
       <textarea
         id={id("body")}
+        ref={box}
         value={body}
-        onChange={(e) => setBody(e.target.value)}
+        onChange={(e) => type({ body: e.target.value })}
         onBlur={leave}
-        disabled={sent}
-        rows={14}
-        className={cn(fieldClass, "bg-base-2", "resize-y px-4 py-3 text-base leading-relaxed")}
+        disabled={sent || draft.sending}
+        rows={18}
+        className={cn(fieldClass, "min-h-48 resize-none py-3 text-base leading-relaxed [field-sizing:content]")}
       />
-      <ErrorNote error={error} className="mt-3" />
-      <div className="mt-4 flex items-center gap-3">
-        {!sent && !confirming && (
-          <span role="status" className="order-last text-xs text-subtle">
-            {state || "Nothing sends until you confirm."}
-          </span>
-        )}
-        {sent ? (
-          <span className="flex items-center gap-1.5 text-sm font-medium text-good">
-            <CheckCircle2 className="h-4 w-4" /> Sent {update.sent_at ? new Date(update.sent_at).toLocaleString() : ""}
-          </span>
-        ) : confirming ? (
-          <>
-            <span className="text-sm text-muted">
-              Send to {list.length} investor{list.length === 1 ? "" : "s"}?
+      {/* Stays in view at the bottom of the window, however long the text is. */}
+      <div className="sticky bottom-0 -mx-6 -mb-6 rounded-b-2xl bg-base-2 px-6 pb-6 pt-4">
+        <ErrorNote error={problem} action={draft.sendError ? undefined : { label: "Try now", run: leave }} className="mb-3" />
+        <div className="flex items-center gap-3">
+          {!sent && !confirming && !draft.sending && (
+            <span role="status" className="order-last text-xs text-subtle">
+              {draft.save === "saving" ? "Saving…" : left.length ? `${partsLeft(left.length)} before it can go.` : draft.save === "saved" ? "Saved" : "Nothing sends until you confirm."}
             </span>
-            <Button autoFocus onClick={() => setConfirming(false)}>Cancel</Button>
-            <Button variant="primary" onClick={send} loading={busy} disabled={list.length === 0 || invalid.length > 0}>
-              <Send className="h-4 w-4" /> Yes, send
+          )}
+          {sent ? (
+            <span className="flex items-center gap-1.5 text-sm font-medium text-good">
+              <CheckCircle2 className="h-4 w-4" /> Sent {update.sent_at ? new Date(update.sent_at).toLocaleString() : ""}
+            </span>
+          ) : draft.sending ? (
+            <Button variant="primary" loading>
+              Sending
             </Button>
-          </>
-        ) : (
-          <Button variant="primary" onClick={() => setConfirming(true)} disabled={list.length === 0 || invalid.length > 0}>
-            <Send className="h-4 w-4" /> Send update
-          </Button>
-        )}
+          ) : confirming ? (
+            <>
+              <span className="text-sm text-muted">
+                Send to {list.join(", ")}?
+              </span>
+              <Button autoFocus onClick={() => setConfirming(false)}>Cancel</Button>
+              <Button variant="primary" onClick={() => (setConfirming(false), void drafts.send(update.id))} disabled={!ready}>
+                <Send className="h-4 w-4" /> Yes, send
+              </Button>
+            </>
+          ) : (
+            <Button variant="primary" onClick={() => setConfirming(true)} disabled={!ready}>
+              <Send className="h-4 w-4" /> Send update
+            </Button>
+          )}
+        </div>
       </div>
-    </div>
+    </Card>
     {figures.length > 0 && (
-      <aside aria-label="Numbers in this update">
-        <h2 className="text-sm text-subtle">Numbers used</h2>
-        <dl className="mt-3 space-y-4">
+      <Card className="p-6">
+        <CardTitle>Numbers used</CardTitle>
+        <dl className="mt-3 space-y-2 text-sm">
           {figures.map(([name, value]) => (
-            <div key={name}>
-              <dt className="text-xs text-subtle">{name}</dt>
-              <dd className="tabular text-xl font-medium tracking-[-0.02em] text-fg">{value}</dd>
+            <div key={name} className="flex items-baseline justify-between gap-4">
+              <dt className="text-subtle">{name}</dt>
+              <dd className="tabular font-medium text-fg">{value}</dd>
             </div>
           ))}
         </dl>
-      </aside>
+      </Card>
     )}
     </div>
   );

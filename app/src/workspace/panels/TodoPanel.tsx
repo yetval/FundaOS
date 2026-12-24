@@ -89,7 +89,7 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
           e.preventDefault();
           add();
         }}
-        className="mx-3 mb-3 mt-1 flex shrink-0 items-center gap-2 rounded-xl px-3 focus-within:bg-base-3"
+        className="mx-3 mb-3 mt-1 flex shrink-0 items-center gap-2 rounded-xl px-3 ring-[rgb(var(--ring))] focus-within:bg-base-3 has-[input:focus-visible]:ring-1"
       >
         <Plus className="h-3.5 w-3.5 shrink-0 text-subtle" />
         <input

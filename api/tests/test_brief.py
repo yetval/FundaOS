@@ -156,7 +156,14 @@ def test_ranking():
 def test_quiet_day_names_only_what_was_checked():
     out = brief.fallback_brief(data(missing=["gmail", "calendar", "github"]))
     assert out.headline == "Nothing urgent in your revenue and cash today."
-    assert [i.title for i in out.items] == ["Revenue", "Connect Gmail", "Connect Google Calendar"]
+    assert [i.title for i in out.items] == ["Revenue", "Link Gmail", "Link Google Calendar"]
+
+
+def test_a_brief_with_nothing_linked_says_nothing_was_checked():
+    nothing = data(missing=["gmail", "stripe", "calendar", "company", "github"], metrics={"cash_on_hand": None, "mrr": None})
+    assert brief.checked(nothing) == []
+    assert brief.checked(data(missing=["gmail", "calendar", "github"])) == ["revenue", "cash"]
+    assert brief.checked(data(failed=["gmail"], missing=["github"])) == ["revenue", "cash"]
 
 
 def test_a_shop_is_asked_for_mail_and_cash_before_stripe_and_never_for_github():
