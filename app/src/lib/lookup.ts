@@ -1,6 +1,6 @@
-import type { api, ChatTurn } from "./api";
+import type { api, ChatTurn, Incident, Lead } from "./api";
 import { headline, planDay } from "./day.ts";
-import { EMPTY_PLAN, forecast, runwaySource, startingPoint, untilText } from "./runway.ts";
+import { CAP_MONTHS, EMPTY_PLAN, forecast, monthsInWords, runwaySource, startingPoint, untilText } from "./runway.ts";
 import { money, timeAgo } from "./utils.ts";
 
 /*
@@ -23,6 +23,11 @@ const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** Up to three by name, and how many more there are. */
 const some = (words: string[]) => (words.length > 3 ? `${words.slice(0, 3).join(", ")} and ${words.length - 3} more` : list(words));
+/** The server lists this many at most, so a full list may not be all of them. */
+const MOST_ISSUES = 20;
+const MOST_REPORTS = 8;
+const MOST_LEADS = 12;
+const atLeast = (n: number, most: number) => (n >= most ? "At least " : "");
 const quoted = (text: string | null) => `“${text || "No subject"}”`;
 
 const say = (content: string, source: string | null, to: string, label: string): Answer => ({ content, sources: source ? [source] : [], lookedUp: { to, label } });
@@ -34,7 +39,8 @@ const runway: Look = async (read, { now, sample }) => {
   if (!at) return say(m.bank_error ?? "Your cash in the bank and your monthly expenses aren't filled in yet. Those two numbers are enough to work it out.", null, "/settings?open=company", "Add cash and expenses");
   const until = untilText(forecast(at, EMPTY_PLAN, now), now);
   const from = `${money(at.cash)} in cash${at.burn > 0 ? ` and ${money(at.burn)} net burn a month` : ", and money in covers money out"}`;
-  return say(m.runway_months === null ? `${until}. You have ${from}.` : `${m.runway_months} months. ${until}, from ${from}.`, runwaySource(m, sample), "/runway", "Open Runway");
+  // Past ten years the sentence after it says all there is to say.
+  return say(m.runway_months === null || m.runway_months > CAP_MONTHS ? `${until}. You have ${from}.` : `${monthsInWords(m.runway_months)}. ${until}, from ${from}.`, runwaySource(m, sample), "/runway", "Open Runway");
 };
 
 const attention: Look = async (read, { now, investors, sample }) => {
@@ -58,7 +64,8 @@ const raiseStands: Look = async (read, { sample }) => {
   const open = raise.investors.filter((i) => i.stage !== "passed").length;
   if (!raise.round.value && !raise.target.value && !open) return say("No round has been found or filled in yet.", null, "/raise", "Open Raise");
   const committed = raise.target.value ? `${money(raise.committed)} of ${money(raise.target.value)} is committed` : `${money(raise.committed)} is committed`;
-  return say(`${raise.round.value ? `${raise.round.value}: ` : ""}${committed}. ${count(open, "investor")} ${open === 1 ? "hasn't" : "haven't"} passed.`, sample ? "sample email" : "your email and what you filled in", "/raise", "Open Raise");
+  const unsaid = raise.investors.filter((i) => i.stage === "committed" && !i.amount).length;
+  return say(`${raise.round.value ? `${raise.round.value}: ` : ""}${committed}${unsaid ? `, and ${count(unsaid, "investor")} said yes without an amount` : ""}. ${count(open, "investor")} ${open === 1 ? "hasn't" : "haven't"} passed.`, sample ? "sample email" : "your email and what you filled in", "/raise", "Open Raise");
 };
 
 const issues: Look = async (read, { sample }) => {
@@ -66,7 +73,7 @@ const issues: Look = async (read, { sample }) => {
   if (!github.connected) return notLinked("GitHub", "github");
   if (github.error) throw new Error(github.error);
   const found = github.issues.map((i) => `#${i.number} ${i.title}`);
-  return say(found.length ? `${count(found.length, "open issue")}, newest first: ${some(found)}.` : "There are no open issues.", sample ? "sample GitHub data" : "GitHub", "/", "Open Home");
+  return say(found.length ? `${atLeast(found.length, MOST_ISSUES)}${count(found.length, "open issue")}, newest first: ${some(found)}.` : "There are no open issues.", sample ? "sample GitHub data" : "GitHub", "/", "Open Home");
 };
 
 const shipped: Look = async (read, { sample }) => {
@@ -85,10 +92,11 @@ const outages: Look = async (read, { now, sample }) => {
   const source = sample ? "sample data" : "FundaOS's own checks";
   const { monitors, incidents } = await read.systems();
   if (!monitors.length) return say("No site is being watched yet, so this isn't known.", null, "/systems", "Open Systems");
-  if (!incidents.length) return say(`No. ${list(monitors.map((m) => m.name))} had no outage in the last 7 days.`, source, "/systems", "Open Systems");
-  const told = incidents.map((i) => {
-    const minutes = Math.max(1, Math.round(((i.resolved_at ? Date.parse(i.resolved_at) : now.getTime()) - Date.parse(i.started_at)) / 60_000));
-    const lasted = minutes < 120 ? count(minutes, "minute") : `${Math.round(minutes / 60)} hours`;
+  // Checks only run while the app does, so a clean week is what was seen and not a promise.
+  if (!incidents.length) return say(monitors.some((m) => m.last_checked_at) ? `None was seen on ${list(monitors.map((m) => m.name))}. FundaOS only checks while it's open.` : "No site has been checked yet, so this isn't known.", source, "/systems", "Open Systems");
+  const told = (incidents as (Incident & { minutes_down?: number; watched?: boolean })[]).map((i) => {
+    const minutes = i.minutes_down ?? Math.max(1, Math.round(((i.resolved_at ? Date.parse(i.resolved_at) : now.getTime()) - Date.parse(i.started_at)) / 60_000));
+    const lasted = `${i.watched === false ? "at least " : ""}${minutes < 120 ? count(minutes, "minute") : `${Math.round(minutes / 60)} hours`}`;
     return i.resolved_at ? `${i.monitor} was down for ${lasted} ${timeAgo(i.started_at)}` : `${i.monitor} is down now, for ${lasted} so far`;
   });
   return say(`Yes. ${some(told)}.`, source, "/systems", "Open Systems");
@@ -97,22 +105,22 @@ const outages: Look = async (read, { now, sample }) => {
 const customerBugs: Look = async (read, { sample }) => {
   const [{ reports }, { mail }] = await Promise.all([read.issues(), read.leads()]);
   if (!mail) return notLinked("Gmail", "gmail");
-  const text = reports.length ? `${count(reports.length, "open email reads", "open emails read")} like a bug report: ${some(reports.map((r) => `${quoted(r.subject)} from ${r.from}`))}.` : "No open email reads like a bug report.";
+  const text = reports.length ? `${atLeast(reports.length, MOST_REPORTS)}${count(reports.length, "open email reads", "open emails read")} like a bug report: ${some(reports.map((r) => `${quoted(r.subject)} from ${r.from}`))}.` : "No open email reads like a bug report.";
   return say(text, sample ? "sample email" : "your email", reports.length === 1 ? `/inbox?id=${encodeURIComponent(reports[0].email_id)}` : "/inbox", reports.length === 1 ? "Open the email" : "Open Inbox");
 };
 
 const leadsWaiting: Look = async (read, { sample }) => {
   const { mail, leads } = await read.leads();
   if (!mail && !leads.length) return notLinked("Gmail", "gmail");
-  const waiting = leads.filter((l) => !l.answered);
-  const text = waiting.length ? `${count(waiting.length, "person is", "people are")} waiting: ${some(waiting.map((l) => `${l.name}, about ${list(l.wants).toLowerCase()}`))}.` : "None. Everyone who asked about price, a demo or a trial in the last 45 days has an answer.";
+  const waiting = (leads as (Lead & { waiting?: boolean })[]).filter((l) => l.waiting ?? !l.answered);
+  const text = waiting.length ? `${leads.length >= MOST_LEADS ? "At least " : ""}${count(waiting.length, "person is", "people are")} waiting: ${some(waiting.map((l) => `${l.name}, about ${list(l.wants).toLowerCase()}`))}.` : "None. Nobody who asked about price, a demo or a trial in the last 45 days is still waiting.";
   return say(text, sample ? "sample email" : "your email", waiting.length === 1 ? `/inbox?id=${encodeURIComponent(waiting[0].email_id)}` : "/inbox", waiting.length === 1 ? "Open the email" : "Open Inbox");
 };
 
 const newCustomers: Look = async (read, { sample }) => {
   const m = await read.metrics();
   if (!m.connected) return notLinked("Stripe", "stripe");
-  if (m.error || m.new_customers_30d === undefined) throw new Error(m.error ?? "Stripe didn't say.");
+  if (m.error || m.new_customers_30d == null) throw new Error(m.error ?? "Stripe didn't say.");
   return say(`${count(m.new_customers_30d, "new customer")} in the last 30 days${m.churned_30d !== undefined ? `, and ${m.churned_30d} left` : ""}.`, sample ? "sample Stripe data" : "Stripe", "/", "Open Home");
 };
 

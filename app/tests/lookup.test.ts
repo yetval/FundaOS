@@ -50,3 +50,32 @@ test("an outage that goes on is told apart from one that ended", async () => {
   const a = await lookUp("Did anything go down in the last 7 days?", reads({ systems: { monitors: [{ name: "API" }], incidents } }), known);
   assert.match(a.content, /^Yes\. API is down now, for 30 minutes so far and Website was down for 7 minutes /);
 });
+
+test("an outage FundaOS slept through is only as long as it was seen, and a clean week is what was seen", async () => {
+  const ask = (systems: object) => lookUp("Did anything go down in the last 7 days?", reads({ systems }), known).then((a) => a.content);
+  const slept = { monitor: "API", started_at: "2026-12-23T20:00:00Z", resolved_at: "2026-12-24T08:00:00Z", minutes_down: 4, watched: false };
+  assert.match(await ask({ monitors: [{ name: "API" }], incidents: [slept] }), /down for at least 4 minutes/);
+  assert.equal(await ask({ monitors: [{ name: "API", last_checked_at: "2026-12-24T11:59:00Z" }], incidents: [] }), "None was seen on API. FundaOS only checks while it's open.");
+  assert.match(await ask({ monitors: [{ name: "API", last_checked_at: null }], incidents: [] }), /isn't known/);
+});
+
+test("a list the server cut off is not a total", async () => {
+  const issues = Array.from({ length: 20 }, (_, i) => ({ number: i, title: "t" }));
+  const github = { connected: true, error: null, issues };
+  assert.match((await lookUp("What are the most recent issues?", reads({ issues: { github } }), known)).content, /^At least 20 open issues/);
+  assert.match((await lookUp("What are the most recent issues?", reads({ issues: { github: { ...github, issues: issues.slice(1) } } }), known)).content, /^19 open issues/);
+});
+
+test("mail marked done isn't waiting, and customers Stripe couldn't count aren't zero", async () => {
+  const lead = { name: "Jo", wants: ["Demo"], email_id: "1", answered: false };
+  assert.match((await lookUp("Which leads are waiting on us?", reads({ leads: { mail: true, leads: [{ ...lead, waiting: false }] } }), known)).content, /^None\./);
+  await assert.rejects(lookUp("How many customers did we add this month?", reads({ metrics: { ...metrics, new_customers_30d: null } }), known));
+});
+
+test("runway past ten years isn't a number, and a yes without an amount is told apart", async () => {
+  const far = { ...metrics, cash_on_hand: 1e8, net_burn: 1000, runway_months: 100_000 };
+  assert.match((await lookUp("How much runway do we have?", reads({ metrics: far }), known)).content, /^Cash lasts more than 10 years\. You have \$100,000,000 in cash/);
+  assert.match((await lookUp("How much runway do we have?", reads({ metrics: { ...metrics, runway_months: 1 } }), known)).content, /^1 month\./);
+  const raise = { round: { value: "Seed" }, target: { value: 4e6 }, committed: 50_000, investors: [{ stage: "committed", amount: 50_000 }, { stage: "committed", amount: null }] };
+  assert.equal((await lookUp("Where does the raise stand?", reads({ raise }), known)).content, "Seed: $50,000 of $4,000,000 is committed, and 1 investor said yes without an amount. 2 investors haven't passed.");
+});

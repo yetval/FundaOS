@@ -50,7 +50,9 @@ const extraIn = (now: Now, month: number) => (month > 0 && now.extra?.length ? n
 /** Today's numbers, or null when cash or expenses are missing. */
 export function startingPoint(m: Metrics): Now | null {
   if (m.cash_on_hand === null || m.monthly_expenses === null) return null;
-  const start = { cash: m.cash_on_hand, burn: m.net_burn ?? m.monthly_expenses - (m.mrr ?? 0), mrr: m.mrr };
+  // Mercury counts in dollars. Revenue in another currency can't grow against that without a rate nobody gave.
+  const mrr = m.cash_source === "mercury" && (m.currency ?? "usd") !== "usd" ? null : m.mrr;
+  const start = { cash: m.cash_on_hand, burn: m.net_burn ?? m.monthly_expenses - (m.mrr ?? 0), mrr };
   const coming = m.spending?.projection;
   if (!coming?.trend_pct) return start;
   return { ...start, extra: coming.months.map((x) => x.out - m.monthly_expenses!) };
@@ -164,6 +166,11 @@ export function runwaySource(m: Metrics, sample = false): string {
 
 export function monthsText(months: number): string {
   return months > CAP_MONTHS ? "10+ years" : `${Math.max(0, months).toFixed(1)} mo`;
+}
+
+/** "1 month", "15.5 months", or "10+ years". */
+export function monthsInWords(months: number): string {
+  return months > CAP_MONTHS ? "10+ years" : `${Math.max(0, months)} ${months === 1 ? "month" : "months"}`;
 }
 
 export function forecastText(f: Forecast): string {

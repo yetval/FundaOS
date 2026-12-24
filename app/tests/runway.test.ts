@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Metrics } from "../src/lib/api.ts";
-import { dateAfter, effectText, EMPTY_PLAN, forecast, forecastText, hiresToAdd, MAX_HIRES, MAX_MONTHLY, MAX_ONCE, monthKey, monthsAhead, round1, startingPoint, untilText, type Now, type Plan } from "../src/lib/runway.ts";
+import { dateAfter, effectText, EMPTY_PLAN, forecast, forecastText, hiresToAdd, MAX_HIRES, MAX_MONTHLY, MAX_ONCE, monthKey, monthsAhead, monthsInWords, round1, startingPoint, untilText, type Now, type Plan } from "../src/lib/runway.ts";
 
 const today = new Date(2026, 11, 22);
 const demo: Now = { cash: 1_450_000, burn: 93_580, mrr: 18_420 };
@@ -128,4 +128,18 @@ test("the projection only counts when there is a trend", () => {
   const spending = (trend_pct: number) => ({ history: [], window_days: 90, projection: { trend_pct, months: [{ month: "2027-01", out: 55 }] } });
   assert.equal(startingPoint({ ...m, spending: spending(0) })!.extra, undefined);
   assert.deepEqual(startingPoint({ ...m, spending: spending(10) })!.extra, [5]);
+});
+
+test("the same edges as the server: overdrawn, empty and rising, very long", () => {
+  // See test_money.py.
+  const day = new Date(2026, 11, 24);
+  assert.equal(forecast({ cash: -5, burn: -100, mrr: null }, EMPTY_PLAN, day).months, 0);
+  assert.ok(Math.abs(forecast({ cash: 0, burn: 0, mrr: null, extra: [50] }, EMPTY_PLAN, day).months! - 8 / 31) < 1e-9);
+  assert.deepEqual([monthsInWords(1), monthsInWords(15.5), monthsInWords(10_000)], ["1 month", "15.5 months", "10+ years"]);
+});
+
+test("revenue in another currency doesn't grow against Mercury's dollars", () => {
+  const m = { mrr: 900, currency: "eur", cash_on_hand: 100, monthly_expenses: 50, net_burn: 50 } as Metrics;
+  assert.equal(startingPoint({ ...m, cash_source: "mercury" })!.mrr, null);
+  assert.equal(startingPoint({ ...m, cash_source: "manual" })!.mrr, 900);
 });
