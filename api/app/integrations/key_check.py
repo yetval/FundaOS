@@ -87,8 +87,9 @@ async def check(values: dict[KeyName, str]) -> dict[str, dict[str, str]]:
         jobs["CALENDAR_ICS_URL"] = calendar_ics.check(values["CALENDAR_ICS_URL"])
     out: dict[str, dict[str, str]] = {}
     if any(name in values for name in GMAIL):
-        address = values.get("GMAIL_ADDRESS") or settings.gmail_address
-        password = values.get("GMAIL_APP_PASSWORD") or settings.gmail_app_password
+        own = settings.auth_mode == "dev"  # on a server with many accounts, what is set there is someone else's
+        address = values.get("GMAIL_ADDRESS") or (settings.gmail_address if own else None)
+        password = values.get("GMAIL_APP_PASSWORD") or (settings.gmail_app_password if own else None)
         if address and not gmail_imap.ADDRESS.fullmatch(address.strip()):
             out["GMAIL_ADDRESS"] = {"status": "rejected", "detail": "That isn't an email address."}
         elif address and password:

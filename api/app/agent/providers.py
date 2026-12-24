@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel
 
-from .setup import PROVIDERS, Choice, PlanToken
+from .setup import PROVIDERS, Choice, PlanToken, current
 
 
 class AIError(RuntimeError):
@@ -55,7 +55,7 @@ async def _request(method: str, provider: str, key: str, path: str, timeout: flo
     if not key.isascii() or not key.isprintable():
         raise AIError(provider, "key")
     if isinstance(key, PlanToken) and path == "/responses":
-        return await _stream(provider, key, path, timeout, body or {})
+        return await _with_plan(provider, key, path, timeout, body or {})
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.request(method, f"{PROVIDERS[provider].base}{path}", headers={"Authorization": f"Bearer {key}"}, json=body)
@@ -90,6 +90,35 @@ PLAN_ERRORS = {
 }
 
 
+async def _with_plan(provider: str, key: PlanToken, path: str, timeout: float, body: dict[str, Any]) -> dict[str, Any]:
+    """A token lasts an hour, and renewing it can end the one an answer started with. Then the answer goes on with the new one."""
+    now = current()
+    held = now.saved.get(provider)
+    token = held if isinstance(held, PlanToken) else key
+    try:
+        return await _stream(provider, token, path, timeout, body)
+    except AIError as exc:
+        if exc.kind != "signin" or not now.user_id:
+            raise
+        from ..integrations import signin
+
+        found = await signin.replace(now.user_id, provider, str(token))
+        if not found:
+            raise
+    fresh = PlanToken(found)
+    fresh.models = token.models
+    now.saved[provider] = fresh
+    return await _stream(provider, fresh, path, timeout, body)
+
+
+def _for_plan(body: dict[str, Any]) -> dict[str, Any]:
+    """What a plan takes: no limit on the answer, and tools only inside a group."""
+    out = {k: v for k, v in body.items() if k != "max_output_tokens"} | {"stream": True}
+    if out.get("tools"):
+        out["tools"] = [{"type": "namespace", "name": "fundaos", "description": "What FundaOS can look up for the founder.", "tools": out["tools"]}]
+    return out
+
+
 def _code(error: Any) -> str:
     return str(error.get("code") or "") if isinstance(error, dict) else ""
 
@@ -100,7 +129,7 @@ async def _stream(provider: str, key: str, path: str, timeout: float, body: dict
     headers = {"Authorization": f"Bearer {key}", "Accept": "text/event-stream"}
     try:
         async with asyncio.timeout(timeout), httpx.AsyncClient(timeout=timeout) as client:
-            async with client.stream("POST", f"{PROVIDERS[provider].base}{path}", headers=headers, json={**body, "stream": True}) as resp:
+            async with client.stream("POST", f"{PROVIDERS[provider].base}{path}", headers=headers, json=_for_plan(body)) as resp:
                 if resp.status_code >= 400:
                     raw = (await resp.aread()).decode(errors="replace")
                     if resp.status_code == 400 and (_drop_effort(body, raw) or _drop_unsupported(body, raw)):
@@ -143,7 +172,7 @@ def _drop_unsupported(body: dict[str, Any], why: str) -> bool:
     except (ValueError, AttributeError):
         return False
     name = str(error.get("param") or "").split(".")[0]
-    return name in ("max_output_tokens", "include", "reasoning") and body.pop(name, None) is not None
+    return name in ("include", "reasoning") and body.pop(name, None) is not None
 
 
 def _drop_effort(body: dict[str, Any], why: str) -> bool:
@@ -217,7 +246,12 @@ class _Responses:
         self.body["input"] = self.items
         return self.body
 
-    def read(self, provider: str, data: dict[str, Any]) -> tuple[Turn, Usage]:
+    @staticmethod
+    def used(data: dict[str, Any]) -> Usage:
+        used = data.get("usage") or {}
+        return Usage(used.get("input_tokens") or 0, used.get("output_tokens") or 0)
+
+    def read(self, provider: str, data: dict[str, Any]) -> Turn:
         output = data.get("output") or []
         self.items += output
         parts = [p for item in output if item.get("type") == "message" for p in item.get("content") or []]
@@ -225,8 +259,7 @@ class _Responses:
             raise AIError(provider, "refused")
         done = data.get("status") in (None, "completed")  # a cut-off answer may hold half a call
         calls = [ToolCall(i["call_id"], i["name"], i.get("arguments") or "{}") for i in output if done and i.get("type") == "function_call"]
-        used = data.get("usage") or {}
-        return Turn("".join(p.get("text", "") for p in parts), calls), Usage(used.get("input_tokens") or 0, used.get("output_tokens") or 0)
+        return Turn("".join(p.get("text", "") for p in parts), calls)
 
     def answer(self, call: ToolCall, text: str) -> None:
         self.items.append({"type": "function_call_output", "call_id": call.id, "output": text})
@@ -252,18 +285,19 @@ class _Chat:
         self.body["messages"] = self.items
         return self.body
 
-    def read(self, provider: str, data: dict[str, Any]) -> tuple[Turn, Usage]:
+    @staticmethod
+    def used(data: dict[str, Any]) -> Usage:
+        used = data.get("usage") or {}
+        return Usage(used.get("prompt_tokens") or 0, used.get("completion_tokens") or 0)
+
+    def read(self, provider: str, data: dict[str, Any]) -> Turn:
         first = (data.get("choices") or [{}])[0]
         message = first.get("message") or {}
         if message.get("refusal") or first.get("finish_reason") == "content_filter":
             raise AIError(provider, "refused")
         self.items.append({k: v for k, v in message.items() if v is not None} | {"role": "assistant"})
         calls = [] if first.get("finish_reason") == "length" else message.get("tool_calls") or []
-        used = data.get("usage") or {}
-        return (
-            Turn(message.get("content") or "", [ToolCall(c["id"], c["function"]["name"], c["function"].get("arguments") or "{}") for c in calls]),
-            Usage(used.get("prompt_tokens") or 0, used.get("completion_tokens") or 0),
-        )
+        return Turn(message.get("content") or "", [ToolCall(c["id"], c["function"]["name"], c["function"].get("arguments") or "{}") for c in calls])
 
     def answer(self, call: ToolCall, text: str) -> None:
         self.items.append({"role": "tool", "tool_call_id": call.id, "content": text})
@@ -277,11 +311,10 @@ def _talk(choice: Choice, system: str, messages: list[dict[str, Any]], effort: s
 async def _turn(talk: _Responses | _Chat, choice: Choice, key: str, timeout: float, on_usage: OnUsage) -> Turn:
     data = await _request("POST", choice.provider, key, talk.path, timeout, talk.request())
     try:
-        turn, used = talk.read(choice.provider, data)
+        await on_usage(talk.used(data))  # a refusal costs tokens too
+        return talk.read(choice.provider, data)
     except (KeyError, IndexError, TypeError, AttributeError):
         raise AIError(choice.provider, "other") from None
-    await on_usage(used)
-    return turn
 
 
 async def structured(choice: Choice, key: str, system: str, prompt: str, schema: type[BaseModel], *, effort: str, timeout: float, on_usage: OnUsage) -> str:

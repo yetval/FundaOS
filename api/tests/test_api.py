@@ -424,3 +424,33 @@ def test_plain_investor_update_has_no_empty_bullets(client):
     assert "Shipped\n[Reword these for investors]\n- Raise CSV export timeout" in body
     assert unfilled(body) == list(PROMPTS.values())
     assert not [line for line in body.splitlines() if line.strip() == "-"]
+
+
+def test_the_token_from_the_docs_only_works_on_this_computer(client, monkeypatch):
+    """A web page can point a name of its own at 127.0.0.1, and then knows everything but the token."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "dev_token", "dev")
+    ask = lambda host, token="dev": client.get("/me", headers={"Authorization": f"Bearer {token}", "Host": host})  # noqa: E731
+    assert ask("localhost:8000").status_code == ask("127.0.0.1:8000").status_code == ask("[::1]:8000").status_code == 200
+    refused = ask("evil.example:8000")
+    assert refused.status_code == 401 and "DEV_TOKEN" in refused.json()["detail"]
+    assert "DEV_TOKEN" not in ask("evil.example:8000", "guess").text
+    monkeypatch.setattr(settings, "dev_token", "a-real-one")
+    assert ask("fundaos.example", "a-real-one").status_code == 200
+
+
+def test_a_token_in_other_letters_is_only_a_wrong_token(client):
+    assert client.get("/me", headers={"Authorization": "Bearer d\u00e9j\u00e0".encode("latin-1")}).status_code == 401
+
+
+def test_firebase_is_set_up_from_the_env_file(monkeypatch):
+    from app import firebase
+
+    made = {}
+    stand_in = type("Admin", (), {"_apps": {}, "initialize_app": staticmethod(lambda cred, options: made.update(cred=cred, **options))})
+    monkeypatch.setattr(firebase, "firebase_admin", stand_in)
+    monkeypatch.setattr(firebase, "credentials", type("Credentials", (), {"Certificate": staticmethod(lambda c: c), "ApplicationDefault": staticmethod(lambda: "none")}))
+    monkeypatch.setattr(get_settings(), "firebase_project_id", "lumen")  # where a .env file ends up
+    monkeypatch.setattr(get_settings(), "firebase_service_account_json", '{"type": "service_account"}')
+    firebase.init_firebase()
+    assert made == {"cred": {"type": "service_account"}, "projectId": "lumen"}

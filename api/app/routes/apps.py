@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import html
-from urllib.parse import urlsplit
+import logging
+from urllib.parse import parse_qsl, urlsplit
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -24,7 +25,19 @@ from ..services import secrets
 
 router = APIRouter(tags=["apps"])
 
-SAMPLE = "This is the sample company. To link your accounts, open your own company in Settings."
+
+class _NoCodes(logging.Filter):
+    """The server's log writes down every address. The ones of a sign-in hold its code or its ticket."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple("(sign-in)" if isinstance(a, str) and ("/oauth/" in a or "/account/google/" in a) else a for a in record.args)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_NoCodes())
+
+SAMPLE = "This is the demo. Leave it to link your own apps."
 
 
 def _app(app_id: str, how: str | None = None) -> App:
@@ -132,7 +145,9 @@ def sign_in_link(user: User, request: Request, to: App | signin.Service, fresh: 
     at = urlsplit(base)
     if at.scheme != "https" and at.hostname not in signin.LOOPBACK:
         raise HTTPException(status_code=400, detail="Signing in needs HTTPS. Put it in front of your server and set PUBLIC_URL to that address.")
-    ticket = app_oauth.new_ticket(user.id, user.email or user.name or "your account", to, base, fresh)
+    # A name can be typed in as anything, so with many accounts it doesn't say whose this is.
+    who = user.email or (user.name if get_settings().auth_mode == "dev" else None) or "someone without an email address"
+    ticket = app_oauth.new_ticket(user.id, who, to, base, fresh)
     return {"url": f"{base}/oauth/start/{ticket}"}
 
 
@@ -165,6 +180,13 @@ a{{background:#f2f0eb;color:#10100e;padding:.55rem .9rem;border-radius:8px;text-
     )
 
 
+def _way_back(url: str, base: str) -> str:
+    """The path the browser returns to. Its cookie only belongs there, so two sign-ins at the same time don't mix."""
+    asked = dict(parse_qsl(urlsplit(url).query))
+    back = asked.get("redirect_uri") or asked.get("callback_url") or f"{base}/oauth"
+    return urlsplit(back).path or "/"
+
+
 @router.get("/oauth/start/{ticket}", include_in_schema=False)
 async def oauth_start(ticket: str):
     taken = app_oauth.take_ticket(ticket)
@@ -178,10 +200,11 @@ async def oauth_start(ticket: str):
         return _page(f"{found.app.name} isn't answering", "Go back to FundaOS and try again in a moment.", status=502, app=found.app)
     if get_settings().auth_mode == "dev":  # one founder on their own computer, who pressed the button a second ago
         page = RedirectResponse(url, status_code=303)
-    else:  # with many accounts, say which one gets the access before giving it
-        page = _page(f"Link {found.app.name}", f"This gives the FundaOS account of {found.who} access to your {found.app.name}. Only go on if that's you.", (f"Continue to {found.app.name}", url), app=found.app)
+    else:  # with many accounts, say which one gets the access before giving it. Anyone can sign up with any address, so that isn't proof
+        text = f"This gives the FundaOS account of {found.who} access to your {found.app.name}. Only go on if you pressed Sign in in FundaOS a moment ago. If someone sent you this link, close this page."
+        page = _page(f"Link {found.app.name}", text, (f"Continue to {found.app.name}", url), app=found.app)
     page.set_cookie(
-        app_oauth.COOKIE, session, max_age=app_oauth.TICKET_SECONDS, path="/oauth", httponly=True, samesite="lax", secure=found.base.startswith("https://")
+        app_oauth.COOKIE, session, max_age=app_oauth.TICKET_SECONDS, path=_way_back(url, found.base), httponly=True, samesite="lax", secure=found.base.startswith("https://")
     )
     return page
 
@@ -212,4 +235,7 @@ async def oauth_callback(issuer: str, request: Request, fundaos_signin: str | No
         return _page("That didn't work", "The app didn't confirm the sign-in. Go back to FundaOS and try again.", status=400)
     if not done:
         return _page(*EXPIRED, status=400)
+    # It may be another account than before.
+    mcp_read.forget(done.user_id)
+    buffer.forget(done.user_id)
     return _page(f"{done.app.name} is linked", "You can close this page and go back to FundaOS.", app=done.app)

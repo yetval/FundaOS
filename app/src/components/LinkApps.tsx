@@ -131,7 +131,7 @@ export default function LinkApps({
   const rows = apps.filter((a) => !pasted.includes(a));
 
   if (data.demo) {
-    return <p className="text-sm leading-relaxed text-muted">This is the sample company. To link your accounts, open your own company in Settings.</p>;
+    return <p className="text-sm leading-relaxed text-muted">This is the demo. Leave it to link your own apps.</p>;
   }
   if (apps.length === 0) return <p className="text-sm text-muted">No apps picked yet.</p>;
 

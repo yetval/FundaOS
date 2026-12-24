@@ -1,7 +1,7 @@
 """Signing in where there is no MCP server to do it for us: ChatGPT, OpenRouter, Google, GitHub, Slack and HubSpot.
 
-All of them send the founder to their own page and come back with a code, which is exchanged with PKCE. They differ in
-who FundaOS is to them:
+All of them send the founder to their own page and come back with a code, which is exchanged with PKCE where they take
+it. They differ in who FundaOS is to them:
 
 - ChatGPT and OpenRouter let any app start, so nothing has to be set up.
 - Google, GitHub, Slack and HubSpot want the app registered first. Whoever runs FundaOS sets the client ID and secret
@@ -18,6 +18,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets as random
 import time
 import uuid
@@ -55,6 +56,7 @@ class Service:
     where: str = "any"  # "loopback": only on the founder's own computer. "https": only on a server
     mark: str = ""  # its logo, when that isn't named after the id
     issuer: str = ""
+    pkce: bool = True
 
 
 GOOGLE = "https://www.googleapis.com/auth"
@@ -74,13 +76,14 @@ SERVICES: dict[str, Service] = {
     ),
     # A GitHub App has its permissions in its own settings, so no scope is asked for.
     "github": Service("github", "GitHub", "https://github.com/login/oauth/authorize", "https://github.com/login/oauth/access_token", apps={"github": ()}, registered=True),
+    # Slack takes PKCE only from apps without a secret, and those can't have a bot. HubSpot doesn't document it.
     "slack": Service(
         "slack", "Slack", "https://slack.com/oauth/v2/authorize", "https://slack.com/api/oauth.v2.access",
-        scopes="channels:read,channels:history", apps={"slack": ()}, registered=True, where="https",
+        scopes="channels:read,channels:history", apps={"slack": ()}, registered=True, where="https", pkce=False,
     ),
     "hubspot": Service(
-        "hubspot", "HubSpot", "https://app.hubspot.com/oauth/authorize", "https://api.hubapi.com/oauth/v1/token",
-        scopes="oauth crm.objects.contacts.read crm.objects.deals.read", apps={"hubspot": ()}, registered=True, where="https",
+        "hubspot", "HubSpot", "https://app.hubspot.com/oauth/authorize", "https://api.hubapi.com/oauth/2026-03/token",
+        scopes="oauth crm.objects.contacts.read crm.objects.deals.read", apps={"hubspot": ()}, registered=True, where="https", pkce=False,
     ),
 }
 SERVICE_OF = {app: s.id for s in SERVICES.values() for app in s.apps}
@@ -192,7 +195,7 @@ async def start(ticket: Ticket, session: str) -> str:
     for old in [k for k, p in _pending.items() if p.until < now]:
         del _pending[old]
     p = _Pending(random.token_urlsafe(24), random.token_urlsafe(24), random.token_urlsafe(48), f"{ticket.base}/oauth/done/{service.id}", _client(service)[0], ticket.until)
-    query = {"state": p.state, "code_challenge": _challenge(p.verifier), "code_challenge_method": "S256"}
+    query = {"state": p.state} | ({"code_challenge": _challenge(p.verifier), "code_challenge_method": "S256"} if service.pkce else {})
     if service.id == "openrouter":
         query |= {"callback_url": p.redirect, "key_label": "FundaOS"}
     else:
@@ -303,7 +306,9 @@ async def _finish_openrouter(ticket: Ticket, p: _Pending, code: str) -> None:
 
 async def _finish_registered(ticket: Ticket, p: _Pending, code: str) -> None:
     client_id, secret = _client(ticket.app)
-    form = {"grant_type": "authorization_code", "code": code, "code_verifier": p.verifier, "redirect_uri": p.redirect, "client_id": client_id, "client_secret": secret}
+    form = {"grant_type": "authorization_code", "code": code, "redirect_uri": p.redirect, "client_id": client_id, "client_secret": secret}
+    if ticket.app.pkce:
+        form["code_verifier"] = p.verifier
     data = await _exchange(ticket.app, form)
     if not data.get("access_token"):
         raise SignInFailed(f"{ticket.app.name} didn't send a token. Go back to FundaOS and try again.")
@@ -316,7 +321,8 @@ async def _finish_registered(ticket: Ticket, p: _Pending, code: str) -> None:
     now = _status(record)
     if ticket.app.apps and not any(covers(ticket.app.id, app, now) for app in ticket.app.apps):
         raise SignInFailed(f"{ticket.app.name} was linked without anything FundaOS can read. Try again, and leave the boxes ticked.")
-    await _save(ticket.user_id, ticket.app.id, record)
+    async with _lock(ticket.user_id, ticket.app.id):
+        await _save(ticket.user_id, ticket.app.id, record)
 
 
 async def _claims(service: Service, id_token: str, client_id: str, nonce: str) -> dict[str, Any]:
@@ -354,7 +360,8 @@ async def _finish_chatgpt(ticket: Ticket, p: _Pending, query: Mapping[str, str])
         await _save(ticket.user_id, "openai", {**kept, "declined": True})
         raise SignInFailed("You signed in, but FundaOS may not use your ChatGPT plan. Try again and allow it, or add an OpenAI key.")
     record["models"] = await _chatgpt_models(record["access"])
-    await _save(ticket.user_id, "openai", record)
+    async with _lock(ticket.user_id, "openai"):
+        await _save(ticket.user_id, "openai", record)
 
 
 async def _chatgpt_models(access: str) -> list[str]:
@@ -373,6 +380,11 @@ _locks: dict[tuple[str, str], asyncio.Lock] = {}
 _wait: dict[tuple[str, str], float] = {}  # don't ask a service that isn't answering on every request
 
 
+def _lock(user_id: str, service_id: str) -> asyncio.Lock:
+    """Held while a sign-in is replaced, renewed or ended, so a renewal can't bring back one that was just ended."""
+    return _locks.setdefault((user_id, service_id), asyncio.Lock())
+
+
 def _fresh(record: dict[str, Any]) -> bool:
     return not record.get("until") or record["until"] - time.time() > REFRESH_EARLY
 
@@ -384,11 +396,28 @@ async def token(user_id: str, service_id: str) -> str | None:
         return record.get("access")
     who = (user_id, service_id)
     # One at a time: each renewal replaces the refresh token, and the old one stops working.
-    async with _locks.setdefault(who, asyncio.Lock()):
+    async with _lock(user_id, service_id):
         record = await _load(user_id, service_id)
         if not record.get("access") or _fresh(record) or _wait.get(who, 0) > time.monotonic():
             return record.get("access")
         return await _renew(user_id, SERVICES[service_id], record)
+
+
+async def replace(user_id: str, service_id: str, refused: str) -> str | None:
+    """Another token for one the service just refused, or None. Renewing ends the token from before, which may be in use."""
+    async with _lock(user_id, service_id):
+        record = await _load(user_id, service_id)
+        held = record.get("access")
+        if held != refused:  # renewed or ended in the meantime
+            return held
+        if _wait.get((user_id, service_id), 0) > time.monotonic():
+            return None
+        found = await _renew(user_id, SERVICES[service_id], record)
+        return found if found != refused else None
+
+
+# Their trouble, sent the way they send a refusal.
+_THEIR_SIDE = re.compile(r"invalid_client|incorrect_client_credentials|bad_client_secret|server_error|unavailable|internal|fatal_error|rate_?limit|timeout", re.I)
 
 
 async def _renew(user_id: str, service: Service, record: dict[str, Any]) -> str | None:
@@ -408,7 +437,7 @@ async def _renew(user_id: str, service: Service, record: dict[str, Any]) -> str 
         return data["access_token"]
     print(f"[signin] {service.id} didn't renew: {why[:60] or 'no token'}")
     # Their side or the setup, so the sign-in may still be good.
-    if code not in (200, 400, 401) or why in ("invalid_client", "incorrect_client_credentials"):
+    if code not in (200, 400, 401) or not why or _THEIR_SIDE.search(why):
         _wait[(user_id, service.id)] = time.monotonic() + 60
         return record["access"]
     await _forget(user_id, service.id, record, expired=True)
@@ -429,6 +458,11 @@ async def _forget(user_id: str, service_id: str, record: dict[str, Any], *, expi
 
 async def sign_out(user_id: str, service_id: str) -> bool:
     """Ends the sign-in here and at the service. False when the service couldn't be told."""
+    async with _lock(user_id, service_id):
+        return await _sign_out(user_id, service_id)
+
+
+async def _sign_out(user_id: str, service_id: str) -> bool:
     service, record = SERVICES[service_id], await _load(user_id, service_id)
     held, told = record.get("refresh") or record.get("access"), True
     if held:
