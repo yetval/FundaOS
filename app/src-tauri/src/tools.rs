@@ -1,4 +1,4 @@
-//! What is installed on this computer: which coding agents, and which skills Claude Code has.
+//! What is installed on this computer: which coding agents, and which skills Claude Code and the others have.
 //!
 //! Read-only. Installing happens in a terminal the founder can see.
 
@@ -9,14 +9,25 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use crate::pty;
+
 const TIMEOUT: Duration = Duration::from_secs(12);
 
 #[derive(Debug, Default, Serialize)]
 pub struct Installed {
   /// The programs that were asked for and are there.
   programs: Vec<String>,
-  /// Skills, by the id Claude Code uses ("stripe@claude-plugins-official"). None when Claude Code couldn't say.
+  /// Claude Code's skills, by the id it uses ("stripe@claude-plugins-official"). None when it couldn't say.
   skills: Option<Vec<String>>,
+  /// The skills in ~/.agents/skills, the folder every other agent reads.
+  shared: Vec<SharedSkill>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+struct SharedSkill {
+  name: String,
+  /// The GitHub repository it was installed from ("anthropics/skills"). None for one that was put there by hand.
+  from: Option<String>,
 }
 
 /// Runs a program to the end, but never for longer than TIMEOUT, and returns what it printed.
@@ -50,13 +61,13 @@ fn output(mut cmd: Command) -> Option<String> {
 
 /// Where the terminal looks for programs. An app opened from the Dock doesn't get the founder's own PATH.
 fn search_path() -> OsString {
-  let own = std::env::var_os("PATH").unwrap_or_default();
+  let own = pty::start_path();
   if cfg!(windows) {
     return own;
   }
   let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
   let mut cmd = Command::new(shell);
-  cmd.args(["-l", "-i", "-c", "env"]);
+  cmd.args(["-l", "-i", "-c", "env"]).env("PATH", &own);
   output(cmd).and_then(|text| path_in(&text)).map_or(own, OsString::from)
 }
 
@@ -88,6 +99,25 @@ fn skill_ids(json: &str) -> Option<Vec<String>> {
   Some(ids.collect())
 }
 
+/// The skills in a home folder's .agents, and where the `skills` program wrote down that each came from.
+fn shared_skills(home: &Path) -> Vec<SharedSkill> {
+  let agents = home.join(".agents");
+  let state = std::env::var_os("XDG_STATE_HOME").filter(|d| !d.is_empty()).map(|d| Path::new(&d).join("skills"));
+  let lock: serde_json::Value = std::iter::once(agents.clone())
+    .chain(state)
+    .find_map(|dir| serde_json::from_str(&std::fs::read_to_string(dir.join(".skill-lock.json")).ok()?).ok())
+    .unwrap_or_default();
+  let Ok(entries) = std::fs::read_dir(agents.join("skills")) else { return Vec::new() };
+  let mut found: Vec<_> = entries
+    .flatten()
+    .filter(|e| e.path().join("SKILL.md").is_file())
+    .filter_map(|e| e.file_name().into_string().ok())
+    .map(|name| SharedSkill { from: lock["skills"][&name]["source"].as_str().map(str::to_string), name })
+    .collect();
+  found.sort_by(|a, b| a.name.cmp(&b.name));
+  found
+}
+
 #[tauri::command(async)]
 pub fn tools_installed(names: Vec<String>) -> Installed {
   let path = search_path();
@@ -99,7 +129,8 @@ pub fn tools_installed(names: Vec<String>) -> Installed {
     cmd.args(["plugin", "list", "--json"]).env("PATH", &path);
     output(cmd).and_then(|text| skill_ids(&text))
   });
-  Installed { programs, skills }
+  let shared = pty::home_dir().map(|h| shared_skills(Path::new(&h))).unwrap_or_default();
+  Installed { programs, skills, shared }
 }
 
 #[cfg(test)]
@@ -118,6 +149,32 @@ mod tests {
     assert_eq!(ids, Some(vec!["stripe@claude-plugins-official".to_string()]));
     assert_eq!(skill_ids("[]"), Some(vec![]));
     assert_eq!(skill_ids("Unknown command"), None);
+  }
+
+  #[test]
+  fn shared_skills_say_where_they_came_from() {
+    let home = std::env::temp_dir().join(format!("fundaos-skills-{}", std::process::id()));
+    let skills = home.join(".agents").join("skills");
+    for name in ["pdf", "mine", "empty"] {
+      std::fs::create_dir_all(skills.join(name)).unwrap();
+    }
+    assert!(shared_skills(&home).is_empty()); // a folder without a SKILL.md isn't a skill
+    for name in ["pdf", "mine"] {
+      std::fs::write(skills.join(name).join("SKILL.md"), "x").unwrap();
+    }
+    let lock = r#"{"version":3,"skills":{"pdf":{"source":"anthropics/skills"},"gone":{"source":"a/b"}}}"#;
+    std::fs::write(home.join(".agents").join(".skill-lock.json"), lock).unwrap();
+    let found = shared_skills(&home);
+    std::fs::remove_dir_all(&home).unwrap();
+    let skill = |name: &str, from: Option<&str>| SharedSkill { name: name.into(), from: from.map(Into::into) };
+    assert_eq!(found, [skill("mine", None), skill("pdf", Some("anthropics/skills"))]);
+    assert!(shared_skills(&home).is_empty());
+  }
+
+  #[test]
+  fn terminals_find_what_installs_into_local_bin() {
+    let path = pty::start_path();
+    assert!(std::env::split_paths(&path).any(|d| d.ends_with(".local/bin")));
   }
 
   #[cfg(unix)]

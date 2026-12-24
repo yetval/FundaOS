@@ -1,10 +1,11 @@
-"""The marketplace: AI agents for the terminal, and skills for Claude Code.
+"""The marketplace: AI agents for the terminal, and skills for them.
 
 The skills come from two catalogs Anthropic publishes on GitHub. The newest copy is fetched, and skills.json next to
 this file is the one to fall back on, so the page also works offline. `python -m app.market` writes it again.
 
 A catalog is text from the internet that ends in a command on the founder's computer. So only names that can't be
-anything but a name are kept, and the app puts the command together itself (app/src/workspace/agents.ts).
+anything but a name are kept, and the app puts the command together itself (app/src/workspace/agents.ts). Which skills
+work with any agent, and where those are, ships with the app too (anywhere.py finds out).
 """
 
 from __future__ import annotations
@@ -59,15 +60,29 @@ TOPICS = {
     "design": "Design", "deployment": "Deploying", "testing": "Building", "automation": "Everyday work",
 }
 
+# In the order they are shown. How each is installed is in the app, not here.
 AGENTS: list[dict[str, str]] = [
-    {"id": "claude", "name": "Claude Code", "maker": "Anthropic", "logo": "claude-code", "about": "Builds and fixes in your repo. Runs Fix with AI, and the skills on this page.", "url": "https://code.claude.com/docs"},
-    {"id": "codex", "name": "Codex", "maker": "OpenAI", "logo": "codex", "about": "OpenAI's coding agent, on your computer.", "url": "https://developers.openai.com/codex/cli"},
-    {"id": "gemini", "name": "Gemini CLI", "maker": "Google", "logo": "google", "about": "Google's open-source agent for the terminal.", "url": "https://geminicli.com"},
-    {"id": "copilot", "name": "GitHub Copilot CLI", "maker": "GitHub", "logo": "copilot", "about": "Copilot's coding agent in the terminal, close to your issues and pull requests.", "url": "https://docs.github.com/copilot/concepts/agents/about-copilot-cli"},
-    {"id": "opencode", "name": "OpenCode", "maker": "Anomaly", "logo": "opencode", "about": "Open-source agent that works with models from many companies.", "url": "https://opencode.ai"},
-    {"id": "amp", "name": "Amp", "maker": "Amp", "logo": "amp", "about": "Coding agent made for teams that share their work.", "url": "https://ampcode.com"},
-    {"id": "qwen", "name": "Qwen Code", "maker": "Qwen", "logo": "qwen", "about": "Open-source agent built around Alibaba's Qwen models.", "url": "https://github.com/QwenLM/qwen-code"},
-    {"id": "cline", "name": "Cline", "maker": "Cline", "logo": "cline", "about": "Open-source agent that plans first and asks before it acts.", "url": "https://cline.bot"},
+    {"id": "claude", "name": "Claude Code", "maker": "Anthropic", "logo": "claude-code", "about": "Builds and fixes in your repo. Runs Fix with AI.", "url": "https://code.claude.com/docs"},
+    {"id": "codex", "name": "Codex", "maker": "OpenAI", "logo": "codex", "about": "Works with your ChatGPT plan.", "url": "https://developers.openai.com/codex/cli"},
+    {"id": "antigravity", "name": "Antigravity CLI", "maker": "Google", "logo": "antigravity", "about": "For Gemini, with your Google account.", "url": "https://antigravity.google/docs/cli/overview"},
+    {"id": "copilot", "name": "GitHub Copilot CLI", "maker": "GitHub", "logo": "copilot", "about": "Works close to your issues and pull requests.", "url": "https://docs.github.com/copilot/concepts/agents/about-copilot-cli"},
+    {"id": "opencode", "name": "OpenCode", "maker": "Anomaly", "logo": "opencode", "about": "Open source. Works with models from many companies.", "url": "https://opencode.ai"},
+    {"id": "grok", "name": "Grok Build", "maker": "SpaceX Super Intelligence", "logo": "grok", "about": "The agent for Grok. Cursor's CLI is now part of it.", "url": "https://docs.grok.com/build/overview"},
+    {"id": "pi", "name": "Pi", "maker": "Earendil Works", "logo": "pi", "about": "Small and open source. Add only what you need.", "url": "https://pi.dev"},
+    {"id": "kimi", "name": "Kimi Code", "maker": "Moonshot AI", "logo": "kimi", "about": "Open-source agent for the Kimi models.", "url": "https://moonshotai.github.io/kimi-code/en/"},
+    {"id": "amp", "name": "Amp", "maker": "Amp", "logo": "amp", "about": "Uses several models, each for what it does best.", "url": "https://ampcode.com"},
+    {"id": "droid", "name": "Droid", "maker": "Factory", "logo": "droid", "about": "Plans, writes and tests changes. You approve them.", "url": "https://docs.factory.com"},
+    {"id": "kiro", "name": "Kiro CLI", "maker": "AWS", "logo": "kiro", "about": "Shares its setup with the Kiro editor.", "url": "https://kiro.dev/docs/cli/"},
+    {"id": "devin", "name": "Devin CLI", "maker": "Cognition", "logo": "devin", "about": "Works here, and can hand a task to Devin in the cloud.", "url": "https://docs.devin.ai/cli"},
+    {"id": "junie", "name": "Junie", "maker": "JetBrains", "logo": "junie", "about": "Works with models from many companies.", "url": "https://junie.jetbrains.com"},
+    {"id": "vibe", "name": "Mistral Vibe", "maker": "Mistral AI", "logo": "mistral", "about": "Open-source agent for the Mistral models.", "url": "https://docs.mistral.ai/vibe/code/overview"},
+    {"id": "qwen", "name": "Qwen Code", "maker": "Qwen", "logo": "qwen", "about": "Open-source agent for Alibaba's Qwen models.", "url": "https://github.com/QwenLM/qwen-code"},
+    {"id": "goose", "name": "goose", "maker": "Agentic AI Foundation", "logo": "goose", "about": "Open source, also for work that isn't code.", "url": "https://goose-docs.ai"},
+    {"id": "cline", "name": "Cline", "maker": "Cline", "logo": "cline", "about": "Open source. Plans first and asks before it acts.", "url": "https://cline.bot"},
+    {"id": "kilo", "name": "Kilo Code", "maker": "Kilo", "logo": "kilo", "about": "Open source. Works with models from many companies.", "url": "https://kilo.ai/docs/code-with-ai/platforms/cli"},
+    {"id": "auggie", "name": "Auggie", "maker": "Augment Code", "logo": "auggie", "about": "Builds, debugs, and gives feedback on pull requests.", "url": "https://docs.augmentcode.com/cli/overview"},
+    {"id": "crush", "name": "Crush", "maker": "Charm", "logo": "crush", "about": "Works with models from many companies.", "url": "https://github.com/charmbracelet/crush"},
+    {"id": "gemini", "name": "Gemini CLI", "maker": "Google", "logo": "google", "about": "Only for companies with Gemini Code Assist. Others use Antigravity CLI.", "url": "https://geminicli.com"},
 ]
 AGENT_IDS = [a["id"] for a in AGENTS]
 
@@ -107,10 +122,14 @@ def read(catalog: str, data: Any) -> list[dict[str, Any]]:
     return out
 
 
-async def _fetch() -> list[dict[str, Any]]:
+async def catalogs() -> dict[str, Any]:
     async with httpx.AsyncClient(timeout=8) as client:
         answers = await asyncio.gather(*(client.get(f"{RAW}/{repo}/main/.claude-plugin/marketplace.json") for repo in CATALOGS.values()))
-    skills = [s for catalog, answer in zip(CATALOGS, answers, strict=True) for s in read(catalog, answer.raise_for_status().json())]
+    return {catalog: answer.raise_for_status().json() for catalog, answer in zip(CATALOGS, answers, strict=True)}
+
+
+async def _fetch() -> list[dict[str, Any]]:
+    skills = [s for catalog, data in (await catalogs()).items() for s in read(catalog, data)]
     if len(skills) < 50:  # a catalog that shrank to nothing is a mistake, not news
         raise ValueError("The catalogs look empty")
     return skills

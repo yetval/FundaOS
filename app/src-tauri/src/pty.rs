@@ -4,6 +4,7 @@
 //! streams its output to the webview over a Tauri channel.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -45,8 +46,20 @@ pub(crate) fn expand_tilde(path: &str) -> String {
   path.to_string()
 }
 
-fn home_dir() -> Option<String> {
+pub(crate) fn home_dir() -> Option<String> {
   std::env::var("HOME").ok().or_else(|| std::env::var("USERPROFILE").ok())
+}
+
+/// The PATH terminals start with. On Windows that is the one new windows get, so it has what was just installed.
+/// `~/.local/bin` comes last: several agents install into it and leave it to the founder to add it.
+pub(crate) fn start_path() -> OsString {
+  let own = CommandBuilder::new("").get_env("PATH").map(OsString::from).unwrap_or_default();
+  let Some(bin) = home_dir().map(|h| std::path::Path::new(&h).join(".local").join("bin")) else { return own };
+  let mut dirs: Vec<_> = std::env::split_paths(&own).collect();
+  if !dirs.contains(&bin) {
+    dirs.push(bin);
+  }
+  std::env::join_paths(dirs).unwrap_or(own)
 }
 
 fn shell_command() -> CommandBuilder {
@@ -109,6 +122,7 @@ pub fn pty_spawn(
   cmd.env("TERM", "xterm-256color");
   cmd.env("COLORTERM", "truecolor");
   cmd.env("TERM_PROGRAM", "FundaOS");
+  cmd.env("PATH", start_path());
   match cwd.map(|d| expand_tilde(d.trim())).filter(|d| !d.is_empty()) {
     Some(dir) if std::path::Path::new(&dir).is_dir() => cmd.cwd(dir),
     // A folder was asked for but is not there: fail loudly instead of running in the wrong place.

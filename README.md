@@ -8,7 +8,7 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | --- | --- | --- |
 | A view for each role | The CEO, the founding engineer and go-to-market each have their own boards, top bar, brief and suggested questions. Switch at the top of the app | Everything |
 | Customizable home | Boards of cards you add, drag, resize, rename, copy and remove, with undo. Make one board or several, and switch in one click. Track your own to-dos and numbers. Pick your kind of business and it starts with the cards that fit (SaaS, dev tools, AI, marketplace, e-commerce, hardware, services) | Everything |
-| Terminal card | A real terminal inside the app. One click starts Claude Code, Codex, Gemini CLI or a shell in any folder, using the tools and sign-ins already on your computer. Keeps running while you switch screens | Your computer |
+| Terminal card | A real terminal inside the app. One click starts Claude Code, Codex, Antigravity CLI or a shell in any folder, using the tools and sign-ins already on your computer. Keeps running while you switch screens | Your computer |
 | Morning brief | Ranked list of what needs you today, with your meetings and what changed since the last one. Written for your local day by the time you open the app, and again on demand | Everything |
 | Smart inbox | Triages email into Urgent / Reply / FYI, drafts replies with Stripe and GitHub context, sends on approval (⌘↵). Snooze (S), search the mail FundaOS has synced (/), see every shortcut (?), see what was sent, and reword a draft in one click | Gmail |
 | Command bar (⌘K) | Ask anything about the business; the agent calls tools and cites sources | Everything |
@@ -18,7 +18,7 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | Issues, leads and AI tokens | Sites that are down, bugs customers reported and open GitHub issues for the engineer. People asking about price or a demo for go-to-market. Tokens left of a monthly budget | Gmail, GitHub, Stripe |
 | AI from several companies | Pick a model for the orchestrator, the agents and the subagents, from Anthropic, OpenAI, Google, xAI or OpenRouter, in any mix. Sign in with ChatGPT, Claude or OpenRouter, or paste a key | Your AI accounts |
 | Media | Write one note and get a post for Instagram, TikTok, X, LinkedIn, Threads, Bluesky, Facebook and Mastodon. Post or schedule them in one click, see what is planned and what went out, who names you on Hacker News, and which press wrote to you | Buffer, Gmail |
-| Marketplace | AI agents for your terminal and over 300 Claude skills, with the ones that fit your role and your linked apps first. Adding one installs it, in a terminal you can see | Your computer |
+| Marketplace | 21 AI agents for your terminal and over 300 skills, with the ones that fit your role and your linked apps first. Adding one installs it, in a terminal you can see | Your computer |
 | 20 apps to link | Pick them as tiles in setup or Settings, then sign in or paste a key. Agents read from them to answer questions | See below |
 | Meeting prep | Today's meetings, each with who they are (investor, customer), their open emails, their Stripe plan and related PRs. One click for an AI briefing | Google Calendar, Gmail, Stripe, GitHub |
 | Email to fix | On a bug report, "Fix with AI" opens Claude Code in your repo with the report, the customer and related PRs as context. Claude Code starts in the mode that asks you before it edits a file or runs a command that could change something. When the fix is done, "Reply with the fix" drafts the answer to the customer from what changed | Gmail, Stripe, GitHub, your computer |
@@ -74,10 +74,13 @@ Each answer says which models worked on it. Without a choice, everything uses `A
 
 ### The marketplace
 
-- **Agents** (Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, OpenCode, Amp, Qwen Code, Cline) are installed with npm, and then show up in every Terminal card.
-- **Skills** are Claude Code plugins, from the two catalogs Anthropic publishes on GitHub: [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) and [skills](https://github.com/anthropics/skills). Claude Code uses them in your terminals and in Fix with AI. FundaOS's own agents don't.
-- The catalogs are fetched at most twice a day. A copy comes with the app for when that fails; `cd api && python -m app.market` updates it.
-- Most skills are written by other companies, and a skill can have Claude Code run commands. FundaOS shows the command before anything runs, and only builds it from names it has checked.
+- **Agents**: Claude Code, Codex, Antigravity CLI, GitHub Copilot CLI, OpenCode, Grok Build, Pi, Kimi Code, Amp, Droid, Kiro CLI, Devin CLI, Junie, Mistral Vibe, Qwen Code, goose, Cline, Kilo Code, Auggie, Crush and Gemini CLI. Each is installed with its maker's own command (nine need Node.js), and the ones you add show up in every Terminal card. Mistral Vibe, goose and Auggie aren't offered on Windows.
+- **Skills** come from the two catalogs Anthropic publishes on GitHub: [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) and [skills](https://github.com/anthropics/skills). FundaOS's own agents don't use them.
+- **Claude Code** can use all of them, as plugins. **Every other agent** can use the 51 that are nothing but [Agent Skills](https://agentskills.io). Those are installed with [`skills`](https://github.com/vercel-labs/skills), with its usage counting turned off (that also skips its security check on skills.sh), into `~/.agents/skills`. All the other agents read that folder, so a skill you add for one is there for all of them.
+- A skill that also brings hooks, commands, agents or an MCP server would arrive half, so it stays with Claude Code.
+- "Installed" is read from your computer. A skill of yours with the same name is never replaced.
+- The catalogs are fetched at most twice a day. A copy comes with the app for when that fails. `cd api && python -m app.market` updates it, and looks into every repository again to see which skills work anywhere (`app/src/workspace/skills.json`). Read what changed in that file before you commit it.
+- Most skills are written by other companies, and a skill can have an agent run commands. FundaOS shows the command before anything runs. It is put together in the app, from names it has checked and places that ship with it, at the exact commit that was looked at. Nothing a server sends can change it.
 
 ### How runway is worked out
 
