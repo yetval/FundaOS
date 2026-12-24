@@ -1,7 +1,8 @@
 /*
  * Text a customer wrote ends up in a command typed into a terminal, so it must stay one argument whatever is in it.
  *
- * On a Mac or Linux, single quotes do that: only a straight ' ends them. Windows has three places where it can go wrong:
+ * On a Mac or Linux, single quotes do that: only a straight ' ends them. In fish, a \ before it takes that away again,
+ * so both stand outside the quotes, where every shell reads them the same. Windows has three places where it can go wrong:
  *
  * - PowerShell ends a '...' at a curly ’ too, which is in most emails.
  * - Windows PowerShell hands a " on to programs without escaping it, so the text could add options of its own.
@@ -32,5 +33,5 @@ export function plainForWindows(text: string): string {
 
 /** The text as one argument, for the shell FundaOS's terminal starts: PowerShell on Windows, the founder's own elsewhere. */
 export function shellQuote(text: string, windows: boolean): string {
-  return windows ? `'${plainForWindows(text).replace(/'/g, "''")}'` : `'${flatten(text).replace(/'/g, `'\\''`)}'`;
+  return windows ? `'${plainForWindows(text).replace(/'/g, "''")}'` : `'${flatten(text).replace(/['\\]/g, (c) => `'\\${c}'`)}'`;
 }
