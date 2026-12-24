@@ -8,6 +8,7 @@ import LinkApps, { useApps } from "../components/LinkApps";
 import { Brand, Button, ErrorNote, fieldClass, pickClass, Spinner } from "../components/ui";
 import { api, type BusinessType, type Metrics, type Role } from "../lib/api";
 import { useApp } from "../lib/app";
+import { restartDemo } from "../lib/demo";
 import { EMPTY_PLAN, forecast, forecastText, runwaySource, untilText } from "../lib/runway";
 import { usingLocal } from "../lib/server";
 import { cn, money, parseAmount, parseEmails } from "../lib/utils";
@@ -144,6 +145,11 @@ export default function Onboarding() {
       <div className={cn("m-auto w-full py-8", wide ? "max-w-2xl" : "max-w-lg")}>
         <div className="mb-10 flex items-center gap-2">
           <Brand />
+          {!again && me?.server?.demo_mode && (
+            <Button variant="ghost" className="ml-auto" disabled={busy} onClick={() => void restartDemo(me, false).catch(setError)}>
+              Skip setup
+            </Button>
+          )}
           {again && (
             <Button variant="ghost" className="ml-auto" onClick={() => navigate("/")}>
               <X className="h-3.5 w-3.5" /> Close setup

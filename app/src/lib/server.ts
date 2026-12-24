@@ -30,9 +30,11 @@ export interface LocalServer {
   token: string | null;
   keys: ServerKey[];
   account: Account | null;
+  /** Signing in with Google is set up in this copy. */
+  google: boolean;
 }
 
-let local: LocalServer = { available: false, mode: null, url: null, token: null, keys: [], account: null };
+let local: LocalServer = { available: false, mode: null, url: null, token: null, keys: [], account: null, google: false };
 
 const builtIn = () => import.meta.env?.VITE_API_URL || "";
 const saved = () => localStorage.getItem(API_URL_KEY) || "";

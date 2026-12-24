@@ -21,7 +21,7 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | Marketplace | AI agents for your terminal and over 300 Claude skills, with the ones that fit your role and your linked apps first. Adding one installs it, in a terminal you can see | Your computer |
 | 20 apps to link | Pick them as tiles in setup or Settings, then sign in or paste a key. Agents read from them to answer questions | See below |
 | Meeting prep | Today's meetings, each with who they are (investor, customer), their open emails, their Stripe plan and related PRs. One click for an AI briefing | Google Calendar, Gmail, Stripe, GitHub |
-| Email to fix | On a bug report, "Fix with AI" opens Claude Code in your repo with the report, the customer and related PRs as context. Claude Code starts in the mode that asks you before it edits a file or runs a command that could change something. When the fix is done, "Reply with the fix" drafts the answer to the customer from what changed | Gmail, Stripe, GitHub, your computer |
+| Email to fix | On a bug report, "Fix with AI" opens Claude Code beside the email, in your repo, with the report, the customer and related PRs as context. Claude Code starts in the mode that asks you before it edits a file or runs a command that could change something. When the fix is done, "Reply with the fix" drafts the answer to the customer from what changed | Gmail, Stripe, GitHub, your computer |
 | Systems | Uptime checks every minute, incidents explained in plain English | Your website URL |
 | Investor update | Drafts the monthly update from real data and sends it to your list | Stripe, GitHub, Gmail |
 
@@ -40,6 +40,8 @@ Trust rule: nothing leaves the app (an email, an update, a post) without one hum
 The first group runs MCP servers where an app can register itself, so FundaOS signs in with OAuth and no client ID. Stripe and Mercury also still take a key. A Stripe sign-in lasts 14 days. Nango on your own server works too, for Gmail, Google Calendar, Stripe, Mercury and GitHub. Agents only get the tools an app marks as read-only. What they read goes to the AI companies whose models you picked.
 
 #### Registering FundaOS with Google, GitHub, Slack and HubSpot
+
+"Continue with Google" on the first screen needs Google's too. It only asks for a name and email address, so unlike reading mail it doesn't need Google's security review.
 
 Whoever runs or ships FundaOS does this once. Put the client ID and secret in `.env` on a server, or in `keys.env` in the app's data folder on your own computer. To put Google's and GitHub's in the installers, set them when you run `pnpm build:app`, or as repository secrets for the GitHub build (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GH_APP_CLIENT_ID`, `GH_APP_CLIENT_SECRET`). Anyone can read them out of an installer.
 
@@ -108,10 +110,11 @@ The app never talks to Gmail or Stripe directly. It asks the API; the API's agen
 
 ## Run it with nothing to set up
 
-The installers include the server. Open the app and pick one:
+The installers include the server. The first screen has three ways in:
 
-- **Look around with a sample company**: made-up data. Nothing to connect, and nothing is sent.
-- **Set up my company**: starts empty. Pick your apps, then sign in or paste a key. Each one is checked before it is saved. If the computer is offline, it is saved and the app says it wasn't checked.
+- **Continue with Google**: an account on this computer. Google only says who you are. Each account has its own company, keys and data, in a folder of its own. It keeps companies apart in the app and is not a lock: whoever can use your computer account can read the files.
+- **Skip, show me the demo**: a sample company with made-up data. Nothing to connect, and nothing is sent. **Demo** at the top right starts it over, or runs setup for a new company, as often as you like.
+- **Continue without an account**: starts empty. Pick your apps, then sign in or paste a key. Each one is checked before it is saved. If the computer is offline, it is saved and the app says it wasn't checked.
 
 The server runs on your computer only while the app is open, and other computers can't reach it. Data, keys and the log are in the app's data folder, under `server` (on a Mac, `~/Library/Application Support/com.fundaos.desktop/server`). Keys are in a plain file, and sign-ins and AI keys in the database next to it. Only your account can read either. To use your own server instead, go to Settings.
 

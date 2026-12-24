@@ -52,7 +52,7 @@ def test_a_cancelled_sign_in_is_said_in_the_app(client, company):  # noqa: F811
 def test_without_a_registration_it_says_so(client, company, monkeypatch):  # noqa: F811
     monkeypatch.setattr(get_settings(), "google_client_id", None)
     refused = client.post("/account/google", headers=AUTH)
-    assert refused.status_code == 409 and "without an account" in refused.json()["detail"]
+    assert refused.status_code == 409 and "isn't set up" in refused.json()["detail"]
     monkeypatch.setattr(get_settings(), "public_url", "https://api.example.com")
     assert client.post("/account/google", headers=AUTH).status_code == 404
     assert signin.SERVICES["google"].registered and not account.ready()

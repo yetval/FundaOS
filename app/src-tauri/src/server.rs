@@ -75,6 +75,8 @@ pub struct Info {
   /// Names of the keys that are set. The keys themselves never go back to the window.
   keys: Vec<String>,
   account: Option<Account>,
+  /// FundaOS is registered with Google in this copy, so signing in can work.
+  google: bool,
 }
 
 fn lock(server: &LocalServer) -> MutexGuard<'_, Option<Running>> {
@@ -207,6 +209,17 @@ fn keys_set(dir: &Path) -> Vec<String> {
   KEYS.iter().filter(|k| set.contains(k)).map(|k| k.to_string()).collect()
 }
 
+fn names_google(text: &str) -> bool {
+  let set: Vec<&str> = text.lines().filter_map(key_name).collect();
+  set.contains(&"GOOGLE_CLIENT_ID") && set.contains(&"GOOGLE_CLIENT_SECRET")
+}
+
+/// Whether the founder's keys file or the installer has it (see app/scripts/build-server.mjs).
+fn google_ready(app: &AppHandle, dir: &Path) -> bool {
+  let packed = app.path().resource_dir().map(|d| d.join("server/_internal/app/clients.env"));
+  [Ok(dir.join("keys.env")), packed].into_iter().flatten().any(|path| fs::read_to_string(path).is_ok_and(|text| names_google(&text)))
+}
+
 /// The keys file with `values` changed. An empty value removes the key. Other lines stay as they are.
 fn with_keys(text: &str, values: &BTreeMap<String, String>) -> Result<String, String> {
   let mut lines: Vec<String> = text.lines().filter(|l| !key_name(l).is_some_and(|n| values.contains_key(n))).map(String::from).collect();
@@ -255,6 +268,7 @@ fn info(app: &AppHandle, running: Option<&Running>) -> Result<Info, String> {
     token: running.map(|r| r.ready.token.clone()),
     keys: keys_set(&mode.map_or(Ok(dir.clone()), |m| home(&dir, m, account.as_ref()))?),
     account,
+    google: google_ready(app, &dir),
   })
 }
 
@@ -363,6 +377,13 @@ mod tests {
     save_choice(&dir, Some(Mode::Company), Some(account("a1"))).unwrap();
     assert_eq!(saved_choice(&dir).account, Some(account("a1")));
     let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn google_needs_both_halves() {
+    assert!(names_google("GOOGLE_CLIENT_ID=a\nGOOGLE_CLIENT_SECRET=b\n"));
+    assert!(!names_google("GOOGLE_CLIENT_ID=a\nGOOGLE_CLIENT_SECRET=\n"));
+    assert!(!names_google("# GOOGLE_CLIENT_ID=a\nGOOGLE_CLIENT_SECRET=b\n"));
   }
 
   #[test]

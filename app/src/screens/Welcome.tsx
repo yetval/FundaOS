@@ -2,9 +2,9 @@ import { useState } from "react";
 import { Brand, Button, ErrorNote, Spinner, fieldClass } from "../components/ui";
 import { api } from "../lib/api";
 import { setDevToken } from "../lib/auth";
-import { type LocalMode, openForSignIn, openLocal, openRemote } from "../lib/server";
+import { type LocalMode, localServer, openForSignIn, openLocal, openRemote } from "../lib/server";
 import { useSignInWait } from "../lib/signin";
-import { openExternal } from "../lib/utils";
+import { cn, openExternal } from "../lib/utils";
 
 const WIDE = "w-full py-2.5";
 
@@ -15,6 +15,7 @@ export default function Welcome({ onReady }: { onReady: () => void }) {
   const [address, setAddress] = useState("");
   const [token, setToken] = useState("");
   const [error, setError] = useState<Error | null>(null);
+  const ready = localServer().google;
 
   function fail(e: Error) {
     setError(e);
@@ -84,13 +85,16 @@ export default function Welcome({ onReady }: { onReady: () => void }) {
               </button>
             </div>
           ) : (
-            <Button variant="primary" className={WIDE} loading={starting === "google"} disabled={busy} onClick={() => void google()}>
-              {starting !== "google" && <img src="/google-g.svg" alt="" className="h-4 w-4" />} Continue with Google
-            </Button>
+            // The one that works leads. Google needs FundaOS to be registered with it first.
+            <div className={cn("grid gap-2.5", !ready && "[&>:first-child]:order-2")}>
+              <Button variant={ready ? "primary" : "secondary"} className={WIDE} loading={starting === "google"} disabled={busy} onClick={() => void google()}>
+                {starting !== "google" && <img src="/google-g.svg" alt="" className="h-4 w-4" />} Continue with Google
+              </Button>
+              <Button variant={ready ? "secondary" : "primary"} className={WIDE} loading={starting === "company"} disabled={busy} onClick={() => void choose("company")}>
+                Continue without an account
+              </Button>
+            </div>
           )}
-          <Button className={WIDE} loading={starting === "company"} disabled={busy} onClick={() => void choose("company")}>
-            Continue without an account
-          </Button>
           <Button variant="ghost" className={WIDE} loading={starting === "demo"} disabled={busy} onClick={() => void choose("demo")}>
             Skip, show me the demo
           </Button>

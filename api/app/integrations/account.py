@@ -45,7 +45,7 @@ def ready() -> bool:
 def begin(base: str) -> str:
     """A link for the browser. It works once."""
     if not ready():
-        raise SignInFailed("Google sign-in isn't set up in this copy of FundaOS yet. You can use it without an account.")
+        raise SignInFailed("Google sign-in isn't set up in this copy yet.")
     ticket = random.token_urlsafe(32)
     _now.clear()
     _now[ticket] = _Attempt(random.token_urlsafe(24), random.token_urlsafe(24), random.token_urlsafe(48), f"{base}/account/google/done", random.token_urlsafe(32), time.monotonic() + SECONDS)
