@@ -11,6 +11,7 @@ export default function SnoozeButton({ open, setOpen, onSnooze }: { open: boolea
     <div ref={root} className="relative">
       <Button
         variant="ghost"
+        size="sm"
         onClick={() => setOpen(!open)}
         aria-haspopup="menu"
         aria-expanded={open}

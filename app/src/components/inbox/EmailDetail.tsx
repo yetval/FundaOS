@@ -1,23 +1,24 @@
-import { Archive, CheckCircle2, Inbox, Send } from "lucide-react";
+import { Archive, CheckCircle2, Inbox, Send, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, isOffline, type EmailFull, type EmailSummary, type Lane } from "../../lib/api";
+import { api, isOffline, type EmailFull, type EmailSummary } from "../../lib/api";
 import { useApp } from "../../lib/app";
 import { useKnown } from "../../lib/known";
 import { factsFor, looksLikeBug, reportsBug } from "../../lib/day";
 import { autosaveIn, draftLabels, sourcesAfter } from "../../lib/drafts";
-import { dropDraft, fetchEmail, isFollowUp, keepEmail, peekEmail, replaced, replyIn, replyKey, saveDraft, settleDraft, useDraftState, useKept, withReply } from "../../lib/inbox";
+import { dropDraft, fetchEmail, isFollowUp, keepEmail, peekEmail, placeOf, replaced, replyIn, replyKey, saveDraft, settleDraft, useDraftState, useKept, withReply, type Place } from "../../lib/inbox";
 import { isTyping } from "../../lib/keys";
 import { useReconnect } from "../../lib/online";
 import { firstName } from "../../lib/promises";
 import { dismissDecision, stillFixed } from "../../lib/promiseStore";
 import { sendReply, useOutgoing } from "../../lib/sending";
 import { whenLabel } from "../../lib/snooze";
-import { cn, modKey, openExternal, timeAgo } from "../../lib/utils";
+import { cn, modKey, timeAgo } from "../../lib/utils";
 import { askFixed, useAskFixed } from "../../workspace/askFixed";
 import { isDesktop } from "../../workspace/catalog";
 import { fixFor, theFix } from "../../workspace/fixRecord";
-import { Bone, Button, Chip, Spinner } from "../ui";
+import { Bone, Button, endClass, Spinner } from "../ui";
 import EmailBody, { MailText } from "./EmailBody";
+import Facts from "./Facts";
 import FixButton from "./FixButton";
 import FixedCheck from "./FixedCheck";
 import { focusReply } from "./focusReply";
@@ -26,19 +27,29 @@ import Problem from "./Problem";
 import PromiseLine from "./PromiseLine";
 import RewriteBar, { type RewriteKind } from "./RewriteBar";
 import SnoozeButton from "./SnoozeButton";
+import { factColumn, paneBar, paneTracks, textColumn } from "./tracks";
 
-const LANE_LABEL: Record<Lane, string> = { urgent: "Urgent", reply: "Reply", fyi: "FYI" };
+const PLACE_LABEL: Record<Place, string> = { urgent: "Urgent", reply: "Reply", fyi: "FYI", snoozed: "Snoozed", sent: "Sent", done: "Done" };
 
 /** Same shape as an open email, so nothing jumps when it arrives. */
-export function EmailSkeleton() {
+export function EmailSkeleton({ folded }: { folded: boolean }) {
   return (
-    <div className="appear-late mx-auto max-w-3xl px-6 py-6" aria-busy="true" aria-label="Opening the email">
-      <Bone className="h-5 w-1/2" />
-      <Bone className="mt-3 w-1/3" />
-      <div className="mt-9 space-y-2.5">
+    <div className={cn("appear-late", paneTracks)} aria-busy="true" aria-label="Opening the email">
+      <div className={paneBar}>
+        <Bone className="h-2.5 w-32" />
+      </div>
+      <div className={cn(textColumn(folded), "pt-2")}>
+        <div className="flex h-7 items-center">
+          <Bone className="h-5 w-1/2" />
+        </div>
+        <div className="mt-1 flex h-5 items-center">
+          <Bone className="h-2.5 w-2/5" />
+        </div>
+      </div>
+      <div className={cn(textColumn(folded), "mt-6 space-y-3.5 pt-1.5")}>
         <Bone className="w-full" />
         <Bone className="w-11/12" />
-        <Bone className="w-1/4" />
+        <Bone className="w-1/3" />
       </div>
     </div>
   );
@@ -53,6 +64,8 @@ interface Props {
   aiEnabled: boolean;
   /** Opened to answer it, so the reply box is ready to type in. */
   reply?: boolean;
+  /** Its fix is open beside it, so there is half the room. */
+  fixing: boolean;
   snoozing: boolean;
   setSnoozing: (open: boolean) => void;
   onDone: (email: EmailSummary) => void;
@@ -69,7 +82,7 @@ export default function EmailDetail(props: Props) {
   return <Detail key={`${kept ? replyKey(kept) : props.id}:${kept?.status === "sent"}`} {...props} reply={props.reply || shipped} onShipped={setShipped} />;
 }
 
-function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, onSnooze, onReturn, onSent, onShipped }: Props & { onShipped: (shipped: boolean) => void }) {
+function Detail({ id, aiEnabled, reply = false, fixing, snoozing, setSnoozing, onDone, onSnooze, onReturn, onSent, onShipped }: Props & { onShipped: (shipped: boolean) => void }) {
   const [email, setEmailState] = useState<EmailFull | null>(() => peekEmail(id));
   const [first] = useState(() => email && replyIn(email));
   const [draft, setDraft] = useState(first?.text ?? "");
@@ -335,28 +348,32 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
     if (wanted.current && here && !writing && focusReply()) wanted.current = false;
   }, [reply, here, writing]);
 
-  // As tall as the reply, so its first line is never scrolled away. A window that changes size wraps it anew.
+  // As tall as the reply, up to a good part of the window, so its first line isn't scrolled away. A window that changes size wraps it anew.
   const box = useRef<HTMLTextAreaElement>(null);
   const shown = email !== null && !drafting;
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    const pane = el.closest("[data-pane]");
     const fit = () => {
+      // For a moment it is small, and what is around it must not move because of that.
+      const at = pane?.scrollTop ?? 0;
       el.style.height = "auto";
-      el.style.height = `${el.scrollHeight}px`;
+      el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+      if (pane && pane.scrollTop !== at) pane.scrollTop = at;
     };
     fit();
     let width = el.offsetWidth;
     const watch = new ResizeObserver(() => {
       if (el.offsetWidth === width) return;
       width = el.offsetWidth;
-      fit();
+      requestAnimationFrame(fit); // not while its size is being told
     });
     watch.observe(el);
     return () => watch.disconnect();
   }, [draft, shown, drafts]);
   if (!email) {
-    return error ? <Problem {...error} className="m-8" /> : <EmailSkeleton />;
+    return error ? <Problem {...error} className="mx-6 mt-11" /> : <EmailSkeleton folded={fixing} />;
   }
 
   const answered = email.status === "sent";
@@ -365,179 +382,155 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
   const bug = looksLikeBug(email);
   const sources = sourcesOf(draft);
   const to = email.reply_to || email.from_name || email.from_email;
+  const without = email.cc?.length ? `Without ${email.cc.length === 1 ? email.cc[0] : `${email.cc.length} others`} in Cc` : "";
   const status = sending ? "Sending…" : saving === "failed" ? "Not saved yet. Your text is kept here." : note;
   const replies = answered ? [{ body: email.draft ?? "", sent_at: email.sent_at }, ...(email.follow_ups ?? [])] : [];
+  const where = email.snoozed && email.snoozed_until ? `Snoozed until ${whenLabel(email.snoozed_until)}` : PLACE_LABEL[placeOf(email)];
+  const about = [email.snoozed_until && !email.snoozed && "Back from snooze", email.reason].filter(Boolean).join(" · ");
+  const undo = other && { label: other.undone ? "Redo" : "Undo", run: swap };
+  const blocked = drafting || rewriting || sending;
+  // As high while a first draft is written as it is to write in.
+  const least = "min-h-[90px] [@media(min-height:640px)]:min-h-[112px] [@media(min-height:760px)]:min-h-[134px]";
+  // Whole lines, so a long reply is never cut through the middle of one.
+  const most = asking ? "max-h-[90px]" : "max-h-[134px] [@media(min-height:640px)]:max-h-[200px] [@media(min-height:760px)]:max-h-[266px] [@media(min-height:960px)]:max-h-[376px]";
 
   return (
-    <div className="mx-auto max-w-3xl px-8 py-7">
-      <div className="flex flex-wrap items-start justify-end gap-x-4 gap-y-3">
-        <div className="min-w-60 flex-1">
-          <h2 id="email-title" dir="auto" tabIndex={-1} className="selectable text-2xl font-medium tracking-[-0.025em] text-fg outline-none [overflow-wrap:anywhere]">{email.subject || "(no subject)"}</h2>
-          <div className="selectable mt-1 text-sm text-muted [overflow-wrap:anywhere]">
-            <bdi>{email.from_name}</bdi> <span className="text-subtle">&lt;{email.from_email}&gt;</span> · {timeAgo(email.received_at)}
-          </div>
+    <div className={paneTracks}>
+      <div className={cn(textColumn(fixing), "pt-2")}>
+        <h2 id="email-title" dir="auto" tabIndex={-1} className="selectable text-xl font-medium tracking-[-0.02em] text-fg outline-none [overflow-wrap:anywhere] [text-wrap:wrap]">{email.subject || "(no subject)"}</h2>
+        <div className="selectable mt-1 text-sm text-muted [overflow-wrap:anywhere]">
+          <bdi>{email.from_name}</bdi> <span className="text-subtle">&lt;{email.from_email}&gt;</span> · {timeAgo(email.received_at)}
         </div>
-        <div data-email-tools className="flex flex-wrap items-center justify-end gap-1">
-          {email.lane !== "fyi" && bug && <FixButton email={email} />}
+      </div>
+      <div className={paneBar}>
+        <p data-card-title="" title={[where, about].filter(Boolean).join(" · ")} className="min-w-0 flex-1 truncate text-sm font-medium text-muted">
+          {where}
+          {about && <span className="text-xs font-normal text-subtle"> · {about}</span>}
+        </p>
+        <div data-email-tools className={cn("flex shrink-0 items-center gap-1 [&>span:last-child]:-mr-1.5", endClass)}>
+          {/* While the fix is open, the pane beside this is the fix. */}
+          {email.lane !== "fyi" && bug && !fixing && <FixButton email={email} />}
           {(isDone || email.snoozed) && (
-            <Button variant="ghost" onClick={() => onReturn(email)} title="Move back to the inbox (U)">
+            <Button variant="ghost" size="sm" onClick={() => onReturn(email)} title="Move back to the inbox (U)">
               <Inbox className="h-4 w-4" /> Move to inbox
             </Button>
           )}
           {/* A reply on its way settles this email, so there is nothing to snooze or finish until it is back. */}
           {!answered && !isDone && !sending && <SnoozeButton open={snoozing} setOpen={setSnoozing} onSnooze={(at) => onSnooze(email, at)} />}
           {!answered && !isDone && !sending && (
-            <Button variant="ghost" onClick={() => onDone(email)} title="Mark done (E)">
+            <Button variant="ghost" size="sm" onClick={() => onDone(email)} title="Mark done (E)">
               <Archive className="h-4 w-4" /> Done
             </Button>
           )}
           {/* It doesn't read like a bug report, but the founder may know better. */}
-          {email.lane !== "fyi" && !bug && <FixButton email={email} menu />}
+          {email.lane !== "fyi" && !bug && !fixing && <FixButton email={email} menu />}
         </div>
       </div>
-      {(email.reason || email.snoozed_until) && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-subtle">
-          {email.lane && <Chip tone={email.lane === "urgent" ? "accent" : "default"}>{LANE_LABEL[email.lane]}</Chip>}
-          {email.snoozed_until && <Chip tone="accent">{email.snoozed ? `Snoozed until ${whenLabel(email.snoozed_until)}` : "Back from snooze"}</Chip>}
-          {email.reason}
-        </div>
-      )}
-      {facts.length > 0 && (
-        <dl aria-label="What your other tools know" className="mt-5 flex flex-wrap gap-2">
-          {facts.map((f) => (
-            <div key={f.kind} className="relative min-w-0 rounded-xl bg-base-3 px-3.5 py-2.5 has-[button:hover]:bg-base-4">
-              <dt className="selectable tabular text-sm font-medium text-fg">
-                {f.url ? (
-                  <button onClick={() => void openExternal(f.url!)} title="Opens in your browser" className="after:absolute after:inset-0 after:rounded-xl">
-                    {f.value}
-                  </button>
-                ) : (
-                  f.value
-                )}
-              </dt>
-              <dd className="selectable max-w-64 truncate text-xs text-subtle" title={f.note}>
-                {f.note}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      <EmailBody body={email.body || email.snippet || "No text in this email. Open it in Gmail to see the rest."} className="mt-6" />
+      {facts.length > 0 && <Facts facts={facts} folded={fixing} className={cn(textColumn(fixing), "mt-5", !fixing && factColumn)} />}
 
-      {replies.map((sent, i) => (
-        <section key={i} aria-label={i ? "Your follow-up" : "Your reply"} className={cn("rounded-lg border border-base bg-base-2", i ? "mt-3" : "mt-6")}>
-          <div className="flex items-center gap-2 border-b border-base px-4 py-2.5 text-sm">
-            <CheckCircle2 className="h-4 w-4 text-good" />
-            <span className="font-medium text-fg">{i ? "You wrote again" : `You replied${email.reply_to ? ` to ${email.reply_to}` : ""}`}</span>
-            {sent.sent_at && <span className="text-xs text-subtle">{whenLabel(sent.sent_at)}</span>}
-          </div>
-          <div dir="auto" className="selectable whitespace-pre-wrap px-4 py-3 text-sm leading-relaxed text-fg [overflow-wrap:anywhere] [unicode-bidi:plaintext]">
-            <MailText text={sent.body} />
-          </div>
-        </section>
-      ))}
-      {promise && <PromiseLine promise={promise} email={email} sending={sending} onShipped={onShipped} className="mt-5" />}
-      {asking && (
-        <FixedCheck
-          emailId={repo}
-          promise={promise}
-          name={firstName(email) === "them" ? "this customer" : firstName(email)}
-          forReply={asking.then === "reply"}
-          onYes={() => (askFixed(null), asking.then === "reply" && ask(true))}
-          onNo={() => askFixed(null)}
-        />
-      )}
-      {(!answered || followUp) && (
-        <div data-reply-card className={cn(promise ? "mt-3" : "mt-7", "rounded-xl bg-base-3 ring-[rgb(var(--fg-3)/0.6)] focus-within:ring-1")}>
-          <div className="flex items-center gap-2 px-4 pt-3">
-            <span className="text-sm text-subtle">{followUp && answered ? "Follow-up" : "Reply"}</span>
-            <div className="flex flex-1 flex-wrap gap-1">
-              {draftLabels(draft, sources).map((label) => (
-                <Chip key={label} tone={sources.includes(label) ? "accent" : "default"}>
-                  {label}
-                </Chip>
-              ))}
+      <div className={cn(textColumn(fixing), "mt-6")}>
+        <EmailBody body={email.body || email.snippet || "No text in this email. Open it in Gmail to see the rest."} />
+        {replies.map((sent, i) => (
+          <section key={i} aria-label={i ? "Your follow-up" : "Your reply"} className={cn("rounded-xl bg-base-3 px-4 py-3", i ? "mt-3" : "mt-7")}>
+            <div className="flex items-center gap-2 text-xs text-subtle">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-good" />
+              <span className="min-w-0 truncate" title={email.reply_to ?? undefined}>
+                <span className="font-medium text-muted">{i ? "You wrote again" : `You replied${email.reply_to ? ` to ${email.reply_to}` : ""}`}</span>
+                {sent.sent_at && ` · ${whenLabel(sent.sent_at)}`}
+              </span>
             </div>
-            {!followUp && fix && (
-              <Button
-                variant="secondary"
-                className="bg-base-4 px-2.5 py-1 text-xs"
-                onClick={() => ask(true)}
-                disabled={drafting || rewriting || sending}
-                title={`Sends what changed in ${fix.cwd} to your FundaOS server to write the reply`}
-              >
-                Reply with the fix
-              </Button>
-            )}
-            <Button
-              variant={draft || fix ? "ghost" : "secondary"}
-              className="bg-base-4 px-2.5 py-1 text-xs"
-              data-draft
-              title="Draft a reply (D)"
-              onClick={() => ask()}
-              disabled={drafting || rewriting || sending}
-            >
-              {drafting ? "Drafting…" : draft ? "Redraft" : "Draft"}
-            </Button>
-          </div>
-          {writing ? (
-            <div className="flex items-center gap-2 px-4 py-6 text-sm text-subtle">
-              <Spinner /> Drafting…
+            <div dir="auto" className="selectable mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-fg [overflow-wrap:anywhere] [unicode-bidi:plaintext]">
+              <MailText text={sent.body} />
             </div>
-          ) : (
-            <textarea
-              id="reply"
-              ref={box}
-              dir="auto"
-              key={drafts}
-              aria-label="Your reply"
-              onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
-              value={draft}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                if (rewriting) stopRewrite("You edited the reply, so the rewrite was stopped.");
-              }}
-              onBlur={keep}
-              readOnly={sending}
-              maxLength={20000}
-              rows={7}
-              placeholder="Write a reply…"
-              className={cn("block w-full resize-none overflow-hidden bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none", drafts > 0 && "appear")}
-            />
-          )}
-          <RewriteBar
-            off={!aiEnabled}
-            disabled={!draft.trim() || drafting || sending}
-            busy={rewriting}
-            onRun={rewrite}
-            onStop={() => stopRewrite()}
-            swap={other && { label: other.undone ? "Redo" : "Undo", run: swap }}
+          </section>
+        ))}
+      </div>
+      {/* Right under the message. When that is longer than the pane, all of this stays in view at the bottom and the
+          message scrolls behind it, so there is never half a reply. A very low window has no room for both. */}
+      <div className={cn(textColumn(fixing), "z-[5] mt-7 bg-base-2 pb-5 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-6 before:bg-linear-to-t before:from-[rgb(var(--bg-2))] before:to-[rgb(var(--bg-2)/0)] [@media(max-height:539px)]:relative [@media(min-height:540px)]:sticky [@media(min-height:540px)]:bottom-0")}>
+        {promise && <PromiseLine promise={promise} email={email} sending={sending} asking={Boolean(asking)} onShipped={onShipped} className="mb-2" />}
+        {asking && (
+          <FixedCheck
+            emailId={repo}
+            promise={promise}
+            name={firstName(email) === "them" ? "this customer" : firstName(email)}
+            forReply={asking.then === "reply"}
+            onYes={() => (askFixed(null), asking.then === "reply" && ask(true))}
+            onNo={() => askFixed(null)}
           />
-          {!answered && !promise && !sending && (
-            <KeepOnHome on={stay ?? (email.lane !== "fyi" && reportsBug(email))} onChange={(on) => (stays.set(id, on), setStay(on))} />
-          )}
-          {/* Stays on screen in a small window, so Send, "Sent" and any problem are always in view. */}
-          <div className="sticky bottom-0 rounded-b-xl bg-base-3">
-            {error && <Problem {...error} className="mx-4 mb-3" />}
-            <div className="flex items-center justify-between gap-3 px-4 pb-3 pt-1">
-              <span role="status" className="text-xs text-subtle">
+        )}
+        {(!answered || followUp) && (
+          <div data-reply-card className="rounded-xl bg-base-3 ring-[rgb(var(--fg-3)/0.6)] focus-within:ring-1">
+            {/* Who it goes to is said when that isn't simply whoever wrote. */}
+            <p id="reply-to" title={[email.reply_to || email.from_email, email.cc?.join(", ")].filter(Boolean).join("\nCc: ") || undefined} className={email.reply_to || without ? "truncate px-4 pt-3 text-xs text-muted" : "sr-only"}>
+              {to && (
+                <>
+                  To <bdi>{to}</bdi>
+                  {without && `. ${without}`}
+                </>
+              )}
+            </p>
+            {writing ? (
+              <div className={cn("flex items-start gap-2 px-4 py-3 text-sm leading-relaxed text-subtle", least)}>
+                <Spinner className="mt-[3px]" /> Drafting…
+              </div>
+            ) : (
+              <textarea
+                id="reply"
+                ref={box}
+                dir="auto"
+                key={drafts}
+                aria-label="Your reply"
+                onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
+                value={draft}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  if (rewriting) stopRewrite("You edited the reply, so the rewrite was stopped.");
+                }}
+                onBlur={keep}
+                readOnly={sending}
+                maxLength={20000}
+                rows={3}
+                placeholder={`${followUp && answered ? "Write again to" : "Reply to"} ${email.from_name || to || "them"}…`}
+                className={cn(
+                  "block w-full resize-none overflow-y-auto border-y-[12px] border-transparent bg-transparent px-4 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none",
+                  least,
+                  most,
+                  drafts > 0 && "appear",
+                )}
+              />
+            )}
+            {/* Where the words came from, and whether a template wrote them. */}
+            <div className="flex flex-wrap gap-x-3 px-4 text-xs text-subtle">
+              {!writing && draftLabels(draft, sources).length > 0 && <span className="pb-2">{draftLabels(draft, sources).join(" · ")}</span>}
+              <span role="status" className="[&:not(:empty)]:pb-2">
                 {status}
               </span>
-              <span id="reply-to" title={email.reply_to || email.from_email || undefined} className="ml-auto min-w-0 truncate text-xs text-muted">
-                {to && (
-                  <>
-                    To <bdi>{to}</bdi>
-                    {Boolean(email.cc?.length) && <span title={email.cc!.join(", ")}>. Without {email.cc!.length === 1 ? email.cc![0] : `${email.cc!.length} others`} in Cc</span>}
-                  </>
-                )}
-              </span>
-              <Button variant="primary" aria-describedby="reply-to" className="disabled:bg-base-4" onClick={send} loading={sending} disabled={drafting || rewriting || !draft.trim()}>
+            </div>
+            {aiEnabled && <RewriteBar disabled={!draft.trim() || drafting || sending} busy={rewriting} onRun={rewrite} onStop={() => stopRewrite()} swap={undo} />}
+            {error && <Problem {...error} className="mx-4 mb-3" />}
+            <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
+              <Button variant={draft || fix ? "ghost" : "secondary"} className="bg-base-4 hover:bg-base-4" data-draft title="Draft a reply (D)" onClick={() => ask()} disabled={blocked}>
+                {drafting ? "Drafting…" : draft ? "Redraft" : "Draft"}
+              </Button>
+              {!followUp && fix && (
+                <Button className="bg-base-4 hover:bg-base-4" onClick={() => ask(true)} disabled={blocked} title={`Sends what changed in ${fix.cwd} to your FundaOS server to write the reply`}>
+                  Reply with the fix
+                </Button>
+              )}
+              {!aiEnabled && undo && (
+                <Button variant="ghost" onClick={undo.run} disabled={!draft.trim() || drafting || sending}>
+                  <Undo2 className="h-3.5 w-3.5" /> {undo.label}
+                </Button>
+              )}
+              {!answered && !promise && !sending && <KeepOnHome on={stay ?? (email.lane !== "fyi" && reportsBug(email))} onChange={(on) => (stays.set(id, on), setStay(on))} />}
+              <Button variant="primary" aria-describedby="reply-to" className="ml-auto disabled:bg-base-4" onClick={send} loading={sending} disabled={drafting || rewriting || !draft.trim()}>
                 <Send className="h-4 w-4" /> Send <kbd className="ml-1 text-2xs opacity-70">{modKey}↵</kbd>
               </Button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

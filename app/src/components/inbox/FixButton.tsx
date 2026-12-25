@@ -14,7 +14,8 @@ import { rememberFix } from "../../workspace/fixRecord";
 import { fixTerminal, isRunning, openFix } from "../../workspace/fixes";
 import * as terminals from "../../workspace/terminals";
 import { allow } from "../../workspace/trust";
-import { Button } from "../ui";
+import { cn } from "../../lib/utils";
+import { Button, menuClass, MenuItem } from "../ui";
 import FixStart from "./FixStart";
 
 /** Opens a coding agent beside the email, in the founder's repo, with the bug report, the customer and related PRs as context. */
@@ -109,11 +110,11 @@ export default function FixButton({ email, menu = false }: { email: Pick<EmailSu
   return (
     <span ref={button} className="relative inline-flex">
       {menu ? (
-        <Button variant="ghost" className={copied ? undefined : "px-2"} onClick={() => setMore(!more)} aria-haspopup="menu" aria-expanded={more} aria-label={copied ? undefined : "More"} title="More">
+        <Button variant="ghost" size="sm" className={copied ? undefined : "w-7 px-0"} onClick={() => setMore(!more)} aria-haspopup="menu" aria-expanded={more} aria-label={copied ? undefined : "More"} title="More">
           {copied ? "Command copied" : <MoreHorizontal aria-hidden className="h-4 w-4" />}
         </Button>
       ) : (
-        <Button variant="secondary" onClick={click} aria-haspopup="dialog" aria-expanded={asking} title={title}>
+        <Button size="sm" onClick={click} aria-haspopup="dialog" aria-expanded={asking} title={title}>
           {icon} {copied ? "Command copied" : "Fix with AI"}
         </Button>
       )}
@@ -129,9 +130,9 @@ export default function FixButton({ email, menu = false }: { email: Pick<EmailSu
             closeMore();
           }}
           onBlur={(e) => e.relatedTarget && !button.current?.contains(e.relatedTarget) && setMore(false)}
-          className="appear absolute right-0 top-full z-20 mt-2 rounded-lg bg-base-2 p-1.5 shadow-lg ring-1 ring-[rgb(var(--border))]"
+          className={cn(menuClass, "absolute right-0 top-full z-20 mt-1")}
         >
-          <button
+          <MenuItem
             ref={item}
             role="menuitem"
             title={title}
@@ -139,10 +140,10 @@ export default function FixButton({ email, menu = false }: { email: Pick<EmailSu
               closeMore();
               click();
             }}
-            className="flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm text-fg -outline-offset-2 hover:bg-base-3 focus:bg-base-3"
+            className="whitespace-nowrap"
           >
             {icon} Fix with AI
-          </button>
+          </MenuItem>
         </div>
       )}
       {asking &&

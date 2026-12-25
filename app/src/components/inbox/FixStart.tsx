@@ -255,7 +255,7 @@ export default function FixStart({
           {recent.length > 1 && (
             <div role="group" aria-label="Recent folders" className="mt-2 flex flex-wrap gap-1">
               {recent.map((path) => (
-                <button key={path} type="button" title={path} aria-pressed={path === typed} onClick={() => setFolder(path)} className={cn("max-w-40 truncate rounded-md px-2 py-1 text-xs", pickClass(path === typed))}>
+                <button key={path} type="button" title={path} aria-pressed={path === typed} onClick={() => setFolder(path)} className={cn("press-fill h-7 max-w-40 truncate rounded-lg px-2.5 text-xs transition-colors", pickClass(path === typed))}>
                   {nameOf(path)}
                 </button>
               ))}
@@ -283,7 +283,7 @@ export default function FixStart({
                 lastAgent.set(a.id);
                 setWanted(a.id);
               }}
-              className={cn("rounded-md px-2.5 py-1 text-sm", pickClass(a.id === agent.id))}
+              className={cn("press-fill h-7 rounded-lg px-2.5 text-sm transition-colors", pickClass(a.id === agent.id))}
             >
               {a.name}
             </button>
@@ -296,7 +296,7 @@ export default function FixStart({
           <>
             {" "}
             {agent.name} wasn't found.{" "}
-            <button type="button" onClick={() => navigate("/market?show=agents")} className="text-fg underline underline-offset-2">
+            <button type="button" onClick={() => navigate("/market?show=agents")} className="hit text-fg underline underline-offset-4">
               Install it
             </button>
           </>
@@ -306,7 +306,7 @@ export default function FixStart({
       {beside && (
         <p role="status" className="mt-2 text-xs text-muted">
           The fix for {beside.name} is still open in this folder, and changes would mix. Close it first, or pick another folder.{" "}
-          <button type="button" onClick={() => onOpen(beside.emailId)} className="text-fg underline underline-offset-2">
+          <button type="button" onClick={() => onOpen(beside.emailId)} className="hit text-fg underline underline-offset-4">
             Open it
           </button>
         </p>
@@ -320,7 +320,7 @@ export default function FixStart({
         <Button type="button" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" variant="primary" loading={busy || (!plan && !error)} disabled={desktop && (!typed || known?.kind === "missing" || Boolean(beside))}>
+        <Button type="submit" variant="primary" className="disabled:bg-base-4" loading={busy || (!plan && !error)} disabled={desktop && (!typed || known?.kind === "missing" || Boolean(beside))}>
           {!plan && error ? "Try again" : !desktop ? "Copy command" : taken ? "Start anyway" : "Start"}
         </Button>
       </div>

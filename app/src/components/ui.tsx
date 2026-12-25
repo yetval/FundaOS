@@ -233,6 +233,3 @@ export function StatusDot({ status }: { status: "up" | "down" | "unknown" }) {
 
 /** What a card is about. The same on Home and on every page. */
 export const cardTitle = "text-sm font-medium text-muted";
-
-
-export { PageHeader } from "./page";

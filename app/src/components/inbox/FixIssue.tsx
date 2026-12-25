@@ -2,31 +2,29 @@ import { useEffect, useState } from "react";
 import { api, type FixClaim, type GithubIssue, type IssueNow } from "../../lib/api";
 import { assigned, issueSays } from "../../lib/promises";
 import { openExternal, timeAgo } from "../../lib/utils";
-import { Button } from "../ui";
-
-const small = "bg-base-3 px-2.5 py-1 text-xs hover:bg-base-2";
+import { Button, TextButton } from "../ui";
 
 /** Something that sounds like the same problem. Words alone can't tell, so the founder says. */
 export function SameOne({ issue, claim, you, onAnswer }: { issue?: GithubIssue; claim?: FixClaim; you: string | null; onAnswer: (yes: boolean) => void }) {
   const about = issue ? `#${issue.number} ${issue.title}` : claim!.subject || "No subject";
   return (
-    <div role="group" aria-label="Is it this one?" className="mb-4 rounded-lg bg-base-4 px-3 py-2.5 text-sm">
+    <div role="group" aria-label="Is it this one?" className="mb-5 text-sm">
       <p className="font-medium text-fg">Is it this one?</p>
       {issue ? (
-        <button type="button" onClick={() => void openExternal(issue.url)} title={`${issue.title}\nOpens in your browser`} className="mt-1 block w-full truncate rounded text-left text-xs text-muted hover:text-fg">
+        <button type="button" onClick={() => void openExternal(issue.url)} title={`${issue.title}\nOpens in your browser`} className="mt-1 block w-full truncate rounded text-left text-muted hover:text-fg">
           {about}
         </button>
       ) : (
-        <p className="mt-1 truncate text-xs text-muted" title={about}>
+        <p className="mt-1 truncate text-muted" title={about}>
           {about}
         </p>
       )}
-      <div className="mt-2 flex items-center gap-1.5">
-        <span className="mr-auto text-xs text-subtle first-letter:uppercase">{issue ? assigned(issue, you) : claim!.mine ? `Your fix for ${claim!.name}` : `${claim!.who} is on it, for ${claim!.name}`}</span>
-        <Button type="button" className={small} onClick={() => onAnswer(true)}>
+      <div className="mt-1 flex items-center gap-2">
+        <span className="mr-auto min-w-0 text-xs text-subtle first-letter:uppercase">{issue ? assigned(issue, you) : claim!.mine ? `Your fix for ${claim!.name}` : `${claim!.who} is on it, for ${claim!.name}`}</span>
+        <Button type="button" size="sm" className="bg-base-4 hover:bg-base-2" onClick={() => onAnswer(true)}>
           Yes
         </Button>
-        <Button type="button" className={small} onClick={() => onAnswer(false)}>
+        <Button type="button" size="sm" className="bg-base-4 hover:bg-base-2" onClick={() => onAnswer(false)}>
           No
         </Button>
       </div>
@@ -55,7 +53,7 @@ export function ThisIssue({ issue, now, onNow }: { issue: GithubIssue; now: Issu
     return () => window.clearInterval(timer);
   }, [asked, yours, issue]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="mb-4 rounded-lg bg-base-4 px-3 py-2.5 text-sm">
+    <div className="mb-5 text-sm">
       <button type="button" onClick={() => void openExternal(issue.url)} title={`${issue.title}\nOpens in your browser`} className="block w-full truncate rounded text-left font-medium text-fg">
         #{issue.number} {issue.title}
       </button>
@@ -63,16 +61,15 @@ export function ThisIssue({ issue, now, onNow }: { issue: GithubIssue; now: Issu
         {now === undefined ? "Checking GitHub…" : now === null ? "Couldn't check who is on this." : issueSays(issue.number, now, timeAgo).text}
       </p>
       {now?.state === "open" && !yours && (
-        <button
-          type="button"
+        <TextButton
           onClick={() => {
             void openExternal(issue.url);
             setAsked(Date.now());
           }}
-          className="mt-1.5 text-xs text-fg underline underline-offset-2"
+          className="mt-1 text-xs"
         >
           Assign to me on GitHub
-        </button>
+        </TextButton>
       )}
     </div>
   );

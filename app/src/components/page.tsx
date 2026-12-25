@@ -72,12 +72,3 @@ export function Columns({ children, side, extra, extraUnder = "side", keep = fal
     </div>
   );
 }
-
-/** The old shape of a page's top, until Inbox moves to `Page`. It has its own space at the sides. */
-export function PageHeader({ title, beside, actions }: { title: string; beside?: ReactNode; actions?: ReactNode }) {
-  return (
-    <div className="px-8">
-      <PageBar title={title} left={beside} actions={actions} />
-    </div>
-  );
-}

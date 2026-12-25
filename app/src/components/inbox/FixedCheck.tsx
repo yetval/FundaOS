@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CustomerPromise } from "../../lib/api";
 import type { Part } from "../../lib/promises";
 import { markFixed } from "../../lib/promiseStore";
 import { fixFor, partsSince, sayFixed, theFix } from "../../workspace/fixRecord";
 import { Button } from "../ui";
+import { focusIsFree } from "./focusReply";
 
 /** Writes down that it is fixed, with the parts of the change that are this customer's. */
 async function say(emailId: string, promise: CustomerPromise | null, parts: Part[] | null) {
@@ -48,6 +49,12 @@ export default function FixedCheck({ emailId, promise, name, forReply, onYes, on
       open = false;
     };
   }, [emailId]);
+  // The button that asked is gone, so Tab goes on from here.
+  const box = useRef<HTMLDivElement>(null);
+  const here = Boolean(found || error);
+  useEffect(() => {
+    if (here && focusIsFree()) box.current?.focus({ preventScroll: true });
+  }, [here]);
   if (!found && !error) return null;
   const parts = found?.parts ?? [];
   const nothing = !error && !parts.length;
@@ -59,14 +66,14 @@ export default function FixedCheck({ emailId, promise, name, forReply, onYes, on
     onYes();
   }
   return (
-    <div role="group" aria-label="Is it fixed?" className="mt-3 rounded-xl bg-base-3 px-4 py-3 text-sm">
+    <div ref={box} tabIndex={-1} role="group" aria-label="Is it fixed?" className="mb-3 text-sm outline-none">
       <p className="text-fg">{nothing ? (forReply ? `${where} Finish the fix in the terminal first.` : `${where} Is it fixed for ${name} anyway?`) : `Is it fixed for ${name}?${parts.length && !found?.clear ? " Tick what is part of it." : ""}`}</p>
       {error && <p className="mt-1 text-xs text-bad">{error}</p>}
       {!found?.clear && parts.length > 0 && (
-        <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto">
+        <ul className="mt-1 max-h-[clamp(84px,calc(100vh-500px),224px)] overflow-y-auto">
           {parts.map((p) => (
             <li key={p.id ?? "open"}>
-              <label className="flex items-center gap-2.5 text-muted hover:text-fg">
+              <label className="flex h-7 items-center gap-2.5 text-muted hover:text-fg">
                 <input
                   type="checkbox"
                   checked={on.has(p.id)}
@@ -86,13 +93,13 @@ export default function FixedCheck({ emailId, promise, name, forReply, onYes, on
           ))}
         </ul>
       )}
-      <div className="mt-3 flex gap-1.5">
+      <div className="mt-2 flex gap-1">
         {!(nothing && forReply) && (
-          <Button className="bg-base-4 px-2.5 py-1 text-xs" onClick={() => void answer()} loading={busy} disabled={parts.length > 0 && !found?.clear && !on.size}>
+          <Button size="sm" onClick={() => void answer()} loading={busy} disabled={parts.length > 0 && !found?.clear && !on.size}>
             {forReply ? "Yes, write the reply" : "Yes, it's fixed"}
           </Button>
         )}
-        <Button variant="ghost" className="px-2.5 py-1 text-xs" onClick={onNo}>
+        <Button variant="ghost" size="sm" onClick={onNo}>
           {nothing && forReply ? "Close" : "Not yet"}
         </Button>
       </div>
