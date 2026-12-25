@@ -1,7 +1,7 @@
 import { AnimatePresence } from "framer-motion";
 import { LayoutGrid, Plus, Redo2, SlidersHorizontal, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import ReactGridLayout, { useContainerWidth, type Layout, type ResizeHandleAxis } from "react-grid-layout";
+import ReactGridLayout, { type Layout, type ResizeHandleAxis } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Boundary from "../components/Boundary";
@@ -21,6 +21,7 @@ import { CardKind, OnBoard } from "../workspace/onBoard";
 import * as history from "../workspace/history";
 import { tintOf, titleHidden, WIDTHS } from "../workspace/look";
 import { GAP, ROW, useArranging } from "../workspace/useArranging";
+import { useBoardWidth } from "../workspace/useBoardWidth";
 import { useMoreBelow } from "../workspace/useMoreBelow";
 import { BoardBar, NewBoard } from "../workspace/BoardBar";
 import {
@@ -251,7 +252,7 @@ export default function Home() {
   const role = roleOf(me);
   const [sheet, setSheet] = useState<"panels" | "board" | null>(null);
   const [error, setError] = useState<Error | null>(null);
-  const { width, containerRef, mounted } = useContainerWidth();
+  const { width, containerRef } = useBoardWidth();
   const [customizing, setCustomizing] = useState(false);
   // The card that was just added or looked for, lit up for a moment.
   const [lit, setLit] = useState<string | null>(null);
@@ -612,7 +613,7 @@ export default function Home() {
       grip.tabIndex = -1;
       grip.ariaHidden = "true";
     });
-  }, [layout, mounted, containerRef]);
+  }, [layout, width, containerRef]);
 
   // ---- Boards ----
 
@@ -733,7 +734,7 @@ export default function Home() {
             </div>
           </div>
         )}
-        {mounted && (board.panels.length > 0 || carried?.layout) && (
+        {width > 0 && (board.panels.length > 0 || carried?.layout) && (
           <OnBoard value={types}>
           <ReactGridLayout
             key={board.id}

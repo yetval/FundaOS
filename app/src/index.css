@@ -247,6 +247,9 @@ option, optgroup { background-color: rgb(var(--bg-3)); color: rgb(var(--fg)); }
 /* The line on a card's left is the right edge of the one before it, which already shows a grip. */
 .customizing .react-grid-item > .react-resizable-handle:not(.react-resizable-handle-w, .react-resizable-handle-sw) { opacity: 0.45; }
 
+/* A window that changes size takes the cards along at once. See useBoardWidth.ts. */
+[data-still] .react-grid-layout, [data-still] .react-grid-item { transition: none; }
+
 /* In the hand a card keeps its size, only smaller, and what is under it shows through. The numbers come from useArranging.ts. */
 .react-grid-item > .card { transition: scale 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms; }
 [data-held] .react-draggable-dragging { z-index: 30; width: var(--held-w) !important; height: var(--held-h) !important; cursor: grabbing; }
