@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 
 from app.agent import llm
 from app.config import get_settings
@@ -679,3 +679,19 @@ def test_a_github_that_does_not_answer_is_not_read_as_no_issues(client, add, mon
 
     monkeypatch.setattr(github, "open_issues", unlinked)
     assert client.post(f"/inbox/{i}/fix-prompt", headers=AUTH).json()["issues"] == []
+
+
+async def test_accounts_that_share_a_demo_server_each_get_the_sample_mail(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "auth_mode", "firebase")
+    async with SessionLocal() as db:
+        both = [User(id=name, email=f"{name}@example.com", investor_emails=["dana@northside.vc"]) for name in ("ada", "ben")]
+        db.add_all(both)
+        await db.commit()
+        counts = [await inbox.sync(db, user) for user in both]
+        assert counts[0] == counts[1] > 0
+        mine = (await db.execute(select(Email).where(Email.user_id == "ben", Email.id.like("demo-1%")))).scalar_one()
+        assert "Sample draft" in (await inbox._plain_draft(both[1], mine, None))[1][-1]
+        for user in both:
+            await db.execute(delete(Email).where(Email.user_id == user.id))
+            await db.delete(user)
+        await db.commit()

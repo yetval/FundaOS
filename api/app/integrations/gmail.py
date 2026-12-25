@@ -187,7 +187,7 @@ async def list_recent(user_id: str, days: int = 7, limit: int = BATCH, known: Co
     if get_settings().demo_mode:
         from .demo import demo_emails
 
-        return demo_emails()
+        return demo_emails(user_id)
     client = await client_or_pasted(user_id, "gmail")
     if client is None:
         from . import gmail_imap
@@ -214,7 +214,7 @@ async def search(user_id: str, query: str, limit: int = 60) -> list[RawEmail]:
     if get_settings().demo_mode:
         from .demo import demo_investor_mail
 
-        return demo_investor_mail()
+        return demo_investor_mail(user_id)
     client = await client_or_pasted(user_id, "gmail")
     if client is None:
         from . import gmail_imap

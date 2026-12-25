@@ -141,7 +141,12 @@ def _ago(**kw: float) -> datetime:
     return _now() - timedelta(**kw)
 
 
-def demo_emails() -> list[RawEmail]:
+def _mail_id(email_id: str, user_id: str) -> str:
+    """On a server with several accounts each has sample mail of its own, and no two emails share an id."""
+    return email_id if can_link() or not user_id else f"{email_id}:{user_id}"
+
+
+def demo_emails(user_id: str = "") -> list[RawEmail]:
     _need("gmail")
     rows = [
         (
@@ -200,7 +205,7 @@ def demo_emails() -> list[RawEmail]:
     ]
     return [
         RawEmail(
-            id=i,
+            id=_mail_id(i, user_id),
             thread_id=f"t-{i}",
             message_id_header=f"<{i}@demo.fundaos>",
             from_name=name,
@@ -450,15 +455,16 @@ async def sample_draft(user: User, e: Email, fix: bool = False) -> tuple[str, li
     """A reply to one of the sample emails, from what the linked accounts say right now. None when there is nothing to say it with."""
     if not get_settings().demo_mode:
         return None
-    if e.id == "demo-1" and e.from_email == "priya@brightpath.io":
+    which = e.id.split(":")[0]
+    if which == "demo-1" and e.from_email == "priya@brightpath.io":
         return _about_the_export(user, fix)
     if fix:
         return None
-    if e.id == "demo-2" and e.from_email == "dana@northside.vc":
+    if which == "demo-2" and e.from_email == "dana@northside.vc":
         return await _about_the_numbers(user)
-    if e.id == "demo-3" and e.from_email == "marcus.lee@gmail.com":
+    if which == "demo-3" and e.from_email == "marcus.lee@gmail.com":
         return "Thanks for following up, and for offering a take-home. I'd like that. Could you do a small one this week, or is next week better?", [SAMPLE_DRAFT]
-    if e.id == "demo-4" and e.from_email == "jordan@acmeretail.com" and is_linked("github"):
+    if which == "demo-4" and e.from_email == "jordan@acmeretail.com" and is_linked("github"):
         ask = next((i for i in demo_github_issues() if "SSO" in i["title"]), None)
         if ask:
             return (
@@ -535,7 +541,7 @@ def demo_ai_usage() -> list[dict[str, Any]]:
     ]
 
 
-def demo_investor_mail() -> list[RawEmail]:
+def demo_investor_mail(user_id: str = "") -> list[RawEmail]:
     """Six weeks of a seed round. Only the raise reads these, so the sample inbox stays the size the demo needs."""
     _need("gmail")
     rows = [
@@ -548,7 +554,7 @@ def demo_investor_mail() -> list[RawEmail]:
     ]
     return [
         RawEmail(
-            id="demo-2" if i == 0 else f"demo-inv-{i}", thread_id=None, message_id_header=None, from_name=name, from_email=addr, to="founder@lumenlabs.example",
+            id=_mail_id("demo-2" if i == 0 else f"demo-inv-{i}", user_id), thread_id=None, message_id_header=None, from_name=name, from_email=addr, to="founder@lumenlabs.example",
             subject=_named(subject), snippet=_named(body)[:140], body=_named(body), received_at=_ago(**age), labels=[],
         )
         for i, (addr, name, subject, body, age) in enumerate(rows)

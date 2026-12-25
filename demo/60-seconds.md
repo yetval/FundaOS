@@ -8,7 +8,7 @@ Runway, a customer's bug, an investor's question. The live fix takes too long fo
 2. In the app, press **Skip, show me the demo**, or **Demo** at the top right and **Start the sample over**. Check your name in Settings too, since replies are signed with it. If you run the backend yourself instead: stop it, delete `api/fundaos.db`, and start it again with `DEMO_MODE=true` and `DEV_USER_NAME` set to your name. Then open the app.
 3. Do the fix: Inbox, Priya's email, **Fix with AI**, choose `~/lumen-app`, **Start**, and approve the change. Check it with `npm run export -- brightpath` in that folder. It should write the file instead of timing out.
 4. Don't press Send on anything. Close the fix beside the email with **×**.
-5. If you set `ANTHROPIC_API_KEY`, the AI takes longer to write than this script allows. Press **Reply with the fix** on Priya's email and **Draft** on Dana's now, and read both. They're saved, so on stage you only open and send them. Without a key, the replies use fixed wording and appear at once, even with no internet.
+5. If you set `ANTHROPIC_API_KEY`, the AI takes longer to write than this script allows. Press **Reply with the fix** on Priya's email and **Draft** on Dana's now, and read both. They're saved, so on stage you only open and send them. Without a key, the replies are sample drafts and appear at once, even with no internet.
 6. Go to Home. **Runway** is at the top right, beside the brief. Stop there.
 
 If you rehearse again, repeat step 2. The app remembers the fix as long as you don't reset the sample repo, so you can skip steps 1 and 3.
