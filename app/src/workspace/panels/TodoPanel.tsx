@@ -6,6 +6,7 @@ import { fits, putBackItems } from "../boards";
 import { newPanelId } from "../catalog";
 import type { PanelProps } from "./types";
 import { composing } from "../../lib/fields";
+import { useMoreBelow } from "../useMoreBelow";
 
 interface Todo {
   id: string;
@@ -25,6 +26,8 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const added = useRef(false);
+  const edge = useRef<HTMLDivElement>(null);
+  const more = useMoreBelow(edge);
   const done = items.filter((t) => t.done).length;
 
   useEffect(() => {
@@ -62,7 +65,8 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-3">
+      <div ref={edge} data-fades className={cn("relative min-h-0 flex-1", more && "card-more")}>
+      <div className="h-full overflow-y-auto px-3">
         {items.length === 0 && <p className="px-3 pt-1 text-sm text-subtle">Nothing to do yet.</p>}
         <Reorder.Group ref={list} axis="y" values={items.map((t) => t.id)} onReorder={(ids: string[]) => save(ids.flatMap((id) => items.find((t) => t.id === id) ?? []))}>
           {items.map((t, i) => (
@@ -79,6 +83,7 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
             />
           ))}
         </Reorder.Group>
+      </div>
       </div>
       {full && (
         <p role="alert" className="px-6 pt-1 text-xs text-bad">

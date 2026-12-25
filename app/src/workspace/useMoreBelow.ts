@@ -1,6 +1,9 @@
 import { useEffect, useState, type RefObject } from "react";
 
-/** Whether a card holds more than it shows, so its edge can say so. Scrollbars only show under the pointer. */
+/**
+ * Whether a card holds more than it shows, so its edge can say so. Scrollbars only show under the pointer.
+ * A part marked `data-fades` has an edge of its own, such as a list above a field, and is left to itself.
+ */
 export function useMoreBelow(body: RefObject<HTMLElement | null>): boolean {
   const [more, setMore] = useState(false);
   useEffect(() => {
@@ -10,7 +13,7 @@ export function useMoreBelow(body: RefObject<HTMLElement | null>): boolean {
     const look = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const areas = [...el.querySelectorAll<HTMLElement>("div, ul")].filter((d) => d.scrollHeight > d.clientHeight + 6 && getComputedStyle(d).overflowY === "auto" && !d.closest(".xterm"));
+        const areas = [...el.querySelectorAll<HTMLElement>("div, ul")].filter((d) => d.scrollHeight > d.clientHeight + 6 && getComputedStyle(d).overflowY === "auto" && !d.closest(".xterm") && d.closest("[data-fades]") === el.closest("[data-fades]"));
         setMore(areas.some((d) => d.scrollTop + d.clientHeight < d.scrollHeight - 6));
       });
     };

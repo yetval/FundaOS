@@ -8,7 +8,7 @@ import { say } from "../lib/say";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { useKeys } from "../lib/keys";
-import { uptimeText, watchedBriefly } from "../lib/uptime";
+import { downFirst, uptimeText, watchedBriefly } from "../lib/uptime";
 import { useAsync } from "../lib/useAsync";
 import { clock, cn, timeAgo } from "../lib/utils";
 import { UNDO_MS } from "../workspace/undo";
@@ -163,7 +163,7 @@ export default function Systems() {
 
         {monitors && monitors.length > 0 && (
           <ul className="grid gap-4 md:grid-cols-2">
-            {monitors.map((m) => (
+            {downFirst(monitors).map((m) => (
               <li key={m.id} className="group rounded-2xl bg-base-2 p-6">
                 <div className="flex items-start gap-3">
                   <div className="min-w-0 flex-1">

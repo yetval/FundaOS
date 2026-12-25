@@ -20,7 +20,7 @@ import { nameOf, promisedRows } from "../../lib/promises";
 import { useOutgoing } from "../../lib/sending";
 import { settingsLink } from "../../lib/settings";
 import { partsLeft, unfilled } from "../../lib/updates";
-import { uptimeText } from "../../lib/uptime";
+import { downFirst, uptimeText } from "../../lib/uptime";
 import { useAsync } from "../../lib/useAsync";
 import { clock, cn, modKey, money, openExternal, timeAgo } from "../../lib/utils";
 import { useReconnect } from "../../lib/online";
@@ -30,6 +30,7 @@ import { useOnBoard } from "../onBoard";
 import CardError from "./CardError";
 import { Loading, SetUp } from "./shared";
 import { count, latency, monthName, tenths } from "../../lib/format";
+import { aroundNow } from "../../lib/meetings";
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <div className="flex h-full items-center justify-center px-4 text-center text-sm text-subtle">{children}</div>;
@@ -280,10 +281,10 @@ export function InboxPanel() {
         return (
           <button key={key} onClick={() => navigate(stage.step === "tell" ? `${to}&reply=1` : to)} onMouseEnter={() => warmEmail(email.id)} title={email.subject ?? undefined} className="block w-full rounded-xl px-3 py-2 text-left transition-colors duration-150 row-hover">
             <span className="flex items-center gap-2">
-              <span className="truncate text-sm font-medium text-fg">{nameOf(email)}</span>
+              <span dir="auto" className="truncate text-sm font-medium text-fg">{nameOf(email)}</span>
               <span className="ml-auto shrink-0 text-xs text-muted">{stage.words}</span>
             </span>
-            <span className="mt-0.5 block truncate text-sm text-subtle">{email.subject}</span>
+            <span dir="auto" className="mt-0.5 block truncate text-sm text-subtle">{email.subject}</span>
           </button>
         );
       })}
@@ -291,7 +292,7 @@ export function InboxPanel() {
         <div key={e.id} className="flex items-center gap-2 rounded-xl pr-3 transition-colors duration-150 row-hover">
           <button onClick={() => navigate(`/inbox?id=${encodeURIComponent(e.id)}`)} onMouseEnter={() => warmEmail(e.id)} title={e.subject ?? undefined} className="min-w-0 flex-1 rounded-xl py-2 pl-3 text-left">
             <span className="flex items-center gap-2">
-              <span className="truncate text-sm font-medium text-fg">{e.from_name || e.from_email}</span>
+              <span dir="auto" className="truncate text-sm font-medium text-fg">{e.from_name || e.from_email}</span>
               {e.lane === "urgent" && (
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent">
                   <span className="sr-only">Urgent</span>
@@ -299,7 +300,7 @@ export function InboxPanel() {
               )}
               <span className="ml-auto shrink-0 text-xs text-subtle">{timeAgo(e.received_at)}</span>
             </span>
-            <span className="mt-0.5 block truncate text-sm text-subtle">{e.subject || e.summary}</span>
+            <span dir="auto" className="mt-0.5 block truncate text-sm text-subtle">{e.subject || e.summary}</span>
           </button>
           {!withBrief && looksLikeBug(e) && <FixButton email={e} />}
         </div>
@@ -400,17 +401,23 @@ function Meeting({ m, aiOn, past }: { m: MeetingPrep; aiOn: boolean; past: boole
 export function MeetingsPanel() {
   const { me } = useApp();
   const data = useAsync("meetings", () => api.meetingsToday());
+  const [past, setPast] = useState(false);
   if (data.error) return <CardError error={data.error} retry={() => void data.reload()} />;
   if (!data.data) return <Loading />;
   if (!data.data.connected) return <SetUp to={settingsLink("calendar")} action="Link Google Calendar">Today's meetings, with notes on who you're meeting.</SetUp>;
-  const events = data.data.events;
-  if (events.length === 0) return <Empty>No meetings today.</Empty>;
-  const now = Date.now();
+  if (data.data.events.length === 0) return <Empty>No meetings today.</Empty>;
+  const { earlier, ahead } = aroundNow(data.data.events, new Date());
+  const meeting = (past: boolean) => (m: MeetingPrep) => <Meeting key={m.id} m={m} aiOn={!!me?.server?.ai_enabled} past={past} />;
   return (
     <div className="h-full overflow-y-auto px-3 pb-4">
-      {events.map((m) => (
-        <Meeting key={m.id} m={m} aiOn={!!me?.server?.ai_enabled} past={new Date(m.end || m.start).getTime() < now} />
-      ))}
+      {earlier.length > 0 && (
+        <button onClick={() => setPast(!past)} aria-expanded={past} className="block w-full rounded-xl px-3 py-1.5 text-left text-sm text-subtle transition-colors duration-150 hover:bg-base-3 hover:text-fg">
+          {past ? `Hide ${earlier.length} earlier` : `${earlier.length} earlier`}
+        </button>
+      )}
+      {past && earlier.map(meeting(true))}
+      {ahead.map(meeting(false))}
+      {ahead.length === 0 && <p className="px-3 py-1.5 text-sm text-muted">No more meetings today.</p>}
     </div>
   );
 }
@@ -429,7 +436,7 @@ export function SystemsPanel() {
   return (
     <div className="h-full overflow-y-auto px-6 pb-5">
       <div className="-mx-3">
-        {d.monitors.map((m) => (
+        {downFirst(d.monitors).map((m) => (
           <button key={m.id} onClick={() => navigate("/systems")} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left transition-colors duration-150 hover:bg-base-3">
             <StatusDot status={m.status} />
             <span className="flex-1 truncate text-sm text-fg">{m.name}</span>
