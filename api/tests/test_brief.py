@@ -9,6 +9,7 @@ from app.agent import llm
 from app.config import get_settings
 from app.db import SessionLocal
 from app.integrations import calendar, demo, github, mercury, stripe
+from app.integrations.client import Rejected
 from app.integrations.demo import seed_user
 from app.models import Brief, Credential, Email, Incident, Monitor, User
 from app.services import brief, inbox, metrics
@@ -153,6 +154,12 @@ async def test_offline_accounts_are_not_reported_as_good_news(founder, real_mode
     assert [i["kind"] for i in b.items] == ["other"]
     assert (await brief.today(db, user, 0)).id == b.id  # not written again on every open
     monkeypatch.setattr(brief, "RETRY_AFTER", timedelta(0))
+    assert (await brief.today(db, user, 0)).id == b.id  # they still don't answer
+
+    async def online(*_, **__):
+        return []
+
+    monkeypatch.setattr(calendar, "today", online)
     assert (await brief.today(db, user, 0)).id != b.id
     m = await metrics.business_metrics(user)
     assert m["connected"] and m["error"] == "Stripe didn't answer. Try again in a moment." and "Mercury" in m["bank_error"]
@@ -263,3 +270,53 @@ async def test_a_brief_belongs_to_the_day_its_facts_are_from(founder, real_mode,
 
 def test_an_overdrawn_account_has_no_runway_rather_than_a_negative_one():
     assert metrics.bank_runway({"cash": -5_000, "net_burn": 10_000})["runway_months"] == 0
+
+
+async def test_a_dead_key_does_not_buy_a_new_brief_all_day(founder, real_mode, monkeypatch):
+    db, user = founder
+    paid, answers = [], [False]
+
+    async def parse(*_, **__):
+        paid.append(1)
+        return brief.BriefResult(headline="Hi", items=[brief.BriefItem(title="x", detail="x", kind="other", priority="low")])
+
+    async def revenue(_):
+        if not answers[0]:
+            raise Rejected("Stripe didn't accept the saved key.")
+        return {"mrr": 1000.0, "currency": "usd"}
+
+    async def nobody_new(*_):
+        return []
+
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(llm, "parse", parse)
+    monkeypatch.setattr(stripe, "metrics", revenue)
+    monkeypatch.setattr(stripe, "new_customers_since", nobody_new)
+    # Midday, so ten hours of it are the same day.
+    real_start, looked = brief.day_start, []
+    monkeypatch.setattr(brief, "day_start", lambda offset, now: now - timedelta(hours=11))
+    assert real_start(0, datetime(2026, 12, 25, 9, tzinfo=timezone.utc)).hour == 0
+
+    async def ten_minutes_later():
+        looked.append(await brief.today(db, user, 0))
+        for b in (await db.execute(select(Brief).where(Brief.user_id == user.id))).scalars():
+            b.created_at -= timedelta(minutes=10)
+        if user.id in brief._tried:
+            brief._tried[user.id] -= timedelta(minutes=10)
+        await db.commit()
+
+    for _ in range(30):  # five hours of the background job
+        await ten_minutes_later()
+    assert len(paid) == 1 and len({b.id for b in looked}) == 1
+    # The key is replaced. The next look finds out, and the brief is written with revenue in it.
+    answers[0] = True
+    for _ in range(3):
+        await ten_minutes_later()
+    assert len(paid) == 2 and "stripe" not in looked[-1].facts["failed"]
+    # An account that comes and goes gets a few briefs a day, not one each time.
+    for n in range(24):
+        answers[0] = n % 2 == 0
+        looked[-1].facts = {**looked[-1].facts, "failed": ["stripe"]}
+        await db.commit()
+        await ten_minutes_later()
+    assert len(paid) == 1 + brief.GAPS_A_DAY
