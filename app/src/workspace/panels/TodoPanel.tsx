@@ -131,7 +131,7 @@ function Row({
   const controls = useDragControls();
   // Edits save as they are typed, so leaving the screen halfway keeps them. This is what Escape goes back to.
   const [before, setBefore] = useState<string | null>(null);
-  const quiet = "-my-0.5 shrink-0 rounded-md p-[5px] text-subtle opacity-0 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100";
+  const quiet = "-my-1 shrink-0 rounded-md p-[7px] text-subtle opacity-0 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100";
 
   return (
     <Reorder.Item

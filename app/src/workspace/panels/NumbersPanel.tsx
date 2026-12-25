@@ -1,5 +1,6 @@
 import { Pencil, Plus } from "lucide-react";
 import { useRef, useState } from "react";
+import { smallFieldClass } from "../../components/ui";
 import { cn } from "../../lib/utils";
 import { putBackItems } from "../boards";
 import { newPanelId } from "../catalog";
@@ -22,10 +23,8 @@ import {
 } from "../numbers";
 import type { PanelProps } from "./types";
 
-const field =
-  "h-7 min-w-0 rounded-md border border-edge bg-transparent px-2 text-sm text-fg outline-none placeholder:text-subtle focus:ring-1 focus:ring-[rgb(var(--ring))]";
-const quiet = "rounded-md px-2 py-1 text-xs text-subtle hover:bg-base-3 hover:text-fg";
-const solid = "rounded-md bg-base-3 px-2.5 py-1 text-xs font-medium text-fg hover:bg-base-4";
+const quiet = "press-fill inline-flex h-7 items-center rounded-lg px-2 text-xs text-subtle transition-colors hover:bg-base-3 hover:text-fg";
+const solid = "press-fill inline-flex h-7 items-center rounded-lg bg-base-3 px-2.5 text-xs font-medium text-fg transition-colors hover:bg-base-4";
 
 /** A form can open below the edge of a small panel. Kept outside, so it only runs when the form opens. */
 const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
@@ -61,7 +60,7 @@ export function NumbersPanel({ panel, setConfig, offerUndo }: PanelProps) {
 
   return (
     <div ref={scroller} tabIndex={-1} className="h-full overflow-y-auto px-6 pb-4 pt-px outline-none">
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-6 gap-y-6">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-x-6 gap-y-6">
         {numbers.map((n) => (
           <NumberTile
             key={n.id}
@@ -131,13 +130,13 @@ function NumberTile({
           onClick={() => setMode("settings")}
           title="Change name, unit or goal"
           aria-label={`Edit ${n.name}`}
-          className="-my-1 rounded-md p-1.5 text-subtle opacity-0 hover:text-fg focus-visible:opacity-100 group-hover/number:opacity-100"
+          className="press-icon -my-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-subtle opacity-0 transition-[color,opacity,scale] hover:text-fg focus-visible:opacity-100 group-hover/number:opacity-100"
         >
           <Pencil className="h-3 w-3" />
         </button>
       </div>
       <div className="mt-1 flex items-center gap-3">
-        <span className={cn("tabular shrink-0 text-2xl font-medium leading-8 tracking-[-0.03em]", last ? "text-fg" : "text-subtle")}>
+        <span className={cn("tabular shrink-0 text-2xl font-medium tracking-[-0.03em]", last ? "text-fg" : "text-subtle")}>
           {last ? format(last[1], n.unit) : "—"}
         </span>
         {n.points.length > 1 && <Trend number={n} />}
@@ -251,7 +250,7 @@ function ValueForm({
           maxLength={24}
           aria-label={`Value for ${name}`}
           placeholder="Value"
-          className={cn(field, "tabular w-0 min-w-20 flex-1")}
+          className={cn(smallFieldClass, "min-w-0", "tabular w-0 min-w-20 flex-1")}
         />
         <input
           type="date"
@@ -259,7 +258,7 @@ function ValueForm({
           max={today()}
           onChange={(e) => setDate(e.target.value)}
           aria-label={`Date for ${name}`}
-          className={cn(field, "tabular w-[116px] grow text-xs text-muted dark:[color-scheme:dark]")}
+          className={cn(smallFieldClass, "min-w-0", "tabular w-[116px] grow text-xs text-muted dark:[color-scheme:dark]")}
         />
       </div>
       <div className="mt-1.5 flex items-center gap-1">
@@ -335,10 +334,10 @@ function SettingsForm({
         }}
         aria-label="Name"
         placeholder="Name, like Orders"
-        className={cn(field, "w-full")}
+        className={cn(smallFieldClass, "min-w-0", "w-full")}
       />
       <div className="flex gap-1.5">
-        <select value={unit} onChange={(e) => setUnit(e.target.value as Unit)} aria-label="Unit" className={cn(field, "w-20 px-1")}>
+        <select value={unit} onChange={(e) => setUnit(e.target.value as Unit)} aria-label="Unit" className={cn(smallFieldClass, "min-w-0", "w-20 px-1")}>
           {UNITS.map((u) => (
             <option key={u} value={u}>
               {UNIT_NAMES[u]}
@@ -355,7 +354,7 @@ function SettingsForm({
           maxLength={24}
           aria-label="Goal, optional"
           placeholder="Goal (optional)"
-          className={cn(field, "tabular w-0 flex-1")}
+          className={cn(smallFieldClass, "min-w-0", "tabular w-0 flex-1")}
         />
       </div>
       {error && (

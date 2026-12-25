@@ -1,12 +1,12 @@
 import { ChevronLeft, ChevronRight, Pencil, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Button, fieldClass, pickClass } from "../components/ui";
+import { Button, cardTitle, fieldClass, IconButton, smallFieldClass, tabClass } from "../components/ui";
 import type { BusinessType } from "../lib/api";
 import { cn } from "../lib/utils";
 import { MAX_BOARDS, type Boards } from "./boards";
 import { BUSINESS_TYPES } from "./catalog";
 
-/** The tabs above the grid. Only shown with two boards or more. */
+/** The boards as tabs in the page bar. Only shown with two boards or more. */
 export function BoardBar({
   doc,
   onOpen,
@@ -42,11 +42,9 @@ export function BoardBar({
     document.getElementById(`tab-${next.id}`)?.focus();
   }
 
-  const tool = "rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg disabled:pointer-events-none disabled:opacity-30";
-
   return (
-    <div className="group/boards -ml-0.5 mb-4 flex items-center gap-1">
-      <div ref={list} role="tablist" aria-label="Boards" onKeyDown={onKeyDown} className="flex min-w-0 gap-1 overflow-x-auto p-0.5 [scrollbar-width:none]">
+    <div className="group/boards flex min-w-0 items-center gap-1">
+      <div ref={list} role="tablist" aria-label="Boards" onKeyDown={onKeyDown} className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {doc.boards.map((b) =>
           editing === b.id ? (
             <input
@@ -70,7 +68,7 @@ export function BoardBar({
                 e.currentTarget.blur();
                 window.setTimeout(() => document.getElementById(`tab-${b.id}`)?.focus(), 0);
               }}
-              className={cn(fieldClass, "w-36 shrink-0 px-2.5 py-1")}
+              className={cn(smallFieldClass, "w-36 shrink-0")}
             />
           ) : (
             <button
@@ -83,32 +81,29 @@ export function BoardBar({
               onClick={() => onOpen(b.id)}
               onDoubleClick={() => setEditing(b.id)}
               title={b.name}
-              className={cn(
-                "max-w-44 shrink-0 truncate -outline-offset-2 rounded-lg px-2.5 py-1 text-sm transition-colors duration-150",
-                pickClass(b.id === doc.active),
-              )}
+              className={cn(tabClass(b.id === doc.active), "-outline-offset-2")}
             >
-              {b.name}
+              <span className="max-w-40 truncate">{b.name}</span>
             </button>
           ),
         )}
       </div>
-      <button onClick={onNew} disabled={doc.boards.length >= MAX_BOARDS} title={doc.boards.length >= MAX_BOARDS ? `${MAX_BOARDS} boards is the most` : "New board"} aria-label="New board" className={tool}>
+      <IconButton label="New board" title={doc.boards.length >= MAX_BOARDS ? `${MAX_BOARDS} boards is the most` : "New board"} onClick={onNew} disabled={doc.boards.length >= MAX_BOARDS}>
         <Plus className="h-3.5 w-3.5" />
-      </button>
-      <div className="ml-1 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/boards:opacity-100">
-        <button onClick={() => setEditing(open.id)} title={`Rename ${open.name}`} aria-label={`Rename ${open.name}`} className={tool}>
+      </IconButton>
+      <div className="flex items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover/boards:opacity-100">
+        <IconButton label={`Rename ${open.name}`} onClick={() => setEditing(open.id)}>
           <Pencil className="h-3.5 w-3.5" />
-        </button>
-        <button onClick={() => onMove(open.id, -1)} disabled={at === 0} title={`Move ${open.name} left`} aria-label={`Move ${open.name} left`} className={tool}>
+        </IconButton>
+        <IconButton label={`Move ${open.name} left`} onClick={() => onMove(open.id, -1)} disabled={at === 0}>
           <ChevronLeft className="h-3.5 w-3.5" />
-        </button>
-        <button onClick={() => onMove(open.id, 1)} disabled={at === doc.boards.length - 1} title={`Move ${open.name} right`} aria-label={`Move ${open.name} right`} className={tool}>
+        </IconButton>
+        <IconButton label={`Move ${open.name} right`} onClick={() => onMove(open.id, 1)} disabled={at === doc.boards.length - 1}>
           <ChevronRight className="h-3.5 w-3.5" />
-        </button>
-        <button onClick={() => onRemove(open.id)} title={`Remove ${open.name}`} aria-label={`Remove ${open.name}`} className={tool}>
+        </IconButton>
+        <IconButton label={`Remove ${open.name}`} onClick={() => onRemove(open.id)}>
           <X className="h-3.5 w-3.5" />
-        </button>
+        </IconButton>
       </div>
     </div>
   );
@@ -126,9 +121,9 @@ export function NewBoard({ onCreate, onClose }: { onCreate: (name: string, layou
         onCreate(name, layout || null);
       }}
       onKeyDown={(e) => e.key === "Escape" && onClose()}
-      className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl bg-base-2 px-6 py-4 text-sm"
+      className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-base-2 px-6 py-4 text-sm"
     >
-      <h2 className="text-sm font-semibold text-fg">New board</h2>
+      <h2 className={cardTitle}>New board</h2>
       <input
         autoFocus
         value={name}
@@ -136,14 +131,14 @@ export function NewBoard({ onCreate, onClose }: { onCreate: (name: string, layou
         onChange={(e) => setName(e.target.value)}
         aria-label="Board name"
         placeholder="Name"
-        className={cn(fieldClass, "w-64 py-1")}
+        className={cn(fieldClass, "w-64")}
       />
       <label className="flex items-center gap-2 text-subtle">
         Start with
         <select
           value={layout}
           onChange={(e) => setLayout(e.target.value as BusinessType | "")}
-          className={cn(fieldClass, "w-auto py-1")}
+          className={cn(fieldClass, "w-auto")}
         >
           <option value="">Nothing</option>
           {BUSINESS_TYPES.filter((b) => b.id !== "other").map((b) => (
@@ -155,9 +150,9 @@ export function NewBoard({ onCreate, onClose }: { onCreate: (name: string, layou
       </label>
       <div className="ml-auto flex items-center gap-2">
         <Button type="submit">Create board</Button>
-        <button type="button" onClick={onClose} title="Close" aria-label="Close" className="rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
+        <IconButton label="Close" onClick={onClose} className="h-8 w-8">
           <X className="h-4 w-4" />
-        </button>
+        </IconButton>
       </div>
     </form>
   );

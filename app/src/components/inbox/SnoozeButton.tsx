@@ -1,9 +1,8 @@
 import { Clock } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { fieldValue, readField, snoozeOptions, whenLabel } from "../../lib/snooze";
-import { Button } from "../ui";
-
-const item = "flex w-full items-center justify-between gap-6 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm text-fg -outline-offset-2 hover:bg-base-3 focus:bg-base-3";
+import { cn } from "../../lib/utils";
+import { Button, fieldClass, menuClass, MenuItem } from "../ui";
 
 /** Hides an email until a time the founder picks. `open` lives in the Inbox, so S can open it. */
 export default function SnoozeButton({ open, setOpen, onSnooze }: { open: boolean; setOpen: (open: boolean) => void; onSnooze: (at: Date) => void }) {
@@ -75,7 +74,7 @@ function Menu({ root, onSnooze, close }: { root: React.RefObject<HTMLDivElement 
       aria-label="Snooze until"
       onKeyDown={onKeyDown}
       onBlur={(e) => e.relatedTarget && !root.current?.contains(e.relatedTarget) && close(false)}
-      className="appear absolute right-0 top-full z-20 mt-2 min-w-64 rounded-lg bg-base-2 p-1.5 shadow-lg ring-1 ring-[rgb(var(--border))]"
+      className={cn(menuClass, "absolute right-0 top-full z-20 mt-1 min-w-64")}
     >
       {choosing ? (
         <form
@@ -104,7 +103,7 @@ function Menu({ root, onSnooze, close }: { root: React.RefObject<HTMLDivElement 
             }}
             aria-invalid={Boolean(error)}
             aria-describedby="snooze-problem"
-            className="mt-1.5 w-full rounded-lg bg-base px-3 py-2 text-sm text-fg outline-none ring-1 ring-edge focus:ring-[rgb(var(--ring))] dark:[color-scheme:dark]"
+            className={cn(fieldClass, "mt-1.5 dark:[color-scheme:dark]")}
           />
           <div id="snooze-problem" role="alert" className="mt-1.5 text-xs text-bad empty:hidden">
             {error}
@@ -121,14 +120,14 @@ function Menu({ root, onSnooze, close }: { root: React.RefObject<HTMLDivElement 
       ) : (
         <>
           {options.map((o) => (
-            <button key={o.label} role="menuitem" tabIndex={-1} onClick={() => onSnooze(o.at)} className={item}>
+            <MenuItem key={o.label} role="menuitem" tabIndex={-1} onClick={() => onSnooze(o.at)} className="justify-between gap-6 whitespace-nowrap">
               {o.label}
               <span className="text-xs text-subtle">{whenLabel(o.at).replace(/^(today|tomorrow) /, "")}</span>
-            </button>
+            </MenuItem>
           ))}
-          <button role="menuitem" tabIndex={-1} onClick={() => setChoosing(true)} className={item}>
+          <MenuItem role="menuitem" tabIndex={-1} onClick={() => setChoosing(true)}>
             Choose a date…
-          </button>
+          </MenuItem>
         </>
       )}
     </div>

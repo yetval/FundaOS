@@ -2,7 +2,7 @@ import { motion } from "framer-motion";
 import { Check, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import Boundary from "../components/Boundary";
-import { fieldClass } from "../components/ui";
+import { smallFieldClass } from "../components/ui";
 import type { BusinessType, Role } from "../lib/api";
 import * as cache from "../lib/cache";
 import { cn } from "../lib/utils";
@@ -10,6 +10,7 @@ import { isFull, MAX_PANELS, type Board } from "./boards";
 import { BUSINESS_TYPES, PANELS, suggestedPanels, type PanelDef } from "./catalog";
 import { CardKind, OnBoard } from "./onBoard";
 import { COMPONENTS } from "./panels";
+import { CLOSE, OPEN } from "../lib/motion";
 
 /** How high it stands at the bottom of the window. The toast sits on top of it. */
 export const GALLERY_HEIGHT = "min(46vh,400px)";
@@ -58,17 +59,17 @@ export default function CardGallery({
       ref={ref}
       initial={{ opacity: 0, y: 28 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 20, transition: { duration: 0.12 } }}
-      transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+      exit={{ opacity: 0, y: 20, transition: CLOSE }}
+      transition={OPEN}
       style={{ height: GALLERY_HEIGHT }}
       className="sticky bottom-0 z-20 mt-auto flex shrink-0 flex-col overflow-hidden rounded-t-2xl bg-base-3 shadow-[0_-20px_50px_-24px_rgb(0_0_0/0.3)] dark:shadow-[0_-24px_60px_-20px_rgb(0_0_0/0.7)]"
       aria-label="Add a card"
     >
-      <div className="flex shrink-0 items-center gap-4 px-5 pb-2 pt-3">
-        <h2 className="text-sm font-semibold text-fg">Add a card</h2>
+      <div className="flex shrink-0 items-center gap-4 px-6 pb-2 pt-3">
+        <h2 className="text-sm font-medium text-fg">Add a card</h2>
         <label className="flex items-center gap-2 text-sm text-subtle">
           Suggestions for
-          <select value={business} onKeyDown={(e) => e.key === "Escape" && onClose()} onChange={(e) => onBusiness(e.target.value as BusinessType)} className={cn(fieldClass, "w-auto border-subtle py-1 pl-2")}>
+          <select value={business} onKeyDown={(e) => e.key === "Escape" && onClose()} onChange={(e) => onBusiness(e.target.value as BusinessType)} className={cn(smallFieldClass, "w-auto")}>
             {BUSINESS_TYPES.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
@@ -77,12 +78,12 @@ export default function CardGallery({
           </select>
         </label>
         {full && <span className="text-sm text-muted">{MAX_PANELS} cards is the most.</span>}
-        <button onClick={onClose} title="Close" aria-label="Close" className="ml-auto rounded-md p-1.5 text-subtle hover:bg-base-4 hover:text-fg">
+        <button onClick={onClose} title="Close" aria-label="Close" className="press-icon ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-subtle transition-[color,background-color,scale] hover:bg-base-4 hover:text-fg">
           <X className="h-4 w-4" />
         </button>
       </div>
       <OnBoard value={new Set(board.panels.map((p) => p.type))}>
-        <ul ref={list} className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(224px,1fr))] content-start gap-x-3 gap-y-4 overflow-y-auto px-5 pb-5 pt-1">
+        <ul ref={list} className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(224px,1fr))] content-start gap-x-3 gap-y-4 overflow-y-auto px-6 pb-5 pt-2">
           {order.map((type) => {
             const d = PANELS.find((p) => p.type === type)!;
             const added = isAdded(d);

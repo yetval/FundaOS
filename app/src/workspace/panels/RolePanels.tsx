@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppMark } from "../../components/AppPicker";
 import { TIERS } from "../../components/AiModels";
-import { Button, ErrorNote } from "../../components/ui";
+import { Button, ErrorNote, smallFieldClass } from "../../components/ui";
 import { issueLike } from "../../lib/day";
 import { api, ApiError, type AiState, type Raise } from "../../lib/api";
 import { useApp } from "../../lib/app";
@@ -15,7 +15,7 @@ import { cn, money, openExternal, parseAmount, timeAgo } from "../../lib/utils";
 
 /* The panels that belong to a role: issues and AI tokens for the engineer, leads and the raise for go-to-market. */
 
-const row = "flex w-full items-start gap-3 rounded-xl px-3 py-2 text-left transition-colors duration-150 hover:bg-base-3";
+const row = "press-fill row-hover flex w-full items-start gap-3 rounded-[10px] px-3 py-2 text-left transition-colors";
 const heading = "px-3 pb-1 pt-3 text-xs text-subtle first:pt-0";
 
 // ---- Issues ----
@@ -130,7 +130,7 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
 
   return (
     <div className="px-6">
-      <div className="tabular text-3xl font-medium leading-tight tracking-[-0.03em] text-fg">{tokens(usage.left ?? usage.used)}</div>
+      <div className="tabular text-3xl font-medium tracking-[-0.03em] text-fg">{tokens(usage.left ?? usage.used)}</div>
       <div className="text-sm text-muted">
         {me?.server?.demo_mode && "Sample: "}
         {usage.left === null ? "tokens used this month" : `tokens left, ${usage.days_left} ${usage.days_left === 1 ? "day" : "days"} to go`}
@@ -138,7 +138,7 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
       {usage.budget !== null && (
         <Meter filled={share >= 100 ? 100 : 100 - share} label={share >= 100 ? "Nothing left" : `${atLeast1(100 - share)}% left`} bad={share >= 100} className="mt-4" />
       )}
-      <div className="tabular mt-2 text-xs leading-relaxed text-subtle">
+      <div className="tabular mt-2 text-xs text-subtle">
         {usage.budget !== null && (
           <div>
             {tokens(usage.used)} of {tokens(usage.budget)} used.
@@ -158,10 +158,12 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
             onChange={(e) => setText(e.target.value)}
             placeholder="10M"
             aria-label="Tokens for a month"
-            className="h-8 w-28 rounded-md border border-edge bg-transparent px-2 text-sm text-fg outline-none focus:ring-1 focus:ring-[rgb(var(--ring))]"
+            className={cn(smallFieldClass, "w-28")}
           />
-          <Button type="submit">Save</Button>
-          <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+          <Button size="sm" type="submit">
+            Save
+          </Button>
+          <Button size="sm" type="button" variant="ghost" onClick={() => setEditing(false)}>
             Cancel
           </Button>
         </form>
@@ -191,7 +193,7 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
                   <span className="tabular shrink-0 text-muted">{tokens(all)}</span>
                 </div>
                 <div className="text-subtle">
-                  {TIERS.find((t) => t.id === m.tier)?.name} · {m.calls.toLocaleString()} {m.calls === 1 ? "call" : "calls"}
+                  {TIERS.find((t) => t.id === m.tier)?.short} · {m.calls.toLocaleString()} {m.calls === 1 ? "call" : "calls"}
                 </div>
                 </div>
               </li>
@@ -199,7 +201,7 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
           })}
         </ul>
       )}
-      <p className="mt-4 text-2xs leading-relaxed text-subtle">Only counts FundaOS, not Claude Code or Codex in a terminal.</p>
+      <p className="mt-4 text-2xs text-subtle">Only counts FundaOS, not Claude Code or Codex in a terminal.</p>
     </div>
   );
 }

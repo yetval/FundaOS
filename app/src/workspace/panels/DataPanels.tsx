@@ -52,10 +52,10 @@ function LoadingNumbers({ count }: { count: number }) {
 
 function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: React.ReactNode; tone?: "bad" }) {
   return (
-    <div className="min-w-[140px] flex-1 px-6">
+    <div className="min-w-28 max-w-[268px] flex-1 pl-6">
       <div className="text-xs text-subtle">{label}</div>
       <div className={cn("tabular mt-1 text-2xl font-medium tracking-[-0.03em] text-fg", tone === "bad" && "text-bad")}>{value}</div>
-      {sub && <div className="mt-0.5 truncate text-xs text-subtle">{sub}</div>}
+      {sub && <div title={typeof sub === "string" ? sub : undefined} className="mt-0.5 truncate text-xs text-subtle">{sub}</div>}
     </div>
   );
 }
@@ -87,7 +87,7 @@ export function MetricsPanel() {
       </div>
     );
   return (
-    <div className="flex h-full flex-wrap content-start gap-y-4 overflow-y-auto pb-3">
+    <div className="flex h-full flex-wrap content-start gap-y-4 overflow-y-auto pb-3 pr-6">
       <Tile
         label="MRR"
         value={money(m.mrr, m.currency)}
@@ -144,11 +144,11 @@ export function RunwayPanel() {
   const low = months !== null && months < 9;
   // The saved plan, with the hires being tried as the Runway page would add them.
   const planned = plan && planText(plan, now, today) && forecast(now, { ...plan, hires: [...plan.hires, ...Array.from({ length: hiresToAdd(plan, { hires, cost }, today) }, (_, i) => ({ id: `tried-${i}`, name: "", start: monthKey(today), monthly: cost }))] }, today);
-  const step = "flex h-7 w-7 items-center justify-center rounded-md bg-base-3 text-fg transition-[background-color,opacity,scale] duration-150 hover:bg-base-4 active:scale-90 disabled:pointer-events-none disabled:opacity-40";
+  const step = "press-icon flex h-7 w-7 items-center justify-center rounded-lg bg-base-3 text-fg transition-[background-color,opacity,scale] hover:bg-base-4 disabled:pointer-events-none disabled:opacity-40";
   return (
     <div className="flex h-full flex-col overflow-y-auto overflow-x-hidden px-6 pb-5 *:shrink-0">
       <div className="flex items-baseline gap-2.5 whitespace-nowrap" aria-live="polite" aria-label={`Runway ${extra > 0 ? forecastText(tried) : runwayLabel(shown)}`}>
-        <span className={cn("tabular text-3xl font-medium leading-tight tracking-[-0.03em] text-fg transition-colors duration-300", low && "text-bad")}>
+        <span className={cn("tabular text-3xl font-medium tracking-[-0.03em] text-fg transition-colors duration-300", low && "text-bad")}>
           {months !== null && months >= 0 && months <= CAP_MONTHS ? <><Roll value={months} format={(n) => n.toFixed(1)} /> <span className="text-lg tracking-normal">months</span></> : extra > 0 ? forecastText(tried) : runwayLabel(shown)}
         </span>
         <span className={cn("text-xs text-subtle transition-opacity duration-200", extra > 0 ? "opacity-100" : "opacity-0")} aria-hidden={extra === 0}>
@@ -158,7 +158,7 @@ export function RunwayPanel() {
       <button
         onClick={() => navigate("/runway", { state: { hires, cost } })}
         title="Open Runway"
-        className="-ml-1.5 flex w-fit items-center gap-0.5 rounded-md px-1.5 py-0.5 text-sm text-muted transition-colors duration-150 hover:bg-base-3 hover:text-fg"
+        className="press-fill -my-0.5 -ml-1.5 flex h-7 w-fit items-center gap-0.5 rounded-lg px-1.5 text-sm text-muted transition-colors hover:bg-base-3 hover:text-fg"
       >
         {untilText(tried, today)}
         <ChevronRight className="h-3.5 w-3.5" aria-hidden />
@@ -195,7 +195,7 @@ export function RunwayPanel() {
         </button>
         <span className="ml-auto flex items-center gap-1.5 whitespace-nowrap">
           at
-          <AmountField value={cost} onChange={setCost} label="Monthly cost per hire" max={MAX_MONTHLY} live onError={setCostError} className="h-7 min-w-[72px]" />
+          <AmountField value={cost} onChange={setCost} label="Monthly cost per hire" max={MAX_MONTHLY} live onError={setCostError} className="min-w-[72px]" />
           / mo
         </span>
       </div>

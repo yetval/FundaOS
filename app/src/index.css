@@ -57,7 +57,7 @@
     color: rgb(var(--fg));
     font-family: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
     font-size: 14px;
-    line-height: 1.45;
+    line-height: 20px;
     -webkit-font-smoothing: antialiased;
     user-select: none;
     caret-color: rgb(var(--accent));
@@ -98,6 +98,15 @@
     text-wrap: balance;
   }
 
+  /* The arrow, as in other apps on a computer. Only a link that leaves FundaOS shows the hand. */
+  a,
+  button,
+  select,
+  summary,
+  label {
+    cursor: default;
+  }
+
   .tabular {
     font-variant-numeric: tabular-nums;
   }
@@ -107,25 +116,31 @@
  * The palette as Tailwind colors and utilities, so variants like hover: and focus: work on them.
  * Classes written in a plain @layer block would silently ignore every variant.
  */
+/* Every line of text is a whole number of pixels high, or what is in a row sits a fraction off what is beside it. */
 @theme {
   --text-2xs: 0.75rem;
-  --text-2xs--line-height: 1.4;
+  --text-2xs--line-height: 16px;
   --text-xs: 0.8125rem;
-  --text-xs--line-height: 1.45;
+  --text-xs--line-height: 18px;
   --text-sm: 0.875rem;
-  --text-sm--line-height: 1.45;
+  --text-sm--line-height: 20px;
   --text-base: 1rem;
-  --text-base--line-height: 1.45;
+  --text-base--line-height: 24px;
   --text-lg: 1.125rem;
-  --text-lg--line-height: 1.4;
+  --text-lg--line-height: 24px;
   --text-xl: 1.375rem;
-  --text-xl--line-height: 1.25;
+  --text-xl--line-height: 28px;
   --text-2xl: 1.625rem;
-  --text-2xl--line-height: 1.2;
+  --text-2xl--line-height: 32px;
   --text-3xl: 2rem;
-  --text-3xl--line-height: 1.12;
+  --text-3xl--line-height: 36px;
   --text-5xl: 3.25rem;
-  --text-5xl--line-height: 1.1;
+  --text-5xl--line-height: 56px;
+  /* Looser, for whole sentences: 13 on 21, 14 on 22. */
+  --leading-relaxed: calc(1em + 8px);
+  /* Everything that moves starts fast and settles. Presses take 100ms, pointing 150, opening 180, closing 120, layout 200. */
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 10px;
@@ -156,6 +171,11 @@
   &::after { content: ""; position: absolute; top: 50%; left: 0; right: 0; height: 24px; transform: translateY(-50%); }
 }
 
+/* What a press does. A filled button gets a little smaller, and anything flat gets the fill of what is selected. */
+@utility press { &:active:not(:disabled, [aria-disabled="true"]) { scale: 0.97; transition-duration: 100ms; } }
+@utility press-icon { &:active:not(:disabled, [aria-disabled="true"]) { scale: 0.94; transition-duration: 100ms; } }
+@utility press-fill { &:active:not(:disabled, [aria-disabled="true"]) { background-color: rgb(var(--bg-4)); transition-duration: 100ms; } }
+
 /* Placeholders wait a moment, so a quick load never flashes one. */
 .appear-late { animation: appear 160ms ease-out 140ms both; }
 .appear { animation: appear 220ms ease-out both; }
@@ -179,6 +199,8 @@
 
 /* A row under the pointer. Lighter than a button's fill, so the buttons in it keep their shape. */
 @utility row-hover { &:hover { background-color: rgb(var(--bg-3) / 0.5); } }
+/* The same in a menu, which is a shade lighter itself. */
+@utility menu-hover { &:hover, &:focus-visible { background-color: rgb(var(--bg-4) / 0.6); } }
 
 /* One arrow for every select, as far from the edge as the text is. */
 select {
@@ -188,6 +210,8 @@ select {
   background-position: right 0.625rem center;
   background-repeat: no-repeat;
 }
+/* Dark enough to see on a filled list in the light theme. */
+:root:not(.dark) select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%236b665c' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E"); }
 
 /* The list a select opens has its own background on Windows, where a clear one would come out white. */
 option, optgroup { background-color: rgb(var(--bg-3)); color: rgb(var(--fg)); }
@@ -258,7 +282,7 @@ option, optgroup { background-color: rgb(var(--bg-3)); color: rgb(var(--fg)); }
 .react-grid-item.react-grid-placeholder.placeholder-resizing { opacity: 0.5 !important; }
 
 /* A button in a card stops short of the bar above it and the gallery below it, so its focus is never covered. */
-.customizing .react-grid-item button { scroll-margin-top: 88px; }
+.customizing .react-grid-item button { scroll-margin-top: 56px; }
 .customizing:has(> section) .react-grid-item button { scroll-margin-bottom: calc(min(46vh, 400px) + 1rem); }
 
 /* A card that was just added or looked for. */

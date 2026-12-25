@@ -1,7 +1,9 @@
-import { Plus, RefreshCw, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bone, Button, Card, CardTitle, ErrorNote, PageHeader } from "../components/ui";
+import { Columns, Page } from "../components/page";
+import { EntityRow, Pair, Pairs, Skeleton } from "../components/rows";
+import { Button, Card, ErrorNote, fieldClass, IconButton, pickFieldClass, RefreshIcon, smallFieldClass, TextButton } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { useReconnect } from "../lib/online";
 import { api, isOffline, type Investor, type Raise as RaiseData, type Round, type Stage } from "../lib/api";
@@ -29,8 +31,6 @@ const STAGES: { id: Stage; name: string }[] = [
 // A round rarely closes in less than half a year, so that much cash should be left when it starts.
 const MONTHS_TO_RAISE = 6;
 
-const field = "h-8 rounded-md border border-edge bg-transparent px-2 text-sm text-fg outline-none placeholder:text-subtle focus:ring-1 focus:ring-[rgb(var(--ring))]";
-
 /** Where a value comes from, so nobody has to trust it blindly. */
 function Origin({ of, reset, noMail }: { of: RaiseData["round"] | RaiseData["target"]; reset: () => void; noMail: boolean }) {
   if (of.by === "you" && noMail) return <span>Set by you.</span>;
@@ -38,9 +38,7 @@ function Origin({ of, reset, noMail }: { of: RaiseData["round"] | RaiseData["tar
     return (
       <span>
         Set by you.{" "}
-        <button onClick={reset} className="hit underline underline-offset-2 hover:text-fg">
-          Use what's in the email
-        </button>
+        <TextButton onClick={reset}>Use what's in the email</TextButton>
       </span>
     );
   if (of.from) return <span>From {of.from.who}'s email{of.from.at ? `, ${timeAgo(of.from.at)}` : ""}</span>;
@@ -54,12 +52,13 @@ const withoutAmount = (r: RaiseData) => {
 };
 
 /** An amount that saves when the field is left, not on every key. */
-function Amount({ value, label, onSave, className }: { value: number | null; label: string; onSave: (n: number | null) => void; className?: string }) {
+function Amount({ id, value, label, onSave }: { id?: string; value: number | null; label: string; onSave: (n: number | null) => void }) {
   const shown = value ? money(value) : "";
   const [text, setText] = useState<string | null>(null);
   const [wrong, setWrong] = useState(false);
   return (
     <input
+      id={id}
       value={text ?? shown}
       aria-label={label}
       aria-invalid={wrong}
@@ -80,7 +79,7 @@ function Amount({ value, label, onSave, className }: { value: number | null; lab
           setWrong(true);
         }
       }}
-      className={cn(field, "tabular", wrong && "ring-1 ring-[rgb(var(--bad))]", className)}
+      className={cn(smallFieldClass, "tabular", wrong && "ring-1 ring-[rgb(var(--bad))]")}
     />
   );
 }
@@ -125,113 +124,104 @@ export default function Raise() {
   }
   useKeys({ z: () => void putBack() }, !chatOpen && !commandOpen);
 
+  const bar = {
+    title: "Raise",
+    left: <SubTabs of={MONEY} />,
+    status: scanning ? "Reading your investor emails…" : !noMail && data?.scanned_at ? `Read from ${me?.server?.demo_mode ? "sample" : "your"} email ${timeAgo(data.scanned_at)}` : null,
+    actions: !noMail && (
+      <Button size="sm" variant="ghost" onClick={() => void scan()} disabled={scanning || !data}>
+        <RefreshIcon busy={scanning} /> Read my email again
+      </Button>
+    ),
+  };
+
   if (!data) {
     return (
-      <div>
-        <PageHeader title="Money" beside={<SubTabs of={MONEY} />} />
-        <div className="mx-8 max-w-xl">
-          {error ? <ErrorNote error={isOffline(error) ? "Your raise shows up here when the server is back." : error} /> : <Card className="appear-late space-y-4 p-6"><Bone className="w-32" /><Bone className="w-2/3" /><Bone className="w-1/2" /></Card>}
-        </div>
-      </div>
+      <Page {...bar}>
+        <Columns side={<Card title="The round">{!error && <><Skeleton row="figure" count={1} label="Loading the round" /><Skeleton row="pair" /></>}</Card>}>
+          <Card title="Who is likely to invest">{error ? <ErrorNote error={isOffline(error) ? "Your raise shows up here when the server is back." : error} /> : <Skeleton row="entity" count={4} label="Loading your investors" />}</Card>
+        </Columns>
+      </Page>
     );
   }
 
   const open = openInvestors(data);
   const passed = data.investors.filter((i) => i.stage === "passed");
   const now = metrics.data ? startingPoint(metrics.data) : null;
+  const rows = (list: Investor[]) =>
+    list.map((i) => <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />);
+  const source = (of: RaiseData["round"] | RaiseData["target"], reset: () => void) => <Origin noMail={noMail} of={of} reset={reset} />;
+  // The round and the target are mostly from one email, which is said once.
+  const same = data.round.by !== "you" && data.target.by !== "you" && data.round.from?.who === data.target.from?.who && data.round.from?.at === data.target.from?.at;
 
   return (
-    <div className="pb-16">
-      <PageHeader
-        title="Money"
-        beside={<SubTabs of={MONEY} />}
-        subtitle={scanning ? "Reading your investor emails…" : noMail ? undefined : data.scanned_at ? `Read from ${me?.server?.demo_mode ? "sample" : "your"} email ${timeAgo(data.scanned_at)}` : undefined}
-        actions={
-          !noMail && (
-            <Button onClick={() => void scan()} loading={scanning}>
-              {!scanning && <RefreshCw className="h-3.5 w-3.5" />} Read my email again
-            </Button>
-          )
-        }
-      />
-      <div className="mx-8 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="grid min-w-0 gap-4">
-          {noMail && (
-            <Card className="p-6">
-              <p className="mb-3 max-w-lg text-sm leading-relaxed text-muted">FundaOS finds your investors and the round in your email.</p>
-              <Button variant="primary" onClick={() => navigate(settingsLink("gmail"))}>
-                Link Gmail
-              </Button>
-            </Card>
-          )}
-          <ErrorNote error={saveError ?? problem} />
-          <Card className="py-6">
-            <div className="flex items-center justify-between pl-6 pr-3">
-              <CardTitle>Who is likely to invest</CardTitle>
-              <Button variant="ghost" onClick={() => setAdding(!adding)} aria-expanded={adding}>
-                <Plus className="h-3.5 w-3.5" /> Add an investor
-              </Button>
-            </div>
-            {adding && <AddInvestor onAdd={(patch) => save(() => api.changeInvestor(patch))} onClose={() => setAdding(false)} />}
-            {open.length === 0 && <p className="px-6 pt-3 text-sm text-subtle">{scanning ? "Looking through your email…" : "No investors yet."}</p>}
-            <ul className="mt-2 px-3">
-              {open.map((i) => (
-                <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
-              ))}
-            </ul>
-            {open.length > 0 && <p className="px-6 pt-3 text-xs text-subtle">Ranked by stage and how recently they wrote. Not a forecast.</p>}
-          </Card>
-          {passed.length > 0 && (
-            <Card className="py-6">
-              <div className="px-6">
-                <CardTitle>Passed this time</CardTitle>
-              </div>
-              <ul className="mt-2 px-3">
-                {passed.map((i) => (
-                  <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
-                ))}
-              </ul>
-            </Card>
-          )}
-        </div>
-
-        <Card className="p-6">
-          <CardTitle>The round</CardTitle>
-          <label className="mt-4 block text-xs text-subtle">
-            Round
-            <select value={data.round.value ?? ""} onChange={(e) => void save(() => api.changeRaise({ round: (e.target.value || "none") as Round }))} className={cn(field, "mt-1 block w-full")}>
-              <option value="">Not raising yet</option>
-              {ROUNDS.map((r) => (
-                <option key={r}>{r}</option>
-              ))}
-            </select>
-          </label>
-          <p className="mt-1 text-xs text-subtle">
-            <Origin noMail={noMail} of={data.round} reset={() => void save(() => api.changeRaise({ round: null }))} />
-          </p>
-          <div className="mt-4 text-xs text-subtle">
-            Target
-            <Amount value={data.target.value} label="Target" onSave={(target) => void save(() => api.changeRaise({ target }))} className="mt-1 block w-full" />
-          </div>
-          <p className="mt-1 text-xs text-subtle">
-            <Origin noMail={noMail} of={data.target} reset={() => void save(() => api.changeRaise({ target: null }))} />
-          </p>
-
-          <div className="mt-7">
+    <Page {...bar}>
+      <Columns
+        side={
+          <Card title="The round">
             <div className="tabular text-2xl font-medium tracking-[-0.03em] text-fg">{money(data.committed)}</div>
-            <div className="text-xs text-subtle">committed{data.target.value ? ` of ${money(data.target.value)}` : ""}{withoutAmount(data)}</div>
+            <div className="mt-0.5 text-xs text-subtle">
+              committed{data.target.value ? ` of ${money(data.target.value)}` : ""}
+              {withoutAmount(data)}
+            </div>
             {data.target.value !== null && data.target.value > 0 && (
               <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-base-3">
                 <div className="h-full rounded-full bg-fg" style={{ width: `${Math.min(100, (data.committed / data.target.value) * 100)}%` }} />
               </div>
             )}
-          </div>
-
-          {now && (saved.data || saved.error) && <Lasts now={now} plan={saved.data} raise={data} today={today} />}
+            <div className="mt-5 grid gap-2">
+              <Pair label="Round" htmlFor="raise-round">
+                <span className="w-40">
+                  <select id="raise-round" value={data.round.value ?? ""} onChange={(e) => void save(() => api.changeRaise({ round: (e.target.value || "none") as Round }))} className={pickFieldClass}>
+                    <option value="">Not raising yet</option>
+                    {ROUNDS.map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </select>
+                </span>
+              </Pair>
+              {!same && <p className="-mt-1 text-xs text-subtle empty:hidden">{source(data.round, () => void save(() => api.changeRaise({ round: null })))}</p>}
+              <Pair label="Target" htmlFor="raise-target">
+                <span className="w-40">
+                  <Amount id="raise-target" value={data.target.value} label="Target" onSave={(target) => void save(() => api.changeRaise({ target }))} />
+                </span>
+              </Pair>
+            </div>
+            <p className="mt-2 text-xs text-subtle empty:hidden">{source(data.target, () => void save(() => api.changeRaise({ target: null })))}</p>
+          </Card>
+        }
+        extra={now && (saved.data || saved.error) ? <Lasts now={now} plan={saved.data} raise={data} today={today} /> : <></>}
+      >
+        <Card
+          title="Who is likely to invest"
+          note={open.length > 0 && "By stage and last email. Not a forecast."}
+          action={
+            <Button size="sm" variant="ghost" onClick={() => setAdding(!adding)} aria-expanded={adding} aria-label="Add an investor">
+              <Plus className="h-3.5 w-3.5" /> Add
+            </Button>
+          }
+        >
+          <ErrorNote error={saveError ?? problem} className="mb-3" />
+          {adding && <AddInvestor onAdd={(patch) => save(() => api.changeInvestor(patch))} onClose={() => setAdding(false)} />}
+          {noMail && (
+            <div className="mb-3">
+              <p className="mb-3 text-sm text-muted">FundaOS finds your investors and the round in your email.</p>
+              <Button variant="primary" onClick={() => navigate(settingsLink("gmail"))}>
+                Link Gmail
+              </Button>
+            </div>
+          )}
+          {data.investors.length === 0 && !noMail && <p className="text-sm text-subtle">{scanning ? "Looking through your email…" : "No investors yet."}</p>}
+          {data.investors.length > 0 && (
+            <ul>
+              {rows(open)}
+              {rows(passed)}
+            </ul>
+          )}
         </Card>
-      </div>
+      </Columns>
       <UndoToast label={last ? `${last.who} removed` : null} onUndo={() => void putBack()} />
-    </div>
+    </Page>
   );
 }
 
@@ -249,33 +239,24 @@ function Lasts({ now, plan, raise, today }: { now: Now; plan: Plan | null; raise
   const when = planned && monthsAhead(planned.month, today) > 0 ? `in ${new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "short", year: "numeric" })}` : "now";
   const counted = planText(rest, now, today);
   const day = (at: Date) => at.toLocaleDateString(undefined, { month: "long", year: "numeric" });
-  const line = (label: string, months: string) => (
-    <div className="flex items-baseline justify-between gap-4">
-      <dt className="text-muted">{label}</dt>
-      <dd className="tabular font-medium text-fg">{months}</dd>
-    </div>
-  );
   return (
-    <div className="mt-7 text-sm leading-relaxed">
-      <h3 className="mb-1 text-xs text-subtle">Cash lasts</h3>
-      <dl className="space-y-1">
-        {line(arriving ? "Without the round" : without.months !== null ? `Until ${day(dateAfter(without.months, today))}` : "With the cash you have", forecastText(without))}
-        {after && line(`With ${money(arriving!.amount)} ${when}`, forecastText(after))}
-      </dl>
-      <p className="mt-2 text-xs text-subtle">
+    <Card title="Cash lasts">
+      <Pairs>
+        <Pair label={arriving ? "Without the round" : without.months !== null ? `Until ${day(dateAfter(without.months, today))}` : "With the cash you have"}>{forecastText(without)}</Pair>
+        {after && <Pair label={`With ${money(arriving!.amount)} ${when}`}>{forecastText(after)}</Pair>}
+      </Pairs>
+      <p className="mt-1.5 text-xs text-subtle">
         {counted ? `Counts your plan: ${counted}. ` : plan ? "At today's spending. " : "Without your plan, which didn't load. "}
-        <button onClick={() => navigate("/runway")} className="hit text-muted underline underline-offset-4 hover:text-fg">
-          Open Runway
-        </button>
+        <TextButton onClick={() => navigate("/runway")}>Open Runway</TextButton>
       </p>
       {!underway(raise) && !planned && without.months !== null && (
-        <p className="mt-3 text-muted">
+        <p className="mt-3 text-sm text-muted">
           {without.months <= MONTHS_TO_RAISE
             ? "A round often takes six months. Start now, or cut costs first."
             : `A round often takes six months, so start by ${day(dateAfter(without.months - MONTHS_TO_RAISE, today))}.`}
         </p>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -284,45 +265,39 @@ type Patch = Omit<Parameters<typeof api.changeInvestor>[0], "email">;
 function InvestorRow({ investor: i, onChange, onRemove }: { investor: Investor; onChange: (patch: Patch) => void; onRemove: () => void }) {
   const navigate = useNavigate();
   const who = i.name || i.email;
+  const passed = i.stage === "passed";
+  const said = i.next_step ? `Next: ${i.next_step}` : i.last ? (i.last.subject ?? "No subject") : null;
   return (
-    <li className="group/row flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl px-3 py-2.5 transition-colors duration-150 row-hover">
-      <div className="min-w-48 flex-1">
-        <div className="truncate text-sm font-medium text-fg" title={i.email}>
-          {who}
-          {i.firm && <span className="font-normal text-subtle"> · {i.firm}</span>}
-        </div>
-        <div className="flex gap-1 text-xs text-subtle" title={i.next_step ?? i.last?.subject ?? undefined}>
-          {i.last ? (
-            <button onClick={() => navigate(`/inbox?id=${encodeURIComponent(i.last!.id)}`)} title="Open the email" className="-my-[3px] min-w-0 truncate py-[3px] text-left hover:text-fg hover:underline hover:underline-offset-4">
-              {i.next_step ? `Next: ${i.next_step}` : (i.last.subject ?? "No subject")}
-            </button>
-          ) : (
-            <span className="min-w-0 truncate">{i.next_step ? `Next: ${i.next_step}` : i.email}</span>
-          )}
-          {i.last?.at && <span className="shrink-0">· {timeAgo(i.last.at)}</span>}
-        </div>
-      </div>
-      <button
-        onClick={onRemove}
-        title="Not an investor"
-        aria-label={`${who} is not an investor`}
-        className="rounded-md p-1.5 text-subtle opacity-0 hover:bg-base-4 hover:text-fg focus-visible:opacity-100 group-hover/row:opacity-100"
-      >
-        <X className="h-3.5 w-3.5" />
-      </button>
-      {i.stage === "committed" ? (
-        <Amount value={i.amount ?? null} label={`Amount from ${who}`} onSave={(amount) => onChange({ amount: amount ?? 0 })} className="w-28 text-right" />
-      ) : (
-        <span className="w-28 px-2 text-right text-xs text-muted">{i.stage === "passed" ? "" : i.likelihood}</span>
-      )}
-      <select value={i.stage} onChange={(e) => onChange({ stage: e.target.value as Stage })} aria-label={`Stage of ${who}`} className={cn(field, "w-36")}>
-        {STAGES.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name}
-          </option>
-        ))}
-      </select>
-    </li>
+    <EntityRow
+      name={<span title={i.email}>{who}</span>}
+      sub={i.firm || (i.name ? i.email : undefined)}
+      quiet={passed}
+      about={
+        i.last ? (
+          <button onClick={() => navigate(`/inbox?id=${encodeURIComponent(i.last!.id)}`)} title={i.next_step ?? i.last.subject ?? "Open the email"} className="max-w-full truncate text-left transition-opacity hover:text-fg hover:underline hover:underline-offset-4 active:opacity-60">
+            {said}
+          </button>
+        ) : (
+          said
+        )
+      }
+      aboutSub={i.last?.at ? timeAgo(i.last.at) : "No email yet"}
+      shy={
+        <IconButton label={`${who} is not an investor`} title="Not an investor" onClick={onRemove}>
+          <X className="h-3.5 w-3.5" />
+        </IconButton>
+      }
+      value={i.stage === "committed" ? <Amount value={i.amount ?? null} label={`Amount from ${who}`} onSave={(amount) => onChange({ amount: amount ?? 0 })} /> : passed ? null : <span className="pl-2.5">{i.likelihood}</span>}
+      control={
+        <select value={i.stage} onChange={(e) => onChange({ stage: e.target.value as Stage })} aria-label={`Stage of ${who}`} className={pickFieldClass}>
+          {STAGES.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      }
+    />
   );
 }
 
@@ -332,16 +307,16 @@ function AddInvestor({ onAdd, onClose }: { onAdd: (patch: { email: string; name:
   const [firm, setFirm] = useState("");
   return (
     <form
-      className="mx-5 mt-3 flex flex-wrap items-center gap-2"
+      className="mb-3 flex flex-wrap items-center gap-2"
       onKeyDown={(e) => e.key === "Escape" && onClose()}
       onSubmit={async (e) => {
         e.preventDefault();
         if (await onAdd({ email: email.trim(), name: name.trim(), ...(firm.trim() && { firm: firm.trim() }), hidden: false })) onClose();
       }}
     >
-      <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" aria-label="Name" maxLength={200} className={cn(field, "w-40")} />
-      <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Email" maxLength={320} className={cn(field, "w-52")} />
-      <input value={firm} onChange={(e) => setFirm(e.target.value)} placeholder="Fund" aria-label="Fund" maxLength={200} className={cn(field, "w-36")} />
+      <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" aria-label="Name" maxLength={200} className={cn(fieldClass, "w-40")} />
+      <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Email" maxLength={320} className={cn(fieldClass, "w-52")} />
+      <input value={firm} onChange={(e) => setFirm(e.target.value)} placeholder="Fund" aria-label="Fund" maxLength={200} className={cn(fieldClass, "w-36")} />
       <Button type="submit">Add</Button>
     </form>
   );

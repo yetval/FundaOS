@@ -1,6 +1,6 @@
 import { ExternalLink, Plus, X } from "lucide-react";
 import { useState } from "react";
-import { fieldClass } from "../../components/ui";
+import { smallFieldClass } from "../../components/ui";
 import { openExternal } from "../../lib/utils";
 import type { PanelProps } from "./types";
 
@@ -53,13 +53,15 @@ export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
         <div key={`${l.url}-${i}`} className="group flex items-center gap-2 rounded-xl px-3 py-1.5 hover:bg-base-3">
           <button onClick={() => void openExternal(l.url)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <ExternalLink className="h-3.5 w-3.5 shrink-0 text-subtle" />
-            <span className="truncate text-sm text-fg">{l.label}</span>
+            <span title={l.label} className="truncate text-sm text-fg">
+              {l.label}
+            </span>
           </button>
           <button
             onClick={() => remove(i)}
             title="Remove link"
             aria-label={`Remove ${l.label}`}
-            className="-my-1 rounded-md p-1.5 text-subtle opacity-0 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
+            className="press-icon -my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-subtle opacity-0 transition-[color,opacity,scale] hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -83,14 +85,14 @@ export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
             aria-label="Web address"
             aria-invalid={wrong}
             placeholder="dashboard.stripe.com"
-            className={fieldClass}
+            className={smallFieldClass}
           />
           <input
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Name (optional)"
             aria-label="Name"
-            className={fieldClass}
+            className={smallFieldClass}
           />
           {wrong && (
             <p role="alert" className="text-xs text-bad">
@@ -98,10 +100,10 @@ export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
             </p>
           )}
           <div className="flex gap-1">
-            <button type="submit" className="rounded-md bg-base-3 px-2.5 py-1 text-xs font-medium text-fg hover:bg-base-4">
+            <button type="submit" className="press-fill h-7 rounded-lg bg-base-3 px-2.5 text-xs font-medium text-fg transition-colors hover:bg-base-4">
               Add
             </button>
-            <button type="button" onClick={() => setAdding(false)} className="rounded-md px-2 py-1 text-xs text-subtle hover:bg-base-3 hover:text-fg">
+            <button type="button" onClick={() => setAdding(false)} className="press-fill h-7 rounded-lg px-2 text-xs text-subtle transition-colors hover:bg-base-3 hover:text-fg">
               Cancel
             </button>
           </div>

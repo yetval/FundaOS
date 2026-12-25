@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { cn, money, readAmount } from "../lib/utils";
+import { smallFieldClass } from "./ui";
 
 const shown = (n: number) => (n ? `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}` : "");
 
@@ -77,8 +78,8 @@ export default function AmountField({
         aria-label={label}
         aria-invalid={error !== null}
         aria-describedby={error && !onError ? errorId : undefined}
-        style={{ width: `calc(${content.length}ch + 1.375rem)` }}
-        className={cn("tabular h-8 max-w-full shrink-0 rounded-md border border-edge bg-transparent px-2 text-right text-sm text-fg placeholder:text-subtle", error && "text-bad", className)}
+        style={{ width: `calc(${content.length}ch + 1.625rem)` }}
+        className={cn(smallFieldClass, "tabular max-w-full shrink-0 text-right", error && "text-bad", className)}
       />
       {error && !onError && (
         <p id={errorId} role="alert" className="order-last basis-full text-xs text-bad">

@@ -15,6 +15,7 @@ import { toBoards } from "../workspace/boards";
 import { ROLES, roleDef, roleOf } from "../workspace/roles";
 import { saver } from "../workspace/saver";
 import { Kbd } from "./ui";
+import { CLOSE, OPEN } from "../lib/motion";
 
 const ICONS: Record<string, LucideIcon> = { "/": LayoutDashboard, "/inbox": Inbox, "/systems": Activity, "/updates": Send, "/runway": Gauge, "/raise": Handshake, "/models": Cpu, "/market": Store, "/media": Megaphone };
 
@@ -154,20 +155,20 @@ export default function CommandBar() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.12 }}
+            transition={CLOSE}
             className="fixed inset-0 z-50 bg-black/45"
             onClick={() => setCommandOpen(false)}
           />
           <motion.div
             initial={{ opacity: 0, y: -6, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.08 } }}
-            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, scale: 0.98, transition: CLOSE }}
+            transition={OPEN}
             ref={boxRef}
             role="dialog"
             aria-modal="true"
             aria-label="Ask or jump"
-            className="fixed left-1/2 top-[10vh] z-50 w-[640px] max-w-[92vw] -translate-x-1/2 overflow-hidden rounded-2xl bg-base-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
+            className="fixed left-1/2 top-24 z-50 w-[640px] max-w-[92vw] -translate-x-1/2 overflow-hidden rounded-2xl bg-base-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
           >
             <div className="flex items-center gap-3 px-5 pb-2 pt-4">
               <Search className="h-5 w-5 text-subtle" />
@@ -191,7 +192,7 @@ export default function CommandBar() {
                 {problem}
               </p>
             )}
-            <div ref={listRef} id="command-options" role="listbox" aria-label="Commands" className="max-h-[56vh] overflow-y-auto p-2">
+            <div ref={listRef} id="command-options" role="listbox" aria-label="Commands" className="max-h-[min(56vh,calc(100vh-12rem))] overflow-y-auto p-2">
               {options.map((opt, i) => {
                 const Icon = opt.icon;
                 const keys = "keys" in opt ? opt.keys : undefined;
@@ -212,7 +213,7 @@ export default function CommandBar() {
                     onMouseMove={() => i !== index && setIndex(i)}
                     onClick={() => run(i)}
                     className={cn(
-                      "flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm",
+                      "press-fill flex h-9 w-full items-center gap-3 rounded-md px-3 text-left text-sm",
                       i === index ? "bg-base-3 text-fg" : "text-muted",
                     )}
                   >

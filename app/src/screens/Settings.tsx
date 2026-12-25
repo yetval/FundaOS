@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import AppPicker from "../components/AppPicker";
 import LinkApps, { useApps } from "../components/LinkApps";
-import { Button, ErrorNote, fieldClass, PageHeader, pickClass, Spinner } from "../components/ui";
+import { Columns, Page } from "../components/page";
+import { Skeleton } from "../components/rows";
+import { areaClass, Button, Card, ErrorNote, fieldClass, tabClass } from "../components/ui";
 import YourData from "../components/YourData";
 import { api } from "../lib/api";
 import { apiUrl, leave, localServer, openLocal, openRemote, usingLocal, type LocalMode } from "../lib/server";
@@ -16,16 +18,14 @@ import { cn, parseAmount, parseEmails } from "../lib/utils";
 import { restartDemo } from "../lib/demo";
 import { devToken, firebaseEnabled, setDevToken, useAuth } from "../lib/auth";
 
-const input = fieldClass;
 
 function Section({ id, title, hint, children }: { id?: string; title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <section id={id} tabIndex={id ? -1 : undefined} className="grid gap-x-12 gap-y-5 rounded-2xl bg-base-2 p-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
-      <div>
-        <h2 className="text-sm font-medium text-fg">{title}</h2>
-        {hint && <p className="mt-1 max-w-[42ch] text-xs text-subtle">{hint}</p>}
-      </div>
-      <div className="min-w-0">{children}</div>
+    <section id={id} tabIndex={id ? -1 : undefined} aria-label={title} className="min-w-0 outline-none">
+      <Card title={title}>
+        {hint && <p className="mb-3 max-w-[65ch] text-xs text-subtle">{hint}</p>}
+        {children}
+      </Card>
     </section>
   );
 }
@@ -56,7 +56,7 @@ function AppsSection() {
     );
   }
 
-  if (!data) return error ? <ErrorNote error={error} action={{ label: "Try again", run: () => void load() }} /> : <Spinner />;
+  if (!data) return error ? <ErrorNote error={error} action={{ label: "Try again", run: () => void load() }} /> : <Skeleton row="entity" count={5} mark label="Loading your apps" />;
   const shown = data.apps.filter((a) => a.state !== "off" || picked.includes(a.id) || a.id === wanted).map((a) => a.id);
   return (
     <div id="settings-apps" tabIndex={-1} className="outline-none">
@@ -77,7 +77,7 @@ function AppsSection() {
 /** On or off, saved at once. */
 function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
-    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} className="flex w-fit items-center gap-3 rounded-lg text-sm text-fg">
+    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} className="flex min-h-7 w-fit items-center gap-3 rounded-lg text-left text-sm text-fg transition-opacity active:opacity-60">
       <span aria-hidden className={cn("flex h-5 w-9 rounded-full p-0.5 transition-colors duration-150", on ? "justify-end bg-fg" : "bg-[rgb(var(--edge))]")}>
         <span className="h-4 w-4 rounded-full bg-bg" />
       </span>
@@ -191,9 +191,97 @@ export default function Settings() {
   }
 
   return (
-    <div className="pb-16">
-      <PageHeader title="Settings" />
-      <div className="mx-8 grid max-w-5xl gap-4">
+    <Page title="Settings" showTitle>
+      <Columns
+        side={
+          <>
+            <Section title="AI models" hint={me?.server?.ai_enabled ? undefined : "Off. Mail is sorted and replies are written with simple rules."}>
+              <Button onClick={() => navigate("/models")}>{me?.server?.ai_enabled ? "Choose models" : "Set up AI"}</Button>
+            </Section>
+
+            <Section title="Appearance">
+              <div role="group" aria-label="Theme" className="flex gap-2">
+                {[true, false].map((d) => (
+                  <button key={String(d)} type="button" aria-pressed={dark === d} onClick={() => setDark(d)} className={tabClass(dark === d)}>
+                    {d ? "Dark" : "Light"}
+                  </button>
+                ))}
+              </div>
+            </Section>
+
+            <AccessSection />
+
+            <Section title="Your data">
+              <YourData />
+            </Section>
+
+            <Section title="Setup">
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => navigate("/setup")}>Go through setup</Button>
+                {me?.server?.demo_mode && (
+                  <>
+                    <Button onClick={() => void switchTo(() => restartDemo(me, true))} disabled={switching}>
+                      Set up a new company
+                    </Button>
+                    <Button onClick={() => void switchTo(() => restartDemo(me, false))} disabled={switching}>
+                      Start the sample over
+                    </Button>
+                  </>
+                )}
+              </div>
+            </Section>
+
+            <Section id="settings-server" title="Server" hint={local ? "Runs on this computer while the app is open." : undefined}>
+              {localServer().available && (
+                <div className={`flex flex-wrap gap-2 ${own ? "mb-5" : ""}`}>
+                  {(demo || !local) && (
+                    <Button onClick={() => open("company")} disabled={switching}>
+                      {local ? "Open my company" : "Run my company on this computer"}
+                    </Button>
+                  )}
+                  {!demo && (
+                    <Button onClick={() => open("demo")} disabled={switching}>
+                      Open the sample company
+                    </Button>
+                  )}
+                  {!own && (
+                    <Button variant="ghost" onClick={() => setOwn(true)}>
+                      Use another server
+                    </Button>
+                  )}
+                </div>
+              )}
+              {own && (
+                <div className="grid gap-3">
+                  <label className="text-xs text-subtle">
+                    API address
+                    <input className={`${fieldClass} mt-1.5`} value={server} onChange={(e) => setServer(e.target.value)} />
+                  </label>
+                  {!firebaseEnabled && (
+                    <label className="text-xs text-subtle">
+                      Access token (DEV_TOKEN on the server)
+                      <input className={`${fieldClass} mt-1.5`} type="password" value={token} onChange={(e) => setToken(e.target.value)} />
+                    </label>
+                  )}
+                </div>
+              )}
+              <ErrorNote error={serverError} className="mt-3" />
+              <div className="mt-4 flex gap-2">
+                {own && (
+                  <Button onClick={saveServer} disabled={switching || !server.trim()}>
+                    Save and reconnect
+                  </Button>
+                )}
+                {firebaseEnabled && (
+                  <Button variant="ghost" onClick={() => void signOut()}>
+                    Sign out
+                  </Button>
+                )}
+              </div>
+            </Section>
+          </>
+        }
+      >
         {local && !demo && (
           <Section title="Account">
             <div className="flex items-center gap-4">
@@ -219,41 +307,37 @@ export default function Settings() {
           <AppsSection />
         </Section>
 
-        <Section title="AI models" hint={me?.server?.ai_enabled ? undefined : "Off. Mail is sorted and replies are written with simple rules."}>
-          <Button onClick={() => navigate("/models")}>{me?.server?.ai_enabled ? "Choose models" : "Set up AI"}</Button>
-        </Section>
-
         <Section title="Company">
           <div className="grid grid-cols-2 gap-x-4 gap-y-5">
             <label className="text-xs text-subtle">
               Your name
-              <input className={`${input} mt-1.5`} value={form.name} onChange={set("name")} />
+              <input className={`${fieldClass} mt-1.5`} value={form.name} onChange={set("name")} />
             </label>
             <label className="text-xs text-subtle">
               Company
-              <input className={`${input} mt-1.5`} value={form.company_name} onChange={set("company_name")} />
+              <input className={`${fieldClass} mt-1.5`} value={form.company_name} onChange={set("company_name")} />
             </label>
             <label className="text-xs text-subtle">
               Cash in the bank (USD)
-              <input id="cash_on_hand" className={`${input} mt-1.5`} value={form.cash_on_hand} onChange={set("cash_on_hand")} inputMode="decimal" />
+              <input id="cash_on_hand" className={`${fieldClass} mt-1.5`} value={form.cash_on_hand} onChange={set("cash_on_hand")} inputMode="decimal" />
             </label>
             <label className="text-xs text-subtle">
               Monthly expenses (USD)
-              <input className={`${input} mt-1.5`} value={form.monthly_expenses} onChange={set("monthly_expenses")} inputMode="decimal" />
+              <input className={`${fieldClass} mt-1.5`} value={form.monthly_expenses} onChange={set("monthly_expenses")} inputMode="decimal" />
               <span className="mt-1 block">Used until you link a bank. Without Stripe, take your monthly income off.</span>
             </label>
             <label className="col-span-2 text-xs text-subtle">
               Investor emails
-              <input className={`${input} mt-1.5`} value={form.investor_emails} onChange={set("investor_emails")} placeholder="dana@fund.vc, alex@angel.com" />
+              <input className={`${fieldClass} mt-1.5`} value={form.investor_emails} onChange={set("investor_emails")} placeholder="dana@fund.vc, alex@angel.com" />
             </label>
             <label className="col-span-2 text-xs text-subtle">
               GitHub repos to watch
-              <input className={`${input} mt-1.5`} value={form.github_repos} onChange={set("github_repos")} placeholder="owner/repo, owner/repo" />
+              <input className={`${fieldClass} mt-1.5`} value={form.github_repos} onChange={set("github_repos")} placeholder="owner/repo, owner/repo" />
             </label>
             <label className="col-span-2 text-xs text-subtle">
               How you write
               <textarea
-                className={`${input} mt-1.5`}
+                className={`${areaClass} mt-1.5 block`}
                 rows={3}
                 value={form.voice_notes}
                 onChange={set("voice_notes")}
@@ -270,88 +354,7 @@ export default function Settings() {
           </div>
           <ErrorNote error={error} className="mt-3" />
         </Section>
-
-        <Section title="Appearance">
-          <div role="group" aria-label="Theme" className="flex gap-2">
-            {[true, false].map((d) => (
-              <Button key={String(d)} variant="ghost" aria-pressed={dark === d} onClick={() => setDark(d)} className={cn(pickClass(dark === d), dark === d && "hover:bg-base-4")}>
-                {d ? "Dark" : "Light"}
-              </Button>
-            ))}
-          </div>
-        </Section>
-
-        <AccessSection />
-
-        <Section title="Your data">
-          <YourData />
-        </Section>
-
-        <Section title="Setup">
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => navigate("/setup")}>Go through setup</Button>
-            {me?.server?.demo_mode && (
-              <>
-                <Button onClick={() => void switchTo(() => restartDemo(me, true))} disabled={switching}>
-                  Set up a new company
-                </Button>
-                <Button onClick={() => void switchTo(() => restartDemo(me, false))} disabled={switching}>
-                  Start the sample over
-                </Button>
-              </>
-            )}
-          </div>
-        </Section>
-
-        <Section id="settings-server" title="Server" hint={local ? "Runs on this computer while the app is open." : undefined}>
-          {localServer().available && (
-            <div className={`flex flex-wrap gap-2 ${own ? "mb-5" : ""}`}>
-              {(demo || !local) && (
-                <Button onClick={() => open("company")} disabled={switching}>
-                  {local ? "Open my company" : "Run my company on this computer"}
-                </Button>
-              )}
-              {!demo && (
-                <Button onClick={() => open("demo")} disabled={switching}>
-                  Open the sample company
-                </Button>
-              )}
-              {!own && (
-                <Button variant="ghost" onClick={() => setOwn(true)}>
-                  Use another server
-                </Button>
-              )}
-            </div>
-          )}
-          {own && (
-            <div className="grid gap-3">
-              <label className="text-xs text-subtle">
-                API address
-                <input className={`${input} mt-1.5`} value={server} onChange={(e) => setServer(e.target.value)} />
-              </label>
-              {!firebaseEnabled && (
-                <label className="text-xs text-subtle">
-                  Access token (DEV_TOKEN on the server)
-                  <input className={`${input} mt-1.5`} type="password" value={token} onChange={(e) => setToken(e.target.value)} />
-                </label>
-              )}
-            </div>
-          )}
-          <ErrorNote error={serverError} className="mt-3" />
-          <div className="mt-4 flex gap-2">
-            {own && (
-              <Button onClick={saveServer} disabled={switching || !server.trim()}>
-                Save and reconnect
-              </Button>
-            )}
-            {firebaseEnabled && (
-              <Button variant="ghost" onClick={() => void signOut()}>
-                Sign out
-              </Button>
-            )}
-          </div>
-        </Section>
-      </div>
-    </div>
+      </Columns>
+    </Page>
   );
 }

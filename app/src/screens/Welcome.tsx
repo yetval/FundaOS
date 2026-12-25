@@ -6,7 +6,7 @@ import { type LocalMode, localServer, openForSignIn, openLocal, openRemote } fro
 import { useSignInWait } from "../lib/signin";
 import { cn, openExternal } from "../lib/utils";
 
-const WIDE = "w-full py-2.5";
+const WIDE = "h-10 w-full";
 
 /** The first screen in a new copy of the app: sign in, go without an account, or look at the demo. */
 export default function Welcome({ onReady }: { onReady: () => void }) {

@@ -5,7 +5,8 @@ import ReactGridLayout, { useContainerWidth, type Layout, type ResizeHandleAxis 
 import "react-grid-layout/css/styles.css";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Boundary from "../components/Boundary";
-import { Button, cardTitle, ErrorNote, pickClass } from "../components/ui";
+import { PageBar } from "../components/page";
+import { Button, cardTitle, ErrorNote, IconButton, pickClass } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { api, isOffline, type BusinessType, type WorkspacePanel } from "../lib/api";
 import { useApp } from "../lib/app";
@@ -165,7 +166,7 @@ function PanelFrame({
       className="card group/panel relative flex h-full flex-col overflow-hidden rounded-2xl"
     >
       {/* The whole card moves while customizing. Otherwise its top does. */}
-      <div className={cn("panel-drag flex shrink-0 cursor-grab items-center gap-2 pl-6 pr-3 active:cursor-grabbing", bare ? "h-6" : "h-13 pt-1")}>
+      <div className={cn("panel-drag flex shrink-0 cursor-grab items-center gap-2 pl-6 pr-3 active:cursor-grabbing", bare ? "h-6" : "h-11 pt-1")}>
         {editing ? (
           <input
             autoFocus
@@ -194,14 +195,14 @@ function PanelFrame({
             className="panel-no-drag relative z-20 -ml-2 min-w-0 flex-1 rounded-md border border-edge bg-transparent px-2 py-0.5 text-sm text-fg"
           />
         ) : (
-          <h2 onDoubleClick={() => setEditing(true)} className={cn("min-w-0 flex-1 truncate", cardTitle, bare && "sr-only")}>
+          <h2 onDoubleClick={() => setEditing(true)} data-card-title={bare ? undefined : ""} className={cn("min-w-0 flex-1 truncate", cardTitle, bare && "sr-only")}>
             {title}
           </h2>
         )}
-        <div className={cn("panel-no-drag z-20 flex items-center", bare ? "absolute right-3 top-3" : "relative")}>
+        <div className={cn("panel-no-drag z-20 flex items-center", bare ? "absolute right-3 top-2.5" : "relative")}>
           {menu}
           {customizing && (
-            <button onClick={onRemove} aria-label={`Remove ${title}`} title="Remove" className="rounded-lg p-1.5 text-subtle transition-colors duration-150 hover:bg-base-4 hover:text-fg">
+            <button onClick={onRemove} aria-label={`Remove ${title}`} title="Remove" className="press-icon flex h-7 w-7 items-center justify-center rounded-lg text-subtle transition-[color,background-color,scale] hover:bg-base-4 hover:text-fg">
               <X className="h-4 w-4" />
             </button>
           )}
@@ -223,13 +224,13 @@ function PanelFrame({
         <>
           <div
             aria-hidden
-            onDoubleClick={(e) => e.nativeEvent.offsetY < 52 && setEditing(true)}
+            onDoubleClick={(e) => e.nativeEvent.offsetY < 44 && setEditing(true)}
             className="panel-drag absolute inset-0 z-10 cursor-grab active:cursor-grabbing"
           />
           {/* The keyboard has the same in the menu, and on the card with Shift and the arrows. */}
-          <div aria-hidden className={cn("card-sizes panel-no-drag absolute left-1/2 z-20 flex -translate-x-1/2 rounded-lg bg-base-3 p-0.5 opacity-0 transition-opacity duration-150 group-hover/panel:opacity-100", width < 6 ? "bottom-4" : "top-2.5")}>
+          <div aria-hidden className={cn("card-sizes panel-no-drag absolute left-1/2 z-20 flex -translate-x-1/2 rounded-lg bg-base-3 p-0.5 opacity-0 transition-opacity duration-150 group-hover/panel:opacity-100", width < 6 ? "bottom-4" : "top-2")}>
             {WIDTHS.filter((s) => s.w >= (def?.minW ?? 2)).map((s) => (
-              <button key={s.w} tabIndex={-1} title={s.name} onClick={() => onWidth(s.w)} className={cn("h-7 min-w-7 rounded-md px-1.5 text-sm", pickClass(width === s.w))}>
+              <button key={s.w} tabIndex={-1} title={s.name} onClick={() => onWidth(s.w)} className={cn("press-fill h-7 min-w-7 rounded-md px-1.5 text-sm", pickClass(width === s.w))}>
                 {s.short}
               </button>
             ))}
@@ -640,6 +641,7 @@ export default function Home() {
   }
 
   const several = doc.boards.length > 1;
+  const date = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   // Closing Add card or New board gives the focus back to what opened it.
   const opener = useRef<HTMLElement | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -666,57 +668,65 @@ export default function Home() {
   }
 
   return (
-    <div className={cn("flex min-h-full flex-col px-8 pt-5", customizing && "customizing")}>
-      <div className={cn("mb-4 flex min-h-9 items-center justify-between gap-4", customizing && "sticky top-0 z-20 -mx-8 -mt-5 mb-0 min-h-18 bg-base px-8 pb-4 pt-5")}>
-        <div className="flex min-w-0 items-baseline gap-3">
-          <h1 className="shrink-0 text-base font-medium text-fg">{customizing ? "Customize" : new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</h1>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {customizing && (
-            <>
-              <Button variant="ghost" onClick={undoLast} disabled={!can.undo && !removal} aria-label="Undo" title={`Undo (${modKey}Z)`} className="px-2">
-                <Undo2 className="h-4 w-4" />
-              </Button>
-              <Button variant="ghost" onClick={() => step("future")} disabled={!can.redo} aria-label="Redo" title={`Redo (⇧${modKey}Z)`} className="mr-2 px-2">
-                <Redo2 className="h-4 w-4" />
-              </Button>
-              <Button variant="ghost" onClick={tidy} disabled={!untidy} title="Close the gaps">
-                Tidy up
-              </Button>
-              <Button variant="ghost" onClick={startOver} title="Back to the suggested cards">
-                Reset
-              </Button>
-              <Button variant="ghost" onClick={() => toggle("board")} aria-expanded={sheet === "board"}>
-                New board
-              </Button>
-            </>
-          )}
-          <Button ref={addButton} variant={customizing ? "secondary" : "ghost"} onClick={() => toggle("panels")} aria-expanded={sheet === "panels"}>
-            <Plus className="h-4 w-4" /> Add card
-          </Button>
-          <Button
-            variant={customizing ? "primary" : "ghost"}
-            aria-pressed={customizing}
-            onClick={() => {
-              setCustomizing(!customizing);
-              visiting.current = false;
-              setSheet(null);
-            }}
-          >
-            {customizing ? "Done" : <><SlidersHorizontal className="h-4 w-4" /> Customize</>}
-          </Button>
-        </div>
-      </div>
-      {several && (
-        <BoardBar
-          doc={doc}
-          onOpen={openBoard}
-          onRename={(id, name) => name && update((d) => changeBoard(d, id, (b) => (b.name === name ? b : { ...b, name })))}
-          onMove={(id, by) => update((d) => moveBoard(d, id, by))}
-          onRemove={removeWholeBoard}
-          onNew={() => toggle("board")}
-        />
-      )}
+    <div className={cn("flex min-h-full flex-col px-8", customizing && "customizing")}>
+      <PageBar
+        title={customizing ? "Customize" : "Home"}
+        showTitle={customizing && !several}
+        className={customizing ? "sticky top-0 z-20 bg-base" : undefined}
+        left={
+          several ? (
+            <BoardBar
+              doc={doc}
+              onOpen={openBoard}
+              onRename={(id, name) => name && update((d) => changeBoard(d, id, (b) => (b.name === name ? b : { ...b, name })))}
+              onMove={(id, by) => update((d) => moveBoard(d, id, by))}
+              onRemove={removeWholeBoard}
+              onNew={() => toggle("board")}
+            />
+          ) : (
+            !customizing && <span className="text-sm font-medium text-fg">{date}</span>
+          )
+        }
+        status={several && !customizing && date}
+        actions={
+          <>
+            {customizing && (
+              <>
+                <IconButton label="Undo" title={`Undo (${modKey}Z)`} onClick={undoLast} disabled={!can.undo && !removal}>
+                  <Undo2 className="h-4 w-4" />
+                </IconButton>
+                <IconButton label="Redo" title={`Redo (⇧${modKey}Z)`} onClick={() => step("future")} disabled={!can.redo} className="mr-2">
+                  <Redo2 className="h-4 w-4" />
+                </IconButton>
+                <Button size="sm" variant="ghost" onClick={tidy} disabled={!untidy} title="Close the gaps">
+                  Tidy up
+                </Button>
+                <Button size="sm" variant="ghost" onClick={startOver} title="Back to the suggested cards">
+                  Reset
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => toggle("board")} aria-expanded={sheet === "board"}>
+                  New board
+                </Button>
+              </>
+            )}
+            <Button size="sm" ref={addButton} variant={customizing ? "secondary" : "ghost"} onClick={() => toggle("panels")} aria-expanded={sheet === "panels"}>
+              <Plus className="h-4 w-4" /> Add card
+            </Button>
+            <Button
+              size="sm"
+              variant={customizing ? "primary" : "ghost"}
+              aria-pressed={customizing}
+              onClick={() => {
+                setCustomizing(!customizing);
+                visiting.current = false;
+                setSheet(null);
+              }}
+            >
+              {customizing ? "Done" : <><SlidersHorizontal className="h-4 w-4" /> Customize</>}
+            </Button>
+          </>
+        }
+      />
       {sheet === "board" && <NewBoard onCreate={createBoard} onClose={closeSheet} />}
       {/* Offline changes are kept and saved later, and the top bar already says so. */}
       <ErrorNote error={isOffline(error) ? null : error} className="mb-3" />
@@ -759,7 +769,7 @@ export default function Home() {
                 data-lit={lit === p.id || undefined}
                 {...(customizing ? { tabIndex: 0, role: "group", "aria-label": `${p.title || PANEL_BY_TYPE[p.type]?.name || "Card"}. Arrows move it, Shift and arrows size it.` } : { tabIndex: -1 })}
                 onKeyDown={(e) => onCardKey(e, p)}
-                style={{ scrollMarginTop: 88, scrollMarginBottom: sheet === "panels" ? `calc(${GALLERY_HEIGHT} + 2rem)` : 80 }}
+                style={{ scrollMarginTop: 56, scrollMarginBottom: sheet === "panels" ? `calc(${GALLERY_HEIGHT} + 2rem)` : 80 }}
                 className={cn("rounded-2xl", !customizing && "outline-none")}
               >
                 <PanelFrame

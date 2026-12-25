@@ -1,8 +1,10 @@
 import { CheckCircle2, Plus, Send } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Bone, Button, Card, CardTitle, ErrorNote, fieldClass, PageHeader, Spinner } from "../components/ui";
+import { Columns, Page } from "../components/page";
+import { EntityRow, Pair, Pairs, Skeleton } from "../components/rows";
+import { areaClass, Button, Card, ErrorNote, fieldClass, pickFieldClass, Working } from "../components/ui";
 import { api, isOffline, type Investor, type InvestorUpdate } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
@@ -93,72 +95,81 @@ export default function Updates() {
     void generate().finally(() => (started.current = false));
   }, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const versions = updates && updates.length > 1 && (
+    <select value={current?.id ?? ""} onChange={(e) => setPicked(Number(e.target.value))} aria-label="Version" className={cn(pickFieldClass, "w-auto max-w-64")}>
+      {updates.map((u) => (
+        <option key={u.id} value={u.id}>
+          {u.period} · {u.status === "sent" ? "sent" : "draft"} · {new Date(u.created_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+        </option>
+      ))}
+    </select>
+  );
+  const bar = {
+    title: "Investor update",
+    left: <SubTabs of={MONEY} />,
+    actions: current && (
+      <>
+        {versions}
+        <Button size="sm" variant="ghost" onClick={generate} disabled={generating}>
+          Start a new draft
+        </Button>
+      </>
+    ),
+  };
+  const month = new Date().toLocaleDateString(undefined, { month: "long" });
+  const failed = (
+    <>
+      <ErrorNote error={isOffline(loadError) ? "Your updates show up here when the server is back." : loadError} action={{ label: "Try again", run: () => void reload() }} className="mb-3" />
+      <ErrorNote error={error} className="mb-3" />
+    </>
+  );
+  if (current && !generating)
+    return (
+      <Page {...bar}>
+        <Editor key={current.id} update={current} fresh={current.id === fresh} investors={investors} plan={plan} demo={Boolean(me?.server?.demo_mode)} failed={failed} />
+      </Page>
+    );
+  const reading = !updates && !loadError;
   return (
-    <div className="pb-16">
-      <PageHeader
-        title="Money"
-        beside={<SubTabs of={MONEY} />}
-        actions={
-          current && (
-            <Button onClick={generate} disabled={generating}>
-              {generating ? "Writing…" : "Start a new draft"}
-            </Button>
-          )
+    <Page {...bar}>
+      <Columns
+        side={
+          <Card title="Who you talk to">
+            {investors.length > 0 ? (
+              <ul>
+                {investors.slice(0, 6).map((i) => (
+                  <EntityRow key={i.email} nameWidth="fill" name={i.name || i.email} sub={[i.firm, i.likelihood].filter(Boolean).join(" · ")} quiet={i.stage === "passed"} />
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-subtle">Investors found in your email show up here. You choose who gets the update.</p>
+            )}
+          </Card>
         }
-      />
-          <div className="mx-8">
-            {updates === null && !loadError && (
-              <Card className="appear-late space-y-4 p-6">
-                <div aria-busy="true" aria-label="Loading" className="space-y-4">
-                  <Bone className="w-24" />
-                  <Bone className="w-1/2" />
-                  <Bone className="w-2/3" />
-                </div>
-              </Card>
-            )}
-            {updates && updates.length > 1 && (
-              <label className="mb-4 flex items-center gap-2 text-sm text-subtle">
-                Version
-                <select
-                  value={current?.id ?? ""}
-                  onChange={(e) => setPicked(Number(e.target.value))}
-                  className={cn(fieldClass, "bg-base-2", "w-auto py-1.5")}
-                >
-                  {updates.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.period} · {u.status === "sent" ? "sent" : "draft"} · {new Date(u.created_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <ErrorNote error={isOffline(loadError) ? "Your updates show up here when the server is back." : loadError} action={{ label: "Try again", run: () => void reload() }} className="mb-4" />
-            <ErrorNote error={error} className="mb-4" />
-            {generating && (
-              <Card className="p-6">
-                <div role="status" className="flex items-center gap-3 text-sm text-muted">
-                  <Spinner /> Reading your numbers and what shipped…
-                </div>
-              </Card>
-            )}
-            {!generating && current && (
-              <Editor key={current.id} update={current} fresh={current.id === fresh} investors={investors} plan={plan} demo={Boolean(me?.server?.demo_mode)} />
-            )}
-            {!generating && !current && updates?.length === 0 && (
-              <Card className="p-6">
-                <CardTitle>This month's update</CardTitle>
-                <p className="mb-5 mt-2 max-w-[60ch] text-base text-fg">Starts with {me?.server?.demo_mode ? "the sample company's" : "your"} numbers and what shipped. You add the wins, lowlights and asks.</p>
+      >
+        <Card title={`${month} update`}>
+          {failed}
+          {generating ? (
+            <Working className="min-h-8 text-sm text-muted">Reading your numbers and what shipped…</Working>
+          ) : reading ? (
+            <Skeleton row="line" count={2} label="Loading your updates" />
+          ) : (
+            updates && (
+              <>
+                <p className="mb-4 max-w-[60ch] text-sm text-fg">Starts with {me?.server?.demo_mode ? "the sample company's" : "your"} numbers and what shipped. You add the wins, lowlights and asks.</p>
                 <Button variant="primary" onClick={generate}>
                   Draft this month's update
                 </Button>
-              </Card>
-            )}
-          </div>
-    </div>
+              </>
+            )
+          )}
+        </Card>
+      </Columns>
+    </Page>
   );
 }
 
-function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; update: InvestorUpdate; fresh: boolean; investors: Investor[]; plan: Plan | null }) {
+function Editor({ update, fresh, investors, plan, demo, failed }: { failed: ReactNode; demo: boolean; update: InvestorUpdate; fresh: boolean; investors: Investor[]; plan: Plan | null }) {
   const draft = useUpdateDraft(update.id);
   const { subject, body, to } = textOf(update, draft);
   const [confirming, setConfirming] = useState(false);
@@ -246,8 +257,61 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
   const id = (name: string) => `update-${update.id}-${name}`;
   const label = "mb-1.5 block text-xs font-medium text-subtle";
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-    <Card className="min-w-0 p-6">
+    <Columns
+      keep
+      side={
+        <>
+          {(figures.length > 0 || missing.length > 0 || cash) && (
+            <Card title="Numbers used">
+              <Pairs>
+                {figures.map(([name, value]) => (
+                  <Pair key={name} label={name}>
+                    {value}
+                  </Pair>
+                ))}
+              </Pairs>
+              {cash && (
+                <label className="mt-3 flex min-h-7 w-fit items-center gap-2 text-sm text-fg">
+                  <input
+                    type="checkbox"
+                    checked={cashIn}
+                    disabled={draft.sending}
+                    onChange={(e) => {
+                      type({ body: e.target.checked ? withCash(body, cash) : withoutCash(body) });
+                      leave();
+                    }}
+                    className="h-4 w-4 accent-[rgb(var(--fg))] dark:[color-scheme:dark]"
+                  />
+                  Tell them cash and runway
+                </label>
+              )}
+              {missing.map((note) => (
+                <p key={note} className="mt-3 text-xs text-subtle">
+                  {note}
+                </p>
+              ))}
+            </Card>
+          )}
+          {heldBack.length > 0 && (
+            <Card title="Left out">
+              {heldBack.map((h) => (
+                <div key={h.title} className="text-sm [&+&]:mt-3">
+                  <p className="text-fg">{h.title}</p>
+                  <p className="text-xs text-subtle">
+                    {h.who || "A customer"} still says it's broken.{" "}
+                    <Link to={`/inbox?id=${encodeURIComponent(h.email_id)}`} className="hit text-muted underline underline-offset-4 hover:text-fg">
+                      Open the email
+                    </Link>
+                  </p>
+                </div>
+              ))}
+            </Card>
+          )}
+        </>
+      }
+    >
+    <Card title={`${update.period} update`}>
+      {failed}
       <label htmlFor={id("subject")} className={label}>
         Subject
       </label>
@@ -258,7 +322,7 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
         onChange={(e) => type({ subject: e.target.value })}
         onBlur={leave}
         disabled={sent || draft.sending}
-        className={cn(fieldClass, "py-2.5 text-lg font-medium")}
+        className={cn(fieldClass, "font-medium")}
       />
       <label htmlFor={id("to")} className={cn(label, "mt-5")}>
         To, each in Bcc
@@ -280,7 +344,7 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-subtle">
           From your raise
           {offers.map((o) => (
-            <Button key={o.email} onClick={() => add(o.email)} disabled={draft.sending} title={o.email} className="gap-1.5 px-2 py-1 text-xs">
+            <Button key={o.email} onClick={() => add(o.email)} disabled={draft.sending} title={o.email} size="sm" className="gap-1.5 text-xs">
               <Plus className="h-3 w-3" /> {o.name}
               <span className="font-normal text-subtle">{o.why}</span>
             </Button>
@@ -307,10 +371,10 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
         aria-describedby={left.length ? id("keys") : undefined}
         disabled={sent || draft.sending}
         rows={18}
-        className={cn(fieldClass, "min-h-48 resize-none py-3 text-base leading-relaxed [field-sizing:content]")}
+        className={cn(areaClass, "min-h-48 resize-none py-3 text-base leading-[26px] [field-sizing:content]")}
       />
       {/* Stays in view at the bottom of the window, however long the text is. */}
-      <div className="sticky bottom-0 -mx-6 -mb-6 rounded-b-2xl bg-base-2 px-6 pb-6 pt-4">
+      <div className="sticky bottom-0 -mx-6 -mb-5 rounded-b-2xl bg-base-2 px-6 pb-5 pt-4">
         <ErrorNote error={problem} action={fix ? { label: fix.label, run: () => navigate(settingsLink(fix.part)) } : draft.sendError ? undefined : { label: "Try now", run: leave }} className="mb-3" />
         <div className="flex items-center gap-3">
           {!sent && !confirming && !draft.sending && (
@@ -349,57 +413,6 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
         </div>
       </div>
     </Card>
-    <div className="grid gap-4">
-      {(figures.length > 0 || missing.length > 0 || cash) && (
-        <Card className="p-6">
-          <CardTitle>Numbers used</CardTitle>
-          <dl className="mt-3 space-y-2 text-sm">
-            {figures.map(([name, value]) => (
-              <div key={name} className="flex items-baseline justify-between gap-4">
-                <dt className="text-subtle">{name}</dt>
-                <dd className="tabular font-medium text-fg">{value}</dd>
-              </div>
-            ))}
-          </dl>
-          {cash && (
-            <label className="mt-4 flex w-fit cursor-pointer items-center gap-2 text-sm text-fg">
-              <input
-                type="checkbox"
-                checked={cashIn}
-                disabled={draft.sending}
-                onChange={(e) => {
-                  type({ body: e.target.checked ? withCash(body, cash) : withoutCash(body) });
-                  leave();
-                }}
-                className="h-4 w-4 accent-[rgb(var(--fg))] dark:[color-scheme:dark]"
-              />
-              Tell them cash and runway
-            </label>
-          )}
-          {missing.map((note) => (
-            <p key={note} className="mt-3 text-xs leading-relaxed text-subtle">
-              {note}
-            </p>
-          ))}
-        </Card>
-      )}
-      {heldBack.length > 0 && (
-        <Card className="p-6">
-          <CardTitle>Left out</CardTitle>
-          {heldBack.map((h) => (
-            <div key={h.title} className="mt-3 text-sm leading-relaxed">
-              <p className="text-fg">{h.title}</p>
-              <p className="text-xs text-subtle">
-                {h.who || "A customer"} still says it's broken.{" "}
-                <Link to={`/inbox?id=${encodeURIComponent(h.email_id)}`} className="hit text-muted underline underline-offset-4 hover:text-fg">
-                  Open the email
-                </Link>
-              </p>
-            </div>
-          ))}
-        </Card>
-      )}
-    </div>
-    </div>
+    </Columns>
   );
 }

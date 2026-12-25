@@ -174,7 +174,7 @@ export function CashTable({ base, plan, today }: { base: Forecast; plan: Forecas
   const cell = "py-1 pr-4 text-right tabular";
   return (
     <details className="mt-3 text-xs text-muted">
-      <summary className="w-fit cursor-pointer text-subtle hover:text-fg">Show as a table</summary>
+      <summary className="w-fit text-subtle transition-colors hover:text-fg active:opacity-60">Show as a table</summary>
       <div className="mt-2 max-h-64 overflow-y-auto" tabIndex={0} role="region" aria-label="Cash month by month, as a table">
         <table className="w-full">
           <thead>

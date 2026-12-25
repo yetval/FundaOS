@@ -33,7 +33,7 @@ export default function SignIn({ onDemo }: { onDemo: () => void }) {
         <h1 className="mb-8 text-3xl font-medium tracking-[-0.03em] text-fg">{create ? "Create your account" : "Sign in"}</h1>
         {withGoogle && (
           <>
-            <Button className="w-full py-2.5" loading={busy === "google"} disabled={busy !== null} onClick={() => void run("google", withGoogle)}>
+            <Button className="w-full h-10" loading={busy === "google"} disabled={busy !== null} onClick={() => void run("google", withGoogle)}>
               {busy !== "google" && <img src="/google-g.svg" alt="" className="h-4 w-4" />} Continue with Google
             </Button>
             <p className="my-4 text-center text-xs text-subtle">or</p>
@@ -54,7 +54,7 @@ export default function SignIn({ onDemo }: { onDemo: () => void }) {
             Password
             <input className={`${fieldClass} mt-1.5`} type="password" autoComplete={create ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
           </label>
-          <Button variant="primary" type="submit" className="py-2.5" loading={busy === "email"} disabled={busy !== null}>
+          <Button variant="primary" type="submit" className="h-10" loading={busy === "email"} disabled={busy !== null}>
             {create ? "Create account" : "Sign in"}
           </Button>
         </form>

@@ -34,7 +34,7 @@ export default function Notices() {
     return () => window.removeEventListener("keydown", onKey, true);
   }); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="pointer-events-none fixed bottom-[4.5rem] left-8 z-30 flex max-w-[22rem] flex-col items-start gap-2">
+    <div className="pointer-events-none fixed bottom-[4.5rem] left-[max(2rem,calc((100vw-1768px)/2))] z-30 flex max-w-[22rem] flex-col items-start gap-2">
       {notices.map((n) => (
         <div key={n.key} role={n.tone === "bad" ? "alert" : "status"} className={cn("appear pointer-events-auto flex max-w-full items-center gap-x-2.5 gap-y-1 rounded-lg border border-base bg-base-3 py-1.5 pl-3 pr-1.5 text-sm text-fg shadow-[0_12px_32px_-8px_rgba(0,0,0,0.5)]", !n.undo && "flex-wrap")}>
           {n.tone === "bad" && <TriangleAlert aria-hidden className="h-4 w-4 shrink-0 text-bad" />}

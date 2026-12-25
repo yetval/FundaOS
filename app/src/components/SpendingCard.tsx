@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Metrics } from "../lib/api";
 import { monthKey } from "../lib/runway";
 import { cn, money } from "../lib/utils";
-import { Card, CardTitle } from "./ui";
+import { Card } from "./ui";
 
 const HEIGHT = 132;
 const name = (month: string, style: "short" | "long" = "short") => {
@@ -27,9 +27,8 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
   const steady = trend === 0 && history.length >= 3;
 
   return (
-    <Card className="min-w-0 p-6">
-      <CardTitle>Spending</CardTitle>
-      <p className="mt-1 text-sm leading-relaxed text-muted">
+    <Card title="Spending">
+      <p className="text-sm text-muted">
         {money(m.monthly_expenses)} a month on average, over the last {days >= 89 ? "three months" : `${days} days`}.{" "}
         {trend === 0
           ? history.length < 3
@@ -38,7 +37,7 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
           : `${trend > 0 ? "Rising" : "Falling"} by about ${Math.abs(trend)}% a month, so the forecast goes to ${money(last.out)} by ${name(last.month, "long")} and stays there.`}
       </p>
       {notes.map((note) => (
-        <p key={note} className="mt-1 text-sm leading-relaxed text-muted">
+        <p key={note} className="mt-1 text-sm text-muted">
           {note}
         </p>
       ))}
@@ -86,7 +85,7 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
           </span>
         ))}
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-subtle">From Mercury, without transfers between your own accounts.</p>
+      <p className="mt-3 text-xs text-subtle">From Mercury, without transfers between your own accounts.</p>
         </>
       )}
     </Card>

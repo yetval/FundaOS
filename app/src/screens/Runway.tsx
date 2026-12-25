@@ -4,7 +4,9 @@ import { useLocation, useNavigate } from "react-router-dom";
 import AmountField from "../components/AmountField";
 import CashChart, { CashTable } from "../components/CashChart";
 import SpendingCard from "../components/SpendingCard";
-import { Bone, Button, Card, CardTitle, ErrorNote, PageHeader } from "../components/ui";
+import { Columns, Page } from "../components/page";
+import { Skeleton } from "../components/rows";
+import { Bone, Button, Card, ErrorNote, IconButton, smallFieldClass, TextButton } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { api, ApiError, isOffline } from "../lib/api";
 import { useApp } from "../lib/app";
@@ -42,8 +44,6 @@ import { useRaise } from "../workspace/panels/RolePanels";
 import { UNDO_MS } from "../workspace/undo";
 import SubTabs from "../components/SubTabs";
 import { MONEY } from "../lib/nav";
-
-const field = "h-8 rounded-md border border-edge bg-transparent px-2 text-sm text-fg placeholder:text-subtle disabled:opacity-50";
 
 /** The saved plan. Edits show at once and save themselves. */
 function usePlan() {
@@ -107,7 +107,7 @@ function Percent({ value, onChange, disabled }: { value: number | null; onChange
       inputMode="decimal"
       placeholder="0"
       aria-label="Monthly revenue growth in percent"
-      className={cn(field, "tabular w-16 text-right")}
+      className={cn(smallFieldClass, "tabular w-16 text-right")}
     />
   );
 }
@@ -116,7 +116,7 @@ function Month({ value, onChange, label, today }: { value: string; onChange: (mo
   const months = Array.from({ length: 36 }, (_, i) => monthKey(today, i));
   if (!months.includes(value)) months.push(value);
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} className={cn(field, "min-w-0 flex-1")}>
+    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} className={cn(smallFieldClass, "w-auto min-w-0 flex-1")}>
       {months.sort().map((key) => {
         const [year, month] = key.split("-").map(Number);
         const name = new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "short", year: "numeric" });
@@ -142,7 +142,7 @@ function Figure({ label, forecast: f, months, today, mark }: { label: string; fo
         <span className={cn("h-0.5 w-4 rounded-full", mark)} />
         {label}
       </div>
-      <div className={cn("tabular mt-1 text-3xl font-medium leading-tight tracking-[-0.03em]", low ? "text-bad" : "text-fg")}>{months}</div>
+      <div className={cn("tabular mt-1 text-3xl font-medium tracking-[-0.03em]", low ? "text-bad" : "text-fg")}>{months}</div>
       <div className="mt-0.5 text-sm text-muted">{untilText(f, today)}</div>
     </div>
   );
@@ -191,38 +191,58 @@ export default function Runway() {
   const m = metrics.data;
   const now = m && startingPoint(m);
 
+  const bar = {
+    title: "Runway",
+    left: <SubTabs of={MONEY} />,
+    status: (
+      <>
+        <span role="status">{saveError ? "" : state === "saving" ? "Saving… " : state === "saved" ? "Saved. " : ""}</span>
+        {m && runwaySource(m, me?.server?.demo_mode)}
+      </>
+    ),
+  };
+
   if (!m || !plan) {
     const error = metrics.error ?? loadError;
     return (
-      <div>
-        <PageHeader title="Money" beside={<SubTabs of={MONEY} />} />
-        {error ? (
-          <div className="mx-8 max-w-xl">
-            <ErrorNote error={isOffline(error) ? "Your runway shows up here when the server is back." : error} action={{ label: "Try again", run: () => void Promise.all([metrics.reload(), reload()]) }} />
-          </div>
-        ) : (
-          <div className="appear-late mx-8 space-y-4" aria-busy="true" aria-label="Loading">
-            <Bone className="h-8 w-40" />
-            <Bone className="h-64 w-full rounded-lg" />
-          </div>
-        )}
-      </div>
+      <Page {...bar}>
+        <Columns keep side={<Card title="Your plan">{!error && <Skeleton row="pair" count={6} label="Loading your plan" />}</Card>}>
+          <Card title="Cash over time">
+            {error ? (
+              <ErrorNote error={isOffline(error) ? "Your runway shows up here when the server is back." : error} action={{ label: "Try again", run: () => void Promise.all([metrics.reload(), reload()]) }} />
+            ) : (
+              <>
+                <Skeleton row="figure" count={1} label="Loading your cash" />
+                <Bone className="appear-late mt-5 h-72 rounded-lg" />
+              </>
+            )}
+          </Card>
+        </Columns>
+      </Page>
     );
   }
   if (!now) {
     return (
-      <div>
-        <PageHeader title="Money" beside={<SubTabs of={MONEY} />} />
-        <div className="mx-8 max-w-md">
-          <p className="mb-4 text-sm leading-relaxed text-muted">Needs your cash and what you spend in a month. Mercury fills in both.</p>
-          <div className="flex gap-2">
-            <Button variant="primary" onClick={() => navigate(settingsLink("mercury"))}>
-              Link Mercury
-            </Button>
-            <Button onClick={() => navigate(settingsLink("company"))}>Type them in</Button>
-          </div>
-        </div>
-      </div>
+      <Page {...bar} status={null}>
+        <Columns
+          keep
+          side={
+            <Card title="Your plan">
+              <p className="text-sm text-subtle">Then try hires, growth, a one-off cost or a raise here, and see how long the cash lasts.</p>
+            </Card>
+          }
+        >
+          <Card title="Cash over time">
+            <p className="mb-4 text-sm text-muted">Needs your cash and what you spend in a month. Mercury fills in both.</p>
+            <div className="flex gap-2">
+              <Button variant="primary" onClick={() => navigate(settingsLink("mercury"))}>
+                Link Mercury
+              </Button>
+              <Button onClick={() => navigate(settingsLink("company"))}>Type them in</Button>
+            </div>
+          </Card>
+        </Columns>
+      </Page>
     );
   }
 
@@ -239,20 +259,162 @@ export default function Runway() {
   const useTarget = () => change({ ...plan, raise: { month: monthsAhead(raise.month, today) < 0 ? monthKey(today, 6) : raise.month, amount: target! } });
 
   return (
-    <div className="pb-10">
-      <PageHeader
-        title="Money"
-        beside={<SubTabs of={MONEY} />}
-        subtitle={runwaySource(m, me?.server?.demo_mode)}
-        actions={
-          <span role="status" className="text-xs text-subtle">
-            {saveError ? "" : state === "saving" ? "Saving…" : state === "saved" ? "Saved" : ""}
-          </span>
+    <Page {...bar}>
+      <Columns
+        keep
+        side={
+          <Card title="Your plan">
+            {offer && (
+              <div role="status" className="mt-3 rounded-lg bg-base-3 p-3 text-sm text-fg">
+                Add the {offer.length === 1 ? "hire" : `${offer.length} hires`} you tried on Home?
+                <div className="mt-2.5 flex gap-2">
+                  <Button
+                    className="bg-base-4"
+                    disabled={plan.hires.length + offer.length > MAX_HIRES}
+                    onClick={() => {
+                      change({ ...plan, hires: [...plan.hires, ...offer] });
+                      setOffer(null);
+                    }}
+                  >
+                    Add {offer.length === 1 ? "it" : "them"}
+                  </Button>
+                  <Button variant="ghost" onClick={() => setOffer(null)}>
+                    Leave out
+                  </Button>
+                </div>
+              </div>
+            )}
+            {saveError && (
+              <ErrorNote
+                error={
+                  isOffline(saveError)
+                    ? "Not saved yet. It saves when the server is back."
+                    : saveError instanceof ApiError && saveError.status === 422
+                      ? "Not saved. Something in the plan is more than it can hold."
+                      : `Not saved yet. ${saveError.message}`
+                }
+                action={{ label: "Try again", run: save }}
+                className="mt-3"
+              />
+            )}
+
+            <section ref={hiresRef} aria-label="Hires">
+              <h3 className="text-sm font-medium text-fg">Hires</h3>
+              {plan.hires.map((h, i) => {
+                const set = (patch: Partial<typeof h>) => change({ ...plan, hires: plan.hires.map((o) => (o.id === h.id ? { ...o, ...patch } : o)) });
+                const who = h.name || `hire ${i + 1}`;
+                return (
+                  <div key={h.id} className="mt-2 pb-2">
+                    <div className="flex gap-2">
+                      <input
+                        autoFocus={h.id === added}
+                        value={h.name}
+                        maxLength={80}
+                        onChange={(e) => set({ name: e.target.value })}
+                        placeholder={`Hire ${i + 1}`}
+                        aria-label={`Name or role of hire ${i + 1}`}
+                        className={cn(smallFieldClass, "w-auto min-w-0 flex-1")}
+                      />
+                      <IconButton
+                        label={`Remove ${who}`}
+                        title="Remove"
+                        onClick={() => {
+                          change({ ...plan, hires: plan.hires.filter((o) => o.id !== h.id) });
+                          setRemoved({ hire: h, at: i });
+                          hiresRef.current?.querySelector<HTMLElement>("[data-add]")?.focus();
+                        }}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </IconButton>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted">
+                      <Month value={h.start} onChange={(start) => set({ start })} label={`Start month for ${who}`} today={today} />
+                      <AmountField value={h.monthly} onChange={(monthly) => set({ monthly })} label={`Monthly cost of ${who}`} max={MAX_MONTHLY} className="min-w-24" />
+                      / mo
+                    </div>
+                    <Effect text={effect({ hire: h.id })} />
+                  </div>
+                );
+              })}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-ml-2.5 mt-1"
+                data-add
+                disabled={plan.hires.length >= MAX_HIRES}
+                onClick={() => {
+                  const id = crypto.randomUUID();
+                  setAdded(id);
+                  change({ ...plan, hires: [...plan.hires, { id, name: "", start: monthKey(today, 1), monthly: HIRE_COST }] });
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" /> Add a hire
+              </Button>
+              {plan.hires.length >= MAX_HIRES && <p className="text-xs text-subtle">{MAX_HIRES} hires is the most.</p>}
+            </section>
+
+            <section className="mt-4">
+              <h3 className="text-sm font-medium text-fg">Revenue growth</h3>
+              <div className="mt-1.5 flex items-center gap-2 text-sm text-muted">
+                <Percent value={plan.growth_pct} onChange={(growth_pct) => change({ ...plan, growth_pct })} disabled={!now.mrr} />% a month
+              </div>
+              {now.mrr ? (
+                <Effect text={effect("growth_pct") ?? `On top of ${money(now.mrr, m.currency)} MRR.`} />
+              ) : m.connected ? (
+                <Effect text="No revenue yet." />
+              ) : (
+                <TextButton onClick={() => navigate(settingsLink("stripe"))} className="mt-1.5 text-xs">
+                  Link Stripe to plan growth
+                </TextButton>
+              )}
+            </section>
+
+            <section className="mt-4">
+              <h3 className="text-sm font-medium text-fg">One-off cost</h3>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <Month value={oneOff.month} onChange={(month) => change({ ...plan, one_off: { ...oneOff, month } })} label="Month of the one-off cost" today={today} />
+                <AmountField value={oneOff.amount} onChange={(amount) => change({ ...plan, one_off: { ...oneOff, amount } })} label="One-off cost" max={MAX_ONCE} className="min-w-32" />
+              </div>
+              <Effect text={effect("one_off")} />
+            </section>
+
+            <section className="mt-4">
+              <h3 className="text-sm font-medium text-fg">Raise</h3>
+              {!raise.amount && !round.data && !round.error ? (
+                <Bone className="mt-3 w-2/3" />
+              ) : !raise.amount && target ? (
+                <>
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-sm text-muted">
+                    <span className="tabular">
+                      {money(target)}
+                      {round.data!.round.value && ` ${round.data!.round.value}`}
+                    </span>
+                    <Button size="sm" onClick={useTarget} aria-label={`Add the ${money(target)} round to the plan`}>
+                      Add
+                    </Button>
+                  </div>
+                  <Effect text="Not in the bank, so not counted." />
+                </>
+              ) : (
+                <>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <Month value={raise.month} onChange={(month) => change({ ...plan, raise: { ...raise, month } })} label="Month the raise arrives" today={today} />
+                    <AmountField value={raise.amount} onChange={(amount) => change({ ...plan, raise: { ...raise, amount } })} label="Amount raised" max={MAX_ONCE} className="min-w-32" />
+                  </div>
+                  <Effect text={effect("raise")} />
+                  {raise.amount > 0 && raise.amount === target && round.data!.committed > 0 && <Effect text="Take off what's already in the bank." />}
+                  {raise.amount > 0 && target && raise.amount !== target && (
+                    <TextButton onClick={useTarget} className="mt-1.5 text-xs">
+                      Use the {money(target)} target
+                    </TextButton>
+                  )}
+                </>
+              )}
+            </section>
+          </Card>
         }
-      />
-      <div className="mx-8 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="grid min-w-0 gap-4">
-        <Card className="min-w-0 p-6">
+      >
+        <Card title="Cash over time">
           <div className="mb-5 flex flex-wrap gap-x-12 gap-y-4">
             <Figure label="Today's path" forecast={base} months={baseMonths} today={today} mark={next ? "bg-subtle" : "bg-fg"} />
             {next && <Figure label={planLabel(plan, today)} forecast={next} months={forecastText(next)} today={today} mark="bg-fg" />}
@@ -265,178 +427,26 @@ export default function Runway() {
               <CashTable base={base} plan={next} today={today} />
             </>
           )}
-          <p className="mt-3 max-w-[80ch] text-xs leading-relaxed text-subtle">
+          <p className="mt-3 max-w-[80ch] text-xs text-subtle">
             From {money(now.cash)} and {now.burn > 0 ? `${money(now.burn)} net burn a month` : "money in that covers money out"}. {now.extra ? "Spending follows its trend for six months. " : ""}Changes start on the 1st.
           </p>
           {m.cash_source === "manual" && (
-            <p className="mt-2 text-xs leading-relaxed text-subtle">
-              <button onClick={() => navigate(settingsLink("mercury"))} className="text-muted underline underline-offset-4 hover:text-fg">
+            <p className="mt-2 text-xs text-subtle">
+              <TextButton onClick={() => navigate(settingsLink("mercury"))}>
                 Link Mercury
-              </button>{" "}
+              </TextButton>{" "}
               to use what you really spend, or{" "}
-              <button onClick={() => navigate(settingsLink("company"))} className="text-muted underline underline-offset-4 hover:text-fg">
+              <TextButton onClick={() => navigate(settingsLink("company"))}>
                 update your numbers
-              </button>
+              </TextButton>
               .
             </p>
           )}
         </Card>
         <SpendingCard metrics={m} />
-        </div>
-
-        <Card className="p-6">
-          <CardTitle>Your plan</CardTitle>
-          {offer && (
-            <div role="status" className="mt-3 rounded-lg bg-base-3 p-3 text-sm text-fg">
-              Add the {offer.length === 1 ? "hire" : `${offer.length} hires`} you tried on Home?
-              <div className="mt-2.5 flex gap-2">
-                <Button
-                  className="bg-base-4"
-                  disabled={plan.hires.length + offer.length > MAX_HIRES}
-                  onClick={() => {
-                    change({ ...plan, hires: [...plan.hires, ...offer] });
-                    setOffer(null);
-                  }}
-                >
-                  Add {offer.length === 1 ? "it" : "them"}
-                </Button>
-                <Button variant="ghost" onClick={() => setOffer(null)}>
-                  Leave out
-                </Button>
-              </div>
-            </div>
-          )}
-          {saveError && (
-            <ErrorNote
-              error={
-                isOffline(saveError)
-                  ? "Not saved yet. It saves when the server is back."
-                  : saveError instanceof ApiError && saveError.status === 422
-                    ? "Not saved. Something in the plan is more than it can hold."
-                    : `Not saved yet. ${saveError.message}`
-              }
-              action={{ label: "Try again", run: save }}
-              className="mt-3"
-            />
-          )}
-
-          <section ref={hiresRef} className="mt-4" aria-label="Hires">
-            <h3 className="text-sm font-medium text-fg">Hires</h3>
-            {plan.hires.map((h, i) => {
-              const set = (patch: Partial<typeof h>) => change({ ...plan, hires: plan.hires.map((o) => (o.id === h.id ? { ...o, ...patch } : o)) });
-              const who = h.name || `hire ${i + 1}`;
-              return (
-                <div key={h.id} className="mt-2 border-b border-base pb-3">
-                  <div className="flex gap-2">
-                    <input
-                      autoFocus={h.id === added}
-                      value={h.name}
-                      maxLength={80}
-                      onChange={(e) => set({ name: e.target.value })}
-                      placeholder={`Hire ${i + 1}`}
-                      aria-label={`Name or role of hire ${i + 1}`}
-                      className={cn(field, "min-w-0 flex-1")}
-                    />
-                    <button
-                      onClick={() => {
-                        change({ ...plan, hires: plan.hires.filter((o) => o.id !== h.id) });
-                        setRemoved({ hire: h, at: i });
-                        hiresRef.current?.querySelector<HTMLElement>("[data-add]")?.focus();
-                      }}
-                      aria-label={`Remove ${who}`}
-                      title="Remove"
-                      className="rounded-md px-1.5 text-subtle hover:bg-base-3 hover:text-fg"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted">
-                    <Month value={h.start} onChange={(start) => set({ start })} label={`Start month for ${who}`} today={today} />
-                    <AmountField value={h.monthly} onChange={(monthly) => set({ monthly })} label={`Monthly cost of ${who}`} max={MAX_MONTHLY} className="min-w-24" />
-                    / mo
-                  </div>
-                  <Effect text={effect({ hire: h.id })} />
-                </div>
-              );
-            })}
-            <Button
-              variant="ghost"
-              className="-ml-2 mt-1.5 px-2"
-              data-add
-              disabled={plan.hires.length >= MAX_HIRES}
-              onClick={() => {
-                const id = crypto.randomUUID();
-                setAdded(id);
-                change({ ...plan, hires: [...plan.hires, { id, name: "", start: monthKey(today, 1), monthly: HIRE_COST }] });
-              }}
-            >
-              <Plus className="h-3.5 w-3.5" /> Add a hire
-            </Button>
-            {plan.hires.length >= MAX_HIRES && <p className="text-xs text-subtle">{MAX_HIRES} hires is the most.</p>}
-          </section>
-
-          <section className="mt-4">
-            <h3 className="text-sm font-medium text-fg">Revenue growth</h3>
-            <div className="mt-1.5 flex items-center gap-2 text-sm text-muted">
-              <Percent value={plan.growth_pct} onChange={(growth_pct) => change({ ...plan, growth_pct })} disabled={!now.mrr} />% a month
-            </div>
-            {now.mrr ? (
-              <Effect text={effect("growth_pct") ?? `On top of ${money(now.mrr, m.currency)} MRR.`} />
-            ) : m.connected ? (
-              <Effect text="No revenue yet." />
-            ) : (
-              <button onClick={() => navigate(settingsLink("stripe"))} className="mt-1.5 text-xs text-muted underline underline-offset-4 hover:text-fg">
-                Link Stripe to plan growth
-              </button>
-            )}
-          </section>
-
-          <section className="mt-4">
-            <h3 className="text-sm font-medium text-fg">One-off cost</h3>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2">
-              <Month value={oneOff.month} onChange={(month) => change({ ...plan, one_off: { ...oneOff, month } })} label="Month of the one-off cost" today={today} />
-              <AmountField value={oneOff.amount} onChange={(amount) => change({ ...plan, one_off: { ...oneOff, amount } })} label="One-off cost" max={MAX_ONCE} className="min-w-32" />
-            </div>
-            <Effect text={effect("one_off")} />
-          </section>
-
-          <section className="mt-4">
-            <h3 className="text-sm font-medium text-fg">Raise</h3>
-            {!raise.amount && !round.data && !round.error ? (
-              <Bone className="mt-3 w-2/3" />
-            ) : !raise.amount && target ? (
-              <>
-                <div className="mt-1.5 flex items-center justify-between gap-2 text-sm text-muted">
-                  <span className="tabular">
-                    {money(target)}
-                    {round.data!.round.value && ` ${round.data!.round.value}`}
-                  </span>
-                  <Button onClick={useTarget} aria-label={`Add the ${money(target)} round to the plan`}>
-                    Add
-                  </Button>
-                </div>
-                <Effect text="Not in the bank, so not counted." />
-              </>
-            ) : (
-              <>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                  <Month value={raise.month} onChange={(month) => change({ ...plan, raise: { ...raise, month } })} label="Month the raise arrives" today={today} />
-                  <AmountField value={raise.amount} onChange={(amount) => change({ ...plan, raise: { ...raise, amount } })} label="Amount raised" max={MAX_ONCE} className="min-w-32" />
-                </div>
-                <Effect text={effect("raise")} />
-                {raise.amount > 0 && raise.amount === target && round.data!.committed > 0 && <Effect text="Take off what's already in the bank." />}
-                {raise.amount > 0 && target && raise.amount !== target && (
-                  <button onClick={useTarget} className="hit mt-1.5 text-xs text-muted underline underline-offset-4 hover:text-fg">
-                    Use the {money(target)} target
-                  </button>
-                )}
-              </>
-            )}
-          </section>
-        </Card>
-      </div>
+      </Columns>
       <UndoToast label={removed && `${removed.hire.name || "Hire"} removed`} onUndo={putBack} />
-    </div>
+    </Page>
   );
 }
 

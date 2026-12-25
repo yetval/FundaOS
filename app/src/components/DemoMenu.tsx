@@ -4,6 +4,7 @@ import { useApp } from "../lib/app";
 import { ownName, restartDemo } from "../lib/demo";
 import { leave, localServer } from "../lib/server";
 import { cn } from "../lib/utils";
+import { menuClass, MenuItem } from "./ui";
 
 /** Says that this is the demo, and starts it over, any number of times. */
 export default function DemoMenu() {
@@ -55,24 +56,23 @@ export default function DemoMenu() {
         aria-haspopup="menu"
         aria-expanded={open}
         title="Made-up data. Nothing is sent."
-        className="mr-1 flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-base-3 px-2 py-1 text-xs font-medium text-muted transition-colors duration-150 hover:bg-base-4 hover:text-fg"
+        className="press-fill flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-sm text-muted transition-colors hover:bg-base-3 hover:text-fg"
       >
         {name && <span className="max-w-36 truncate text-fg">{name}</span>}
         Demo
       </button>
       {open && (
-        <div role="menu" aria-label="Demo" aria-describedby="demo-clears" className="appear absolute right-0 top-full z-30 mt-2 w-60 rounded-xl bg-base-3 p-1.5 shadow-[0_18px_50px_-12px_rgb(0_0_0/0.6)]">
+        <div role="menu" aria-label="Demo" aria-describedby="demo-clears" className={cn(menuClass, "absolute right-0 top-full z-30 mt-1 w-60")}>
           {items.map(({ label, icon: Icon, run: work }) => (
-            <button
+            <MenuItem
               key={label}
               role="menuitem"
               tabIndex={-1}
               disabled={busy}
               onClick={() => void run(work)}
-              className={cn("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-fg -outline-offset-2 hover:bg-base-4 focus:bg-base-4", busy && "opacity-60")}
             >
               <Icon aria-hidden className="h-4 w-4 text-subtle" strokeWidth={1.75} /> {label}
-            </button>
+            </MenuItem>
           ))}
           <p id="demo-clears" className="px-2.5 pb-1.5 pt-2 text-xs leading-relaxed text-subtle">
             Starting over clears sent replies, boards and the hire plan.

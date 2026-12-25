@@ -5,12 +5,14 @@ import { useNavigate } from "react-router-dom";
 import { AiAccess, AiLoading, ModelPicker, useAi } from "../components/AiModels";
 import AppPicker from "../components/AppPicker";
 import LinkApps, { useApps } from "../components/LinkApps";
-import { Brand, Button, ErrorNote, fieldClass, pickClass, Spinner } from "../components/ui";
+import { Skeleton } from "../components/rows";
+import { areaClass, Brand, Button, ErrorNote, fieldClass, pickClass, TextButton } from "../components/ui";
 import { api, type BusinessType, type Metrics, type Role } from "../lib/api";
 import { useApp } from "../lib/app";
 import { restartDemo } from "../lib/demo";
 import { EMPTY_PLAN, forecast, forecastText, monthsText, runwaySource, startingPoint, untilText } from "../lib/runway";
 import { usingLocal } from "../lib/server";
+import { OPEN } from "../lib/motion";
 import { cn, money, parseAmount, parseEmails } from "../lib/utils";
 import { BUSINESS_TYPES } from "../workspace/catalog";
 import { roleOf, ROLES } from "../workspace/roles";
@@ -33,7 +35,7 @@ function Field({ label, children, hint }: { label: string; children: React.React
 }
 
 const input = fieldClass;
-const choice = (on: boolean) => cn("rounded-lg px-3 py-2.5 text-left transition-colors", pickClass(on), !on && "bg-base-2 hover:bg-base-3");
+const choice = (on: boolean) => cn("press-fill flex flex-col rounded-lg px-3 py-2.5 text-left transition-colors", pickClass(on), !on && "bg-base-2 hover:bg-base-3");
 
 /** For a step without a field of its own to start in. Kept outside, so it only runs when the step opens. */
 const startHere = (el: HTMLElement | null) => el?.focus();
@@ -160,22 +162,21 @@ export default function Onboarding() {
     setStep((s) => Math.max(0, s - 1));
   }
 
-  const wide = at === "Apps" || at === "Link" || at === "AI models" || at === "Business";
   const next = last ? "done" : step + 1;
 
   return (
     <div className="flex h-full bg-base px-6">
       {/* The same size on every step, so the buttons stay where they are. A long step scrolls inside. */}
-      <div className="m-auto flex h-full max-h-[47rem] w-full max-w-2xl flex-col py-8">
+      <div className="m-auto flex h-full max-h-[47rem] w-full max-w-[640px] flex-col py-8">
         <div className="mb-8 flex items-center gap-2">
           <Brand />
           {!again && demo && me && (
-            <Button variant="ghost" className="ml-auto" disabled={busy} onClick={() => void restartDemo(me, false).catch(setError)}>
+            <Button variant="ghost" className="-mr-3 ml-auto" disabled={busy} onClick={() => void restartDemo(me, false).catch(setError)}>
               Use the sample company
             </Button>
           )}
           {again && (
-            <Button variant="ghost" className="ml-auto" onClick={() => navigate("/")}>
+            <Button variant="ghost" className="-mr-3 ml-auto" onClick={() => navigate("/")}>
               <X className="h-3.5 w-3.5" /> Close setup
             </Button>
           )}
@@ -184,7 +185,7 @@ export default function Onboarding() {
           {steps.map((s, i) => {
             const bar = cn("block h-1 rounded-full", i <= step ? "bg-fg" : "bg-base-3");
             return again ? (
-              <button key={s} type="button" onClick={() => i !== step && void go(i)} aria-current={i === step ? "step" : undefined} className="group min-w-0 flex-1 text-left">
+              <button key={s} type="button" onClick={() => i !== step && void go(i)} aria-current={i === step ? "step" : undefined} className="group min-w-0 flex-1 text-left transition-opacity active:opacity-60">
                 <span className={bar} />
                 <span className={cn("mt-1.5 block truncate text-2xs", i === step ? "text-fg" : "text-subtle group-hover:text-fg")}>{s}</span>
               </button>
@@ -198,7 +199,7 @@ export default function Onboarding() {
         </div>
         <div className="-mx-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2">
           {/* The old step leaves at once, or someone who types fast would still be typing in it. */}
-          <motion.div key={step} initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.15 }} className={cn("space-y-5", !wide && "max-w-lg")} onKeyDown={onEnter}>
+          <motion.div key={step} initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} transition={OPEN} className="space-y-5" onKeyDown={onEnter}>
             {at === "You" && (
               <>
                 <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">{demo && !again ? "Set up a company." : "Let's set up FundaOS."}</h1>
@@ -217,7 +218,7 @@ export default function Onboarding() {
                     {ROLES.map((r, i) => (
                       <button key={r.id} id={i ? undefined : "setup-role"} type="button" onClick={() => { setRole(r.id); setError(null); }} aria-pressed={role === r.id} className={choice(role === r.id)}>
                         <div className="text-sm font-medium text-fg">{r.name}</div>
-                        <div className="mt-0.5 text-xs leading-snug text-muted">{r.blurb}</div>
+                        <div className="mt-0.5 text-xs text-muted">{r.blurb}</div>
                       </button>
                     ))}
                   </div>
@@ -234,7 +235,7 @@ export default function Onboarding() {
                   {BUSINESS_TYPES.map((b) => (
                     <button key={b.id} onClick={() => { setBusiness(b.id); setError(null); }} aria-pressed={business === b.id} className={choice(business === b.id)}>
                       <div className="text-sm font-medium text-fg">{b.name}</div>
-                      <div className="mt-0.5 text-xs leading-snug text-muted">{b.blurb}</div>
+                      <div className="mt-0.5 text-xs text-muted">{b.blurb}</div>
                     </button>
                   ))}
                 </div>
@@ -296,7 +297,7 @@ export default function Onboarding() {
               <>
                 <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">Who gets your investor update?</h1>
                 <Field label="Investor emails" hint="Leave empty to skip.">
-                  <textarea className={input} rows={3} value={investors} onChange={(e) => setInvestors(e.target.value)} autoFocus />
+                  <textarea className={cn(areaClass, "block")} rows={3} value={investors} onChange={(e) => setInvestors(e.target.value)} autoFocus />
                 </Field>
               </>
             )}
@@ -304,7 +305,7 @@ export default function Onboarding() {
         </div>
         <ErrorNote error={error} className="mt-4" />
         <div className="mt-6 flex items-center gap-2">
-          <Button variant="ghost" className="mr-auto" onClick={back} disabled={step === 0 || busy}>
+          <Button variant="ghost" className="-ml-3 mr-auto" onClick={back} disabled={step === 0 || busy}>
             Back
           </Button>
           {!again && step > 0 && !last && (
@@ -322,7 +323,7 @@ export default function Onboarding() {
 }
 
 function Loading({ error, retry }: { error: Error | null; retry: () => unknown }) {
-  return error ? <ErrorNote error={error} action={{ label: "Try again", run: () => void retry() }} /> : <Spinner />;
+  return error ? <ErrorNote error={error} action={{ label: "Try again", run: () => void retry() }} /> : <Skeleton row="entity" count={5} mark label="Loading your apps" />;
 }
 
 function fromTyped(cash: string, expenses: string, mrr: number | null, today: Date) {
@@ -370,7 +371,7 @@ function Money({ sample, cash, setCash, expenses, setExpenses, toLink }: { sampl
   }, []);
   const today = useMemo(() => new Date(), []);
   const typed = useMemo(() => fromTyped(cash, expenses, metrics?.mrr ?? null, today), [cash, expenses, metrics, today]);
-  if (!loaded) return <Spinner />;
+  if (!loaded) return <Skeleton row="figure" count={2} label="Loading your numbers" />;
   if (metrics?.cash_source === "mercury") {
     return (
       <>
@@ -388,9 +389,9 @@ function Money({ sample, cash, setCash, expenses, setExpenses, toLink }: { sampl
       <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">How long will your cash last?</h1>
       <p className="text-sm text-muted">
         With Mercury,{" "}
-        <button type="button" onClick={toLink} className="hit text-fg underline underline-offset-4">
+        <TextButton onClick={toLink} className="text-fg">
           skip this and link it
-        </button>
+        </TextButton>
         . Runway then follows what you really spend. With another bank, type two numbers. Leave both empty to skip.
       </p>
       <Field label="Cash in the bank (USD)">

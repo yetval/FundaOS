@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAsync } from "../../lib/useAsync";
-import { Button } from "../../components/ui";
+import { Button, fieldClass } from "../../components/ui";
 import { cn } from "../../lib/utils";
 import { AGENTS, installed } from "../agents";
 import { isDesktop } from "../catalog";
@@ -117,7 +117,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
           )
         )}
         {status === "running" && !leaving && (
-          <button type="button" onClick={() => void terminals.stop(panel.id)} title="Stop" aria-label="Stop" className="rounded p-1 hover:bg-base-3 hover:text-fg">
+          <button type="button" onClick={() => void terminals.stop(panel.id)} title="Stop" aria-label="Stop" className="press-icon -my-1 flex h-7 w-7 items-center justify-center rounded-lg transition-[color,background-color,scale] hover:bg-base-3 hover:text-fg">
             <Square className="h-3 w-3" />
           </button>
         )}
@@ -180,7 +180,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                         key={p.id}
                         onClick={() => launch(p.id, p.command)}
                         className={cn(
-                          "flex items-center gap-1.5 rounded-lg bg-base-3 px-3 py-1.5 text-sm text-fg transition-colors duration-150 hover:bg-base-4",
+                          "press flex h-8 items-center gap-1.5 rounded-lg bg-base-3 px-3 text-sm text-fg transition-[background-color,opacity,scale] hover:bg-base-4",
                           p.id === "claude" && "bg-fg text-bg hover:bg-fg hover:opacity-90",
                         )}
                       >
@@ -200,13 +200,13 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                       onChange={(e) => setCustom(e.target.value)}
                       placeholder="Or a command, like npm run dev"
                       aria-label="Command"
-                      className="min-w-0 flex-1 rounded-lg border border-edge bg-transparent px-3 py-1.5 font-mono text-xs text-fg placeholder:text-subtle"
+                      className={cn(fieldClass, "min-w-0 flex-1 font-mono text-xs")}
                     />
-                    <button type="submit" disabled={!custom.trim()} className="rounded-lg bg-base-3 px-3 text-xs font-medium text-fg hover:bg-base-4 disabled:opacity-40">
+                    <button type="submit" disabled={!custom.trim()} className="press h-8 rounded-lg bg-base-3 px-3 text-xs font-medium text-fg transition-[background-color,opacity,scale] hover:bg-base-4 disabled:opacity-40">
                       Run
                     </button>
                   </form>
-                  <label className="flex w-full max-w-sm items-center gap-2 rounded-lg border border-edge bg-transparent px-3 py-1.5 ring-[rgb(var(--ring))] focus-within:ring-1">
+                  <label className="flex w-full h-8 max-w-sm items-center gap-2 rounded-lg border border-edge bg-transparent px-3 ring-[rgb(var(--ring))] focus-within:ring-1">
                     <FolderOpen className="h-3.5 w-3.5 shrink-0 text-subtle" />
                     <input
                       value={cwd}
