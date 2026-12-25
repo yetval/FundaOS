@@ -274,10 +274,6 @@ async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
     return update
 
 
-def is_sending(update: InvestorUpdate) -> bool:
-    return sending.state(update) == "sending"
-
-
 async def send(db: AsyncSession, user: User, update: InvestorUpdate, again: bool | None = None) -> InvestorUpdate:
     """`again` as in inbox.send."""
     with sending.only(update, busy="This update is already being sent"):

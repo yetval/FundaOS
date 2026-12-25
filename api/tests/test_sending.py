@@ -233,6 +233,8 @@ def test_what_went_out_and_couldnt_be_saved_is_never_called_not_sent(mail, gmail
     assert answer.status_code == 500 and answer.json() == {"detail": "It went out, but FundaOS couldn't write that down.", "code": "sent_not_saved"}
     assert not mail.read().sent and mail.read().send["state"] == "went_out"
     assert mail.send("Second", again=True).status_code == 409 and given == ["First"]
+    if mail.kind == "update":  # it is out, so it can't be changed or thrown away any more
+        assert mail.c.delete(f"/updates/{mail.id}", headers=AUTH).status_code == 409 and mail.read().text == "First"
     assert mail.post("went-out").status_code == 500  # the database is still away
     assert mail.read().send["state"] == "went_out"
     assert mail.post("went-out").status_code == 200

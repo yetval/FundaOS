@@ -138,6 +138,9 @@ export const isFollowUp = (e: Pick<EmailFull, "promise">) => Boolean(e.promise?.
 /** Where the text being written in an email is saved. */
 export const replyKey = (e: Pick<EmailFull, "id" | "promise">) => (isFollowUp(e) ? `${FOLLOW_UP}${e.promise!.id}` : e.id);
 
+/** What isn't settled about the reply that is written there now. */
+export const markOf = (e: Pick<EmailFull, "send" | "promise">) => (isFollowUp(e) ? e.promise!.send : e.send) ?? null;
+
 /** The text being written in an email. A follow-up starts from the reply that never went out, when there is one. */
 export function replyIn(e: EmailFull): Typed {
   if (isFollowUp(e) && e.promise!.draft !== null) return { text: e.promise!.draft, sources: e.promise!.draft_sources };

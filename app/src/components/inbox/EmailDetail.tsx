@@ -4,13 +4,13 @@ import { api, isOffline, type EmailFull, type EmailSummary } from "../../lib/api
 import { useApp } from "../../lib/app";
 import { useKnown } from "../../lib/known";
 import { factsFor, looksLikeBug, reportsBug } from "../../lib/day";
-import { autosaveIn, draftLabels, sourcesAfter } from "../../lib/drafts";
-import { dropDraft, fetchEmail, isFollowUp, keepEmail, peekEmail, placeOf, replaced, replyIn, replyKey, saveDraft, settleDraft, useDraftState, useKept, withReply, type Place } from "../../lib/inbox";
+import { autosaveIn, draftLabels, NOT_SAVED, sourcesAfter } from "../../lib/drafts";
+import { dropDraft, fetchEmail, isFollowUp, keepEmail, markOf, peekEmail, placeOf, replaced, replyIn, replyKey, saveDraft, settleDraft, useDraftState, useKept, withReply, type Place } from "../../lib/inbox";
 import { isTyping } from "../../lib/keys";
 import { useReconnect } from "../../lib/online";
 import { firstName } from "../../lib/promises";
 import { dismissDecision, stillFixed } from "../../lib/promiseStore";
-import { sendReply, useOutgoing } from "../../lib/sending";
+import { sendReply, useOutgoing, wentOut } from "../../lib/sending";
 import { whenLabel } from "../../lib/snooze";
 import { cn, modKey, timeAgo } from "../../lib/utils";
 import { askFixed, useAskFixed } from "../../workspace/askFixed";
@@ -97,10 +97,15 @@ function Detail({ id, aiEnabled, reply = false, fixing, snoozing, setSnoozing, o
   const { me, chatOpen, commandOpen } = useApp();
   const known = useKnown();
 
-  const promise = useKept(id)?.promise ?? null;
+  const kept = useKept(id);
+  const promise = kept?.promise ?? null;
   const followUp = promise?.shipped_at ? promise : null;
   const key = followUp ? replyKey({ id, promise }) : id;
   const sending = useOutgoing().some((o) => o.key === key);
+  // An earlier try that isn't settled. See lib/whatWent.ts.
+  const mark = kept && !sending ? markOf(kept) : null;
+  const notSaved = mark?.state === "went_out";
+  const mayHaveGone = mark?.state === "unknown";
   const repo = promise?.fix_email_id ?? id;
   const fix = isDesktop() ? fixFor(repo) : null;
   const asking = useAskFixed(repo);
@@ -301,7 +306,7 @@ function Detail({ id, aiEnabled, reply = false, fixing, snoozing, setSnoozing, o
   sentRef.current = onSent;
   const demo = Boolean(me?.server?.demo_mode);
   const send = useCallback(() => {
-    if (!draft.trim() || drafting || rewriting || sending || !email || (email.status === "sent" && !followUp)) return;
+    if (!draft.trim() || drafting || rewriting || sending || notSaved || !email || (email.status === "sent" && !followUp)) return;
     keep(); // so the text is safe whatever happens until it goes out
     setError(null);
     const { subject, from_name, from_email } = email;
@@ -313,12 +318,28 @@ function Detail({ id, aiEnabled, reply = false, fixing, snoozing, setSnoozing, o
       name: email.reply_to || from_name || from_email || "them",
       bug: stay ?? (email.lane !== "fyi" && reportsBug(email)),
       demo,
+      again: mayHaveGone,
     });
     if (!going) return;
     if (followUp) dismissDecision(followUp);
     lastSent = Date.now();
     if (email.status !== "sent") sentRef.current();
-  }, [draft, drafting, rewriting, sending, email, followUp, key, id, demo, stay, keep, setError]);
+  }, [draft, drafting, rewriting, sending, notSaved, mayHaveGone, email, followUp, key, id, demo, stay, keep, setError]);
+
+  const [settling, setSettling] = useState(false);
+  /** The earlier try went out. What was sent then is written down, whatever is in the box now. */
+  async function itWentOut() {
+    if (!email) return;
+    setSettling(true);
+    setError(null);
+    try {
+      await wentOut({ key, email, promiseId: followUp?.id ?? null });
+    } catch (err) {
+      if (mounted.current) setError(err as Error, () => void itWentOut());
+    } finally {
+      if (mounted.current) setSettling(false);
+    }
+  }
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -388,7 +409,7 @@ function Detail({ id, aiEnabled, reply = false, fixing, snoozing, setSnoozing, o
   const where = email.snoozed && email.snoozed_until ? `Snoozed until ${whenLabel(email.snoozed_until)}` : PLACE_LABEL[placeOf(email)];
   const about = [email.snoozed_until && !email.snoozed && "Back from snooze", email.reason].filter(Boolean).join(" · ");
   const undo = other && { label: other.undone ? "Redo" : "Undo", run: swap };
-  const blocked = drafting || rewriting || sending;
+  const blocked = drafting || rewriting || sending || notSaved;
   // As high while a first draft is written as it is to write in.
   const least = "min-h-[90px] [@media(min-height:640px)]:min-h-[112px] [@media(min-height:760px)]:min-h-[134px]";
   // Whole lines, so a long reply is never cut through the middle of one.
@@ -488,7 +509,7 @@ function Detail({ id, aiEnabled, reply = false, fixing, snoozing, setSnoozing, o
                   if (rewriting) stopRewrite("You edited the reply, so the rewrite was stopped.");
                 }}
                 onBlur={keep}
-                readOnly={sending}
+                readOnly={sending || notSaved}
                 maxLength={20000}
                 rows={3}
                 placeholder={`${followUp && answered ? "Write again to" : "Reply to"} ${email.from_name || to || "them"}…`}
@@ -509,6 +530,11 @@ function Detail({ id, aiEnabled, reply = false, fixing, snoozing, setSnoozing, o
             </div>
             {aiEnabled && <RewriteBar disabled={!draft.trim() || drafting || sending} busy={rewriting} onRun={rewrite} onStop={() => stopRewrite()} swap={undo} />}
             {error && <Problem {...error} className="mx-4 mb-3" />}
+            {(notSaved || mayHaveGone) && (
+              <p role="status" className="px-4 pb-3 text-sm text-fg">
+                {notSaved ? `Your reply ${NOT_SAVED}` : `A reply may have gone out already${mark?.at ? `, ${whenLabel(mark.at)}` : ""}. Look in Sent in Gmail.`}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
               <Button variant={draft || fix ? "ghost" : "secondary"} className="bg-base-4 hover:bg-base-4" data-draft title="Draft a reply (D)" onClick={() => ask()} disabled={blocked}>
                 {drafting ? "Drafting…" : draft ? "Redraft" : "Draft"}
@@ -523,10 +549,21 @@ function Detail({ id, aiEnabled, reply = false, fixing, snoozing, setSnoozing, o
                   <Undo2 className="h-3.5 w-3.5" /> {undo.label}
                 </Button>
               )}
-              {!answered && !promise && !sending && <KeepOnHome on={stay ?? (email.lane !== "fyi" && reportsBug(email))} onChange={(on) => (stays.set(id, on), setStay(on))} />}
-              <Button variant="primary" aria-describedby="reply-to" className="ml-auto disabled:bg-base-4" onClick={send} loading={sending} disabled={drafting || rewriting || !draft.trim()}>
-                <Send className="h-4 w-4" /> Send <kbd className="ml-1 text-2xs opacity-70">{modKey}↵</kbd>
-              </Button>
+              {!answered && !promise && !sending && !mark && <KeepOnHome on={stay ?? (email.lane !== "fyi" && reportsBug(email))} onChange={(on) => (stays.set(id, on), setStay(on))} />}
+              {mayHaveGone && (
+                <Button className="ml-auto bg-base-4 hover:bg-base-4" onClick={() => void itWentOut()} loading={settling}>
+                  It went out
+                </Button>
+              )}
+              {notSaved ? (
+                <Button variant="primary" className="ml-auto" onClick={() => void itWentOut()} loading={settling}>
+                  Write it down
+                </Button>
+              ) : (
+                <Button variant="primary" aria-describedby="reply-to" className={cn("disabled:bg-base-4", !mayHaveGone && "ml-auto")} onClick={send} loading={sending} disabled={drafting || rewriting || settling || !draft.trim()}>
+                  <Send className="h-4 w-4" /> {mayHaveGone ? "Send again" : "Send"} <kbd className="ml-1 text-2xs opacity-70">{modKey}↵</kbd>
+                </Button>
+              )}
             </div>
           </div>
         )}

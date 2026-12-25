@@ -5,6 +5,7 @@
  */
 
 import { problemText } from "./mailErrors.ts";
+import { doubtOf } from "./whatWent.ts";
 
 export interface Typed {
   text: string;
@@ -212,12 +213,16 @@ export function sourcesAfter(how: "shorter" | "warmer" | "custom", sources: stri
   return how === "custom" ? [] : sources.filter((s) => s !== NO_AI_SOURCE);
 }
 
-/** The answer got lost on the way, so the reply may well have gone out. */
-export const mayHaveGone = (error: Error & { code?: string }) => error.code === "timeout" || /may or may not have gone out/i.test(error.message);
+/** After the name of what went out, when only the server's note of it is missing. */
+export const NOT_SAVED = "went out, but FundaOS couldn't write that down.";
+
+/** The answer got lost on the way, or was an error of the server's own, so the reply may well have gone out. */
+export const mayHaveGone = (error: Error & { status?: number; code?: string }) => ["unknown", "lost"].includes(doubtOf(error));
 
 /** What to say when a reply didn't go out, or may have. */
-export function sendProblem(error: Error & { code?: string; provider?: string }, name: string): string {
-  if (mayHaveGone(error)) return `Your reply to ${name} may have been sent. Look in Sent in Gmail before you try again.`;
+export function sendProblem(error: Error & { status?: number; code?: string; provider?: string }, name: string): string {
+  if (doubtOf(error) === "not_saved") return `Your reply to ${name} ${NOT_SAVED}`;
+  if (error.code !== "offline" && mayHaveGone(error)) return `Your reply to ${name} may have been sent. Look in Sent in Gmail before you try again.`;
   // A server that was never reached looks the same as one whose answer got lost.
   if (error.code === "offline") return `The connection dropped, so your reply to ${name} may not have gone out. The text is kept. Look in Sent before you send it again.`;
   return `Your reply to ${name} wasn't sent. ${problemText(error).replace(/^Not sent\. /, "")}`;

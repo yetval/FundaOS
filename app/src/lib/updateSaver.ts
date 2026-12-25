@@ -25,9 +25,10 @@ export function dropUpdate(id: number) {
 export const drafts = createDrafts({
   patch: (id, { subject, body, to }, was) =>
     api.patchUpdate(id, { subject, body, ...(to !== undefined && { recipients: parseEmails(to).valid }), ...(body !== undefined && was !== null && { body_was: was }) }),
-  send: (id) => api.sendUpdate(id),
+  send: (id, again) => api.sendUpdate(id, again),
+  wentOut: (id) => api.updateWentOut(id),
   onRow: putUpdate,
-  refresh: () => cache.load("updates", () => api.updates(), true).catch(() => undefined),
+  refresh: () => cache.load("updates", () => api.updates(), true).catch(() => false),
   row: (id) => cache.peek<Saved>("updates")?.updates.find((u) => u.id === id),
   place,
   tell: (key, notice) => (notice ? notify({ key, ...notice, action: { label: "Open it", to: "/updates" } }) : dismiss(key)),

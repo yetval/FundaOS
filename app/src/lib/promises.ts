@@ -30,6 +30,8 @@ export function firstName(e: Sender): string {
 
 export function stageOf(p: CustomerPromise, email: Pick<EmailSummary, "status" | "snoozed"> & Sender, fix: FixSeen | null): Stage {
   if (p.told_at) return { words: `${firstName(email) === "them" ? "The customer" : firstName(email)} has been told`, step: null };
+  // The follow-up. Whether it arrived is for the founder to say, and the email asks.
+  if (p.shipped_at && p.send) return p.send.state === "sending" ? { words: `Telling ${firstName(email)}`, step: null } : { words: p.send.state === "went_out" ? "Told, but not written down" : "May have been told", step: "tell" };
   if (p.shipped_at) return { words: p.pr ? `Shipped in PR #${p.pr.number}` : "Shipped", step: "tell" };
   if (p.pr) return { words: `Merged in PR #${p.pr.number}`, step: "shipped" };
   if (p.fixed_at) return { words: "Fix ready", step: "shipped" };
@@ -56,11 +58,11 @@ export function fixSeen(p: HomePromise, seen: ReadonlyMap<string, FixSeen>): Fix
 }
 
 /** The first line of the day while customers wait. The server says the same, see waiting_line in api/app/services/promises.py. */
-export function waitingLine(open: { shipped_at: string | null; email: Sender & Pick<EmailSummary, "id"> }[]): string {
+export function waitingLine(open: { shipped_at: string | null; send?: CustomerPromise["send"]; email: Sender & Pick<EmailSummary, "id"> }[]): string {
   const people = new Map(open.map((p) => [(p.email.from_email ?? p.email.id).toLowerCase(), nameOf(p.email)]));
   if (people.size > 1) return `${people.size} customers are still waiting on a fix`;
   const [name] = people.values();
-  if (open.every((p) => p.shipped_at)) return `${name} hasn't heard that it's fixed`;
+  if (open.every((p) => p.shipped_at)) return `${name} ${open.some((p) => p.send) ? "may not have" : "hasn't"} heard that it's fixed`;
   return `${name} is still waiting on ${open.length === 1 ? "a fix" : `${open.length} fixes`}`;
 }
 

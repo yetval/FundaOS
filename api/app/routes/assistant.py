@@ -142,8 +142,8 @@ async def patch_update(update_id: Id, patch: UpdatePatch, user: User = Depends(c
     u = await _update(db, user, update_id)
     if u.status == "sent":
         raise HTTPException(status_code=409, detail="Already sent")
-    if update_service.is_sending(u):  # the page would show text that isn't what went out
-        raise HTTPException(status_code=409, detail="This update is being sent")
+    if sending.state(u) in ("sending", "went_out"):  # the page would show text that isn't what went out
+        raise HTTPException(status_code=409, detail="This update went out, or is being sent")
     data = patch.model_dump(exclude_unset=True)
     was = data.pop("body_was", None)
     if was is not None and u.body not in (was, data.get("body")):
@@ -161,7 +161,7 @@ async def patch_update(update_id: Id, patch: UpdatePatch, user: User = Depends(c
 async def delete_update(update_id: Id, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """Only a draft. What was sent stays on record."""
     u = await _update(db, user, update_id)
-    if u.status == "sent" or update_service.is_sending(u):
+    if u.status == "sent" or sending.state(u) in ("sending", "went_out"):
         raise HTTPException(status_code=409, detail="This update was sent, so it stays")
     await db.delete(u)
     await db.commit()
