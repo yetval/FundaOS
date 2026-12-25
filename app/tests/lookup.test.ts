@@ -78,10 +78,10 @@ test("an outage FundaOS slept through is only as long as it was seen, and a clea
 });
 
 test("a list the server cut off is not a total", async () => {
-  const issues = Array.from({ length: 20 }, (_, i) => ({ number: i, title: "t" }));
+  const issues = Array.from({ length: 100 }, (_, i) => ({ number: i, title: "t" }));
   const github = { connected: true, error: null, issues };
-  assert.match((await lookUp("What are the most recent issues?", reads({ issues: { github } }), known)).content, /^At least 20 open issues/);
-  assert.match((await lookUp("What are the most recent issues?", reads({ issues: { github: { ...github, issues: issues.slice(1) } } }), known)).content, /^19 open issues/);
+  assert.match((await lookUp("What are the most recent issues?", reads({ issues: { github } }), known)).content, /^At least 100 open issues/);
+  assert.match((await lookUp("What are the most recent issues?", reads({ issues: { github: { ...github, issues: issues.slice(1) } } }), known)).content, /^99 open issues/);
 });
 
 test("mail marked done isn't waiting, and customers Stripe couldn't count aren't zero", async () => {

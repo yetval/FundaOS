@@ -64,6 +64,9 @@ export function createOutbox({ deliver, wentOut, tell, place, storage, ifGone, m
   let entries: readonly Kept[] = [];
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const listeners = new Set<() => void>();
+  /** Sends each one now, whatever is left of its time. */
+  const early = new Map<string, () => void>();
+  const going = new Map<string, Promise<boolean>>();
   const diskKey = ({ at, key }: Pick<Kept, "at" | "key">) => `${OUTBOX_KEY}${at}|${key}`;
 
   function onDisk<T>(use: () => T): T | undefined {
@@ -90,31 +93,41 @@ export function createOutbox({ deliver, wentOut, tell, place, storage, ifGone, m
   function hold(o: Outgoing) {
     const entry: Kept = { ...o, due: Date.now() + HOLD_MS, going: "held", owner: me, at: place() };
     const kept = onDisk(() => (storage.setItem(diskKey(entry), JSON.stringify(entry)), true)) ?? false;
+    const go = () => {
+      clearTimeout(timers.get(o.key));
+      const now = send(entry, kept).finally(() => going.get(o.key) === now && going.delete(o.key));
+      going.set(o.key, now);
+    };
+    early.set(o.key, go);
     put([...entries, entry]);
-    timers.set(o.key, setTimeout(() => void send(entry, kept), HOLD_MS));
+    timers.set(o.key, setTimeout(go, HOLD_MS));
     tell(o, { kind: "held" });
   }
 
-  async function send(entry: Kept, kept: boolean) {
-    if (find(entry.key) !== entry) return;
+  /** False when it couldn't go out. */
+  async function send(entry: Kept, kept: boolean): Promise<boolean> {
+    if (find(entry.key) !== entry) return true;
     if (place() !== entry.at) {
       // Another account is open. It stays on disk for when this one is back.
       timers.delete(entry.key);
-      return put(entries.filter((e) => e !== entry));
+      put(entries.filter((e) => e !== entry));
+      return true;
     }
     const mine = !kept || read(diskKey(entry))?.owner === me;
     if (!mine) {
       timers.delete(entry.key);
       put(entries.filter((e) => e !== entry));
-      return tell(entry, { kind: "gone" });
+      tell(entry, { kind: "gone" });
+      return true;
     }
     if (Date.now() - entry.due > LATE_MS) {
       forget(entry);
-      return tell(entry, { kind: "late" });
+      tell(entry, { kind: "late" });
+      return false;
     }
-    const going: Kept = { ...entry, going: "sending", due: Date.now() };
-    if (kept) onDisk(() => storage.setItem(diskKey(entry), JSON.stringify(going)));
-    put(entries.map((e) => (e === entry ? going : e)));
+    const now: Kept = { ...entry, going: "sending", due: Date.now() };
+    if (kept) onDisk(() => storage.setItem(diskKey(entry), JSON.stringify(now)));
+    put(entries.map((e) => (e === entry ? now : e)));
     tell(entry, { kind: "sending" });
     let news: News = { kind: "sent" };
     try {
@@ -122,8 +135,9 @@ export function createOutbox({ deliver, wentOut, tell, place, storage, ifGone, m
     } catch (error) {
       news = { kind: "failed", error: error as Error };
     }
-    forget(going);
+    forget(now);
     tell(entry, news);
+    return news.kind === "sent";
   }
 
   /** A reply whose window is gone. */
@@ -156,6 +170,15 @@ export function createOutbox({ deliver, wentOut, tell, place, storage, ifGone, m
       forget(entry);
       tell(entry, { kind: "undone" });
       return true;
+    },
+    /** Sends what is held right now, for when the app closes. True once everything went out. */
+    async sendNow(): Promise<boolean> {
+      for (const e of entries) if (e.going === "held") early.get(e.key)?.();
+      return (await Promise.all(going.values())).every(Boolean);
+    },
+    /** Takes back everything that is still held. */
+    takeBack() {
+      for (const e of entries) if (e.going === "held") this.undo(e.key);
     },
     /** Picks up what the app closed on. */
     async restore() {

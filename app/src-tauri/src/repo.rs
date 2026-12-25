@@ -38,6 +38,80 @@ fn git(dir: &str, args: &[&str]) -> Result<String, String> {
   Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// One commit made since a fix started.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Commit {
+  id: String,
+  subject: String,
+  /// Made here, by this repo's own git name. False for one that came with a pull.
+  mine: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Work {
+  /// Newest first, the ones made here before the others. No merges: they hold nothing of their own.
+  commits: Vec<Commit>,
+  /// Files that aren't committed yet, new ones included.
+  open: Vec<String>,
+}
+
+const COMMIT_LIMIT: usize = 20;
+
+fn work(dir: &str, base: &str) -> Result<Work, String> {
+  let base = commit_id(base)?;
+  let me = git(dir, &["config", "user.email"]).unwrap_or_default().trim().to_lowercase();
+  let log = git(dir, &["log", "--no-merges", "--format=%H%x1f%ce%x1f%s", "-n", "500", &format!("{base}..HEAD")])?;
+  let mut commits: Vec<Commit> = lines(&log)
+    .filter_map(|line| {
+      let mut parts = line.splitn(3, '\u{1f}');
+      let (id, by, subject) = (parts.next()?, parts.next()?, parts.next()?);
+      Some(Commit { id: id.into(), subject: subject.into(), mine: !me.is_empty() && by.to_lowercase() == me })
+    })
+    .collect();
+  commits.sort_by_key(|c| !c.mine); // stable, so each part stays newest first
+  commits.truncate(COMMIT_LIMIT);
+  Ok(Work { commits, open: open_files(dir)? })
+}
+
+fn open_files(dir: &str) -> Result<Vec<String>, String> {
+  let mut files: Vec<String> = lines(&git(dir, &["diff", "--no-ext-diff", "--name-only", "HEAD"])?).collect();
+  files.extend(lines(&git(dir, &["ls-files", "--others", "--exclude-standard", "--full-name", ":/"])?));
+  files.truncate(FILE_LIMIT);
+  Ok(files)
+}
+
+/// Only these commits, and with `open` what isn't committed yet. Nothing else that happened in the repo meanwhile.
+fn picked(dir: &str, base: &str, ids: &[String], open: bool) -> Result<RepoChanges, String> {
+  let base = commit_id(base)?;
+  let since = git(dir, &["rev-list", &format!("{base}..HEAD")])?;
+  let mut out = RepoChanges { commits: Vec::new(), files: Vec::new(), diff: String::new() };
+  for id in ids {
+    if !since.lines().any(|known| known == id) {
+      return Err("One of these commits isn't in the repo any more".into());
+    }
+    out.commits.extend(lines(&git(dir, &["log", "-1", "--format=%s", id])?));
+    out.files.extend(lines(&git(dir, &["show", "--no-ext-diff", "--name-only", "--format=", id])?));
+    out.diff.push_str(&git(dir, &["show", "--no-ext-diff", "--no-textconv", "--no-color", "--format=", id])?);
+  }
+  if open {
+    out.files.extend(open_files(dir)?);
+    out.diff.push_str(&git(dir, &["diff", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD"])?);
+  }
+  let mut told = std::collections::HashSet::new();
+  out.files.retain(|f| told.insert(f.clone()));
+  out.files.truncate(FILE_LIMIT);
+  out.diff = cut(out.diff, DIFF_LIMIT);
+  Ok(out)
+}
+
+/// It comes back from the webview, so make sure it is a commit id and not a git option.
+fn commit_id(text: &str) -> Result<&str, String> {
+  if text.len() < 7 || !text.chars().all(|c| c.is_ascii_hexdigit()) {
+    return Err("Not a commit id".into());
+  }
+  Ok(text)
+}
+
 fn lines(text: &str) -> impl Iterator<Item = String> + '_ {
   text.lines().filter(|l| !l.is_empty()).map(str::to_string)
 }
@@ -56,10 +130,7 @@ fn head(dir: &str) -> Result<String, String> {
 }
 
 fn changes(dir: &str, base: &str) -> Result<RepoChanges, String> {
-  // The base comes back from the webview, so make sure it is a commit id and not a git option.
-  if base.len() < 7 || !base.chars().all(|c| c.is_ascii_hexdigit()) {
-    return Err("Not a commit id".into());
-  }
+  let base = commit_id(base)?;
   let commits = lines(&git(dir, &["log", "--format=%s", "-n", "20", &format!("{base}..HEAD")])?).collect();
   let mut files: Vec<String> = lines(&git(dir, &["diff", "--no-ext-diff", "--name-only", base])?).collect();
   files.extend(lines(&git(dir, &["ls-files", "--others", "--exclude-standard", "--full-name", ":/"])?));
@@ -86,6 +157,8 @@ pub struct Place {
   /// The whole path, so the same folder is remembered once however it was typed.
   path: String,
   kind: Kind,
+  /// The folder two fixes would share: the whole repo, however it is reached.
+  root: String,
 }
 
 fn look(typed: &str) -> Place {
@@ -100,7 +173,9 @@ fn look(typed: &str) -> Place {
   } else {
     Kind::Repo
   };
-  Place { path: dir.to_string_lossy().into_owned(), kind }
+  let top = dir.ancestors().find(|d| d.join(".git").exists()).unwrap_or(&dir);
+  let root = top.canonicalize().unwrap_or_else(|_| top.to_path_buf()).to_string_lossy().into_owned();
+  Place { path: dir.to_string_lossy().into_owned(), kind, root }
 }
 
 /// Whether a fix can start in a folder, and whether what it changes can be read afterwards.
@@ -131,6 +206,18 @@ pub fn repo_head(cwd: String) -> Result<String, String> {
 #[tauri::command(async)]
 pub fn repo_changes(cwd: String, base: String) -> Result<RepoChanges, String> {
   changes(&expand_tilde(cwd.trim()), &base)
+}
+
+/// The commits since then, and what isn't committed, for the founder to say which of it is the fix.
+#[tauri::command(async)]
+pub fn repo_work(cwd: String, base: String) -> Result<Work, String> {
+  work(&expand_tilde(cwd.trim()), &base)
+}
+
+/// What the picked commits changed, and nothing else.
+#[tauri::command(async)]
+pub fn repo_picked(cwd: String, base: String, ids: Vec<String>, open: bool) -> Result<RepoChanges, String> {
+  picked(&expand_tilde(cwd.trim()), &base, &ids, open)
 }
 
 #[cfg(test)]
@@ -196,6 +283,46 @@ mod tests {
     assert_eq!(look(&format!("  {r}/ ")).path, look(r).path);
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(look("~").path, crate::pty::home_dir().unwrap());
+  }
+
+  #[test]
+  fn only_the_picked_commits_are_told() {
+    let dir = std::env::temp_dir().join(format!("fundaos-pick-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let d = dir.to_str().unwrap();
+    let commit = |file: &str, by: &str, msg: &str| {
+      std::fs::write(dir.join(file), msg).unwrap();
+      git(d, &["add", "."]).unwrap();
+      git(d, &["-c", "user.name=t", "-c", &format!("user.email={by}"), "-c", "commit.gpgsign=false", "commit", "-q", "-m", msg]).unwrap();
+      head(d).unwrap()
+    };
+    git(d, &["init", "-q"]).unwrap();
+    git(d, &["config", "user.email", "me@example.com"]).unwrap();
+    let base = commit("a.txt", "me@example.com", "start");
+    let mine = commit("export.txt", "Me@Example.com", "Stream the export");
+    commit("readme.txt", "sam@example.com", "Update README");
+    std::fs::write(dir.join("draft.txt"), "not committed").unwrap();
+    std::fs::write(dir.join("a.txt"), "changed").unwrap();
+
+    let w = work(d, &base).unwrap();
+    let told: Vec<_> = w.commits.iter().map(|c| (c.subject.as_str(), c.mine)).collect();
+    assert_eq!(told, [("Stream the export", true), ("Update README", false)]);
+    assert_eq!(w.open, ["a.txt", "draft.txt"]);
+
+    let one = picked(d, &base, &[mine.clone()], false).unwrap();
+    assert_eq!((one.commits, one.files), (vec!["Stream the export".to_string()], vec!["export.txt".to_string()]));
+    assert!(one.diff.contains("+Stream the export") && !one.diff.contains("README"));
+    let rest = picked(d, &base, &[], true).unwrap();
+    assert!(rest.commits.is_empty() && rest.files == ["a.txt", "draft.txt"] && rest.diff.contains("+changed") && !rest.diff.contains("Stream"));
+    // An older commit, one that was rewritten, or something that isn't one.
+    for id in [base.clone(), "0".repeat(40), "--output=x".into()] {
+      assert!(picked(d, &base, &[id], false).is_err());
+    }
+    let inside = dir.join("app");
+    std::fs::create_dir_all(&inside).unwrap();
+    assert_eq!(look(inside.to_str().unwrap()).root, look(d).root);
+    let _ = std::fs::remove_dir_all(&dir);
   }
 
   #[test]

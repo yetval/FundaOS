@@ -36,6 +36,7 @@ class RawEmail:
     received_at: datetime | None
     labels: list[str]
     reply_to: str | None = None  # only when it isn't the sender
+    cc: str | None = None
 
 
 def decode_text(data: bytes, *charsets: str | None) -> str:
@@ -172,6 +173,7 @@ def parse_message(msg: dict[str, Any]) -> RawEmail:
         received_at=received,
         labels=msg.get("labelIds") or [],
         reply_to=reply_address(headers.get("reply-to"), addr),
+        cc=headers.get("cc"),
     )
 
 

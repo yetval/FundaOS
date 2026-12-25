@@ -1,15 +1,26 @@
 import { useSyncExternalStore } from "react";
 import { api, ApiError, type EmailFull } from "./api";
 import { sendProblem } from "./drafts";
-import { dropDraft, keepEmail, peekEmail, place, refreshMail, setAway, takeOut } from "./inbox";
+import { dropDraft, keepEmail, peekEmail, place, refreshMail, replaced, setAway, takeOut } from "./inbox";
 import { dismiss, notify } from "./notices";
+import { onBack } from "./online";
 import { createOutbox, type News, type Outgoing } from "./outbox";
 import { loadPromises } from "./promiseStore";
+import { beforeQuitting } from "./quit";
 
 /* Sending a reply: held for a few seconds, then sent, and said wherever the founder is by then. */
 
 /** Another reply went out first, from another window or in Gmail. */
 class EarlierReply extends Error {}
+
+/** The answer got lost, and the email doesn't have the reply. `sure`: the server says so, and nothing is on its way. */
+class NoAnswer extends Error {
+  sure: boolean;
+  constructor(cause: Error, sure: boolean) {
+    super(cause.message, { cause });
+    this.sure = sure;
+  }
+}
 
 const textsOf = (e: EmailFull) => [e.status === "sent" ? e.draft : null, ...(e.follow_ups ?? []).map((f) => f.body)];
 
@@ -19,12 +30,13 @@ async function deliver(o: Outgoing): Promise<void> {
     out = o.promiseId === null ? await api.send(o.email.id, o.text, o.bug) : await api.tell(o.promiseId, o.email.id, o.text);
   } catch (err) {
     // No answer, or "already sent". The email itself says whether a reply went out.
-    const unsure = err instanceof ApiError && (err.code === "timeout" || err.status === 409);
-    const now = unsure ? await api.email(o.email.id).catch(() => null) : null;
-    if (!now) throw err;
+    const lost = err instanceof ApiError && (err.code === "timeout" || err.code === "offline");
+    const unsure = lost || (err instanceof ApiError && err.status === 409);
+    const now = unsure ? await look(o) : null;
+    if (!now) throw lost ? new NoAnswer(err as Error, false) : err;
     const mine = textsOf(now).includes(o.text);
     const other = o.promiseId === null ? now.status === "sent" : now.promise?.id !== o.promiseId;
-    if (!mine && !other) throw err;
+    if (!mine && !other) throw lost ? new NoAnswer(err as Error, true) : err;
     out = now;
     if (!mine) {
       settle(o, out);
@@ -36,7 +48,35 @@ async function deliver(o: Outgoing): Promise<void> {
   await loadPromises(true).catch(() => undefined);
 }
 
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** The email as the server has it, once no reply to it is on its way any more. Null when the server can't say. */
+async function look(o: Outgoing): Promise<EmailFull | null> {
+  for (let tries = 0; tries < 20; tries++) {
+    const now = await api.email(o.email.id).catch(() => null);
+    if (!now?.sending) return now;
+    await pause(3000);
+  }
+  return null;
+}
+
+/** Replies nobody could say about whether they went out. Asked again once the server is back. */
+const unsure = new Map<string, Outgoing>();
+onBack(() => {
+  for (const [key, o] of unsure) {
+    unsure.delete(key);
+    void look(o).then((now) => {
+      if (!now) return void unsure.set(key, o);
+      const went = textsOf(now).includes(o.text);
+      if (went) settle(o, now);
+      tell(o, went ? { kind: "sent" } : { kind: "failed", error: new NoAnswer(new Error(), true) });
+      void loadPromises(true).catch(() => undefined);
+    });
+  }
+});
+
 function settle(o: Outgoing, out: EmailFull) {
+  replaced.set(o.key, null);
   dropDraft(o.key);
   dropDraft(o.email.id);
   keepEmail(out);
@@ -50,6 +90,7 @@ function tell(o: Outgoing, news: News) {
   const open = { label: "Open reply", to: `${link}&reply=1` };
   const text = `Sending to ${o.name}`;
   if (news.kind === "held") {
+    unsure.delete(o.key);
     if (peekEmail(o.email.id)?.status !== "sent") {
       setAway(o.email.id, true);
       putBack.set(o.key, takeOut(o.email.id));
@@ -66,8 +107,12 @@ function tell(o: Outgoing, news: News) {
   else if (news.kind === "late") notify({ key, text: `Your reply to ${o.name} didn't go out in time. It's still a draft.`, tone: "bad", action: open });
   else if (news.kind === "lost") notify({ key, text: sendProblem(new ApiError(0, "", "timeout"), o.name), tone: "bad", action: open });
   else if (news.kind === "failed") {
-    const earlier = news.error instanceof EarlierReply;
-    notify({ key, text: earlier ? news.error.message : sendProblem(news.error, o.name), tone: "bad", action: earlier ? { label: "View", to: link } : open });
+    const { error } = news;
+    if (error instanceof EarlierReply) return notify({ key, text: error.message, tone: "bad", action: { label: "View", to: link } });
+    if (error instanceof NoAnswer && error.sure) return notify({ key, text: `Your reply to ${o.name} wasn't sent. It's still a draft.`, tone: "bad", action: { label: "Send now", run: () => void outbox.send(o) } });
+    if (error instanceof NoAnswer) unsure.set(o.key, o);
+    const cause = error instanceof NoAnswer ? (error.cause as Error) : error;
+    notify({ key, text: sendProblem(cause, o.name), tone: "bad", action: open });
   } else dismiss(key);
 }
 
@@ -86,6 +131,9 @@ const outbox = createOutbox({
   ifGone: locks ? (owner, take) => locks.request(lock(owner), { ifAvailable: true }, (free) => (free ? take() : undefined)).catch(take) : null,
   me,
 });
+
+// Quitting would leave these behind until the app is opened again.
+beforeQuitting({ held: () => outbox.all().map((o) => o.name), send: () => outbox.sendNow(), drop: () => outbox.takeBack() }, outbox.subscribe);
 
 /** Sends a reply once the time to undo it has passed. False when it is on its way already. */
 export const sendReply = outbox.send;

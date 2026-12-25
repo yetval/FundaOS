@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keepsMenu, mayReload, running } from "../src/lib/quit.ts";
+import { beforeQuitting, heldBack, keepsMenu, mayReload, running } from "../src/lib/quit.ts";
 
 test("the question before quitting says how many terminals it stops", () => {
   assert.equal(running(1), "A terminal is still working. Quitting stops it.");
@@ -20,5 +20,15 @@ test("the system's menu is there for text, and nowhere else", () => {
 });
 
 test("in a browser there is no terminal to ask about", async () => {
+  assert.equal(await mayReload(), true);
+});
+
+test("the question before quitting names who a held reply is for", () => {
+  assert.equal(heldBack(["Priya"]), "Your reply to Priya hasn't gone out yet.");
+  assert.equal(heldBack(["Priya", "Dana", "Tom"]), "Your replies to Priya, Dana and Tom haven't gone out yet.");
+});
+
+test("opening another company asks nothing when no reply is held", async () => {
+  beforeQuitting({ held: () => [], send: async () => true, drop: () => undefined }, () => undefined);
   assert.equal(await mayReload(), true);
 });

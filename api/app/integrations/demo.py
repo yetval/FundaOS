@@ -370,7 +370,7 @@ def demo_github_search(query: str) -> list[dict[str, Any]]:
     q = query.lower()
     prs = demo_github_activity()["repos"][0]["merged_pull_requests"]
     hits = [p for p in prs if any(w in p["title"].lower() for w in q.split())] or prs
-    return [{**p, "state": "closed", "merged": True, "updated_at": p["merged_at"]} for p in hits]
+    return [{**p, "state": "closed", "merged": True, "by": "sam", "updated_at": p["merged_at"]} for p in hits]
 
 
 def demo_probe(url: str) -> tuple[bool, int, int, None] | None:
@@ -527,7 +527,7 @@ def demo_github_issues() -> list[dict[str, Any]]:
     ]
     return [
         {
-            "repo": _repo(), "number": n, "title": title, "labels": labels, "assignee": who, "comments": comments,
+            "repo": _repo(), "number": n, "title": title, "labels": labels, "assignee": who, "assignees": [who] if who else [], "comments": comments,
             "created_at": _ago(**age).isoformat(), "url": f"https://github.com/lumenlabs/app/issues/{n}",
         }
         for n, title, labels, who, comments, age in rows

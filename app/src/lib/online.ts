@@ -56,6 +56,9 @@ export const lost = reach.lost;
 
 export const useReachable = (): boolean => useSyncExternalStore(reach.subscribe, reach.get);
 
+/** Runs each time the server can be reached again. For outside a component. */
+export const onBack = (fn: () => void) => void reach.subscribe(() => reach.get() && fn());
+
 /** Runs when the server can be reached again after being away. */
 export function useReconnect(fn: () => void) {
   const now = useReachable();

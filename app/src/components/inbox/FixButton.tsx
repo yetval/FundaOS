@@ -2,7 +2,12 @@ import { MoreHorizontal, SquareTerminal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
-import type { EmailSummary } from "../../lib/api";
+import { api, type EmailSummary, type FixClaim } from "../../lib/api";
+import { useApp } from "../../lib/app";
+import { accountName, holder, leave, take, type Asked } from "../../lib/claims";
+import { notify } from "../../lib/notices";
+import { nameOf } from "../../lib/promises";
+import { loadPromises } from "../../lib/promiseStore";
 import { isDesktop } from "../../workspace/catalog";
 import { fixCommand } from "../../workspace/fix";
 import { rememberFix } from "../../workspace/fixRecord";
@@ -13,32 +18,47 @@ import { Button } from "../ui";
 import FixStart from "./FixStart";
 
 /** Opens a coding agent beside the email, in the founder's repo, with the bug report, the customer and related PRs as context. */
-export default function FixButton({ email, menu = false }: { email: Pick<EmailSummary, "id" | "subject">; /** Out of the way, for an email that doesn't read like a bug report. */ menu?: boolean }) {
+export default function FixButton({ email, menu = false }: { email: Pick<EmailSummary, "id" | "subject" | "from_name" | "from_email">; /** Out of the way, for an email that doesn't read like a bug report. */ menu?: boolean }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const desktop = isDesktop();
+  accountName(useApp().me?.name);
   const [asking, setAsking] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  /** Starts the agent in a folder that is there. In a browser it can only be copied. */
-  async function run(prompt: string, agent: string, cwd: string) {
+  /** Starts the agent in a folder that is there, once this computer has the fix. In a browser it can only be copied. */
+  async function run(prompt: string, agent: string, { cwd, root }: { cwd: string; root: string }, asked: Asked) {
     const command = fixCommand(prompt, agent);
     if (!desktop) {
       await navigator.clipboard.writeText(command);
       setCopied(true);
     } else {
-      await rememberFix(email.id, cwd);
-      await terminals.reset(fixTerminal(email.id)); // an earlier fix of this email that is done
+      await take(email.id, asked);
+      try {
+        await rememberFix(email.id, cwd, root);
+        await terminals.reset(fixTerminal(email.id)); // an earlier fix of this email that is done
+      } catch (e) {
+        void leave(email.id).catch(() => undefined);
+        throw e;
+      }
       allow(fixTerminal(email.id), command, cwd);
-      openFix(email.id, { subject: email.subject, config: { preset: agent, command, cwd, autostart: true, once: true } });
+      openFix(email.id, { subject: email.subject, name: nameOf(email), root, config: { preset: agent, command, cwd, autostart: true, once: true } });
       show();
     }
     setAsking(false);
   }
 
   /** The fix is beside its email, so from Home that is where it leads. */
-  function show() {
-    if (pathname !== "/inbox") navigate(`/inbox?id=${encodeURIComponent(email.id)}`);
+  function show(id = email.id) {
+    setAsking(false);
+    if (id !== email.id || pathname !== "/inbox") navigate(`/inbox?id=${encodeURIComponent(id)}`);
+  }
+
+  async function join(claim: FixClaim) {
+    await api.joinFix(claim.id, holder(), email.id);
+    setAsking(false);
+    await loadPromises(true).catch(() => undefined);
+    notify({ key: `fix:${email.id}`, text: `${nameOf(email)} waits for the same fix as ${claim.name} now`, tone: "good" });
   }
 
   function click() {
@@ -133,6 +153,8 @@ export default function FixButton({ email, menu = false }: { email: Pick<EmailSu
               emailId={email.id}
               desktop={desktop}
               onStart={run}
+              onOpen={show}
+              onJoin={join}
               onClose={() => {
                 setAsking(false);
                 button.current?.querySelector("button")?.focus();

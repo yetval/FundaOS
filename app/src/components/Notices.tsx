@@ -44,8 +44,9 @@ export default function Notices() {
           {n.action && (
             <button
               onClick={() => {
-                navigate(n.action!.to);
-                dismiss(n.key);
+                dismiss(n.key); // first, because what it does can say something new in its place
+                n.action!.run?.();
+                if (n.action!.to) navigate(n.action!.to);
               }}
               className="shrink-0 rounded-md px-2 py-1 font-medium text-fg hover:bg-base-4"
             >

@@ -60,8 +60,8 @@ const sams = { repo: "lumenlabs/app", number: 151, title: "CSV export times out 
 test("an email says who is on the same problem already", () => {
   const facts = factsFor(priya, { ...known, issues: [{ ...sams, number: 160, assignee: null }, sams] });
   assert.deepEqual(facts.map((f) => f.kind), ["customer", "code", "issue", "meeting"]);
-  assert.deepEqual([facts[2].value, facts[2].note, facts[2].url], ["Issue #151, sam is on it", `Similar: ${sams.title}`, sams.url]);
-  assert.equal(factsFor(priya, { ...known, meetings: [], issues: [{ ...sams, assignee: null }] })[0].value, "Issue #151, nobody is on it");
+  assert.deepEqual([facts[2].value, facts[2].note, facts[2].url], ["Issue #151, sam is assigned", `Similar: ${sams.title}`, sams.url]);
+  assert.equal(factsFor(priya, { ...known, meetings: [], issues: [{ ...sams, assignee: null }] })[0].value, "Issue #151, no one is assigned");
   assert.equal(planDay(brief, { ...known, emails: [priya], issues: [sams] }).decisions[0].facts[2].kind, "issue");
   assert.deepEqual(factsFor(dana, { ...known, metrics: null, issues: [sams] }), []);
 });
@@ -69,6 +69,9 @@ test("an email says who is on the same problem already", () => {
 test("an issue is only matched to an email about the same problem, as on the server", () => {
   const cases = JSON.parse(readFileSync(new URL("../../api/tests/issue_matches.json", import.meta.url), "utf8")) as Record<"same" | "different", [string | null, string][]>;
   for (const [subject, title] of cases.same) assert.ok(issueLike(subject, [{ title, assignee: null }]), `${subject} / ${title}`);
+  // When the subject says nothing, the email does.
+  assert.ok(issueLike("Quick question", [{ title: "Crash on settings page when changing plan", assignee: null }], "Hi. The settings page crashes when I change my plan."));
+  assert.equal(issueLike("Contract", [sams], "There's a small error in clause 4, can you resend the PDF?"), null);
   for (const [subject, title] of cases.different) assert.equal(issueLike(subject, [{ title, assignee: null }]), null, `${subject} / ${title}`);
 });
 

@@ -2,7 +2,9 @@ import { useCallback, useSyncExternalStore } from "react";
 import { api, type EmailFull, type EmailSummary, type Lane, type SideView } from "./api";
 import { signedInAs } from "./auth";
 import * as cache from "./cache";
+import { withOwn } from "./claims";
 import { createDrafts, withTyped, type Typed } from "./drafts";
+import { createReplaced } from "./replaced";
 import { serverName } from "./server";
 
 /* The lists of mail, shared by the top bar, the Home panel and the Inbox. "open" is what still needs the founder. */
@@ -125,6 +127,9 @@ const drafts = createDrafts(
   { storage: localStorage, place },
 );
 
+/** What a new draft took the place of. */
+export const replaced = createReplaced(localStorage, place);
+
 /** Once the fix has shipped, what is written in an email is the news about it, and no longer the first reply. */
 export const isFollowUp = (e: Pick<EmailFull, "promise">) => Boolean(e.promise?.shipped_at);
 
@@ -166,7 +171,8 @@ export const retryDrafts = () => drafts.retryAll();
 export const useDraftState = (id: string) => useSyncExternalStore(drafts.subscribe, () => drafts.state(id));
 
 async function read(id: string): Promise<EmailFull> {
-  const email = await api.email(id);
+  const got = await api.email(id);
+  const email = { ...got, promise: withOwn(got.promise) };
   if (email.status === "sent") drafts.drop(id);
   const own = withTyped(email, drafts.get(id));
   const followUp = isFollowUp(own) && drafts.get(replyKey(own));

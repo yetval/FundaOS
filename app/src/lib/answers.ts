@@ -1,16 +1,20 @@
 /* What the server's answers are read as. Kept free of the app, so tests can run it. */
 
+import type { FixClaim } from "./api";
 import { count as grouped } from "./format.ts";
 
 export class ApiError extends Error {
   status: number;
   code?: string;
   provider?: string;
-  constructor(status: number, message: string, code?: string, provider?: string) {
+  /** Who has the fix, when that is why. */
+  claim?: FixClaim | null;
+  constructor(status: number, message: string, code?: string, provider?: string, claim?: FixClaim | null) {
     super(message);
     this.status = status;
     this.code = code;
     this.provider = provider;
+    this.claim = claim;
   }
 }
 
@@ -25,6 +29,7 @@ interface Detail {
   detail?: unknown;
   code?: string;
   provider?: string;
+  claim?: FixClaim | null;
 }
 
 /**
@@ -44,9 +49,9 @@ export function readAnswer<T>(status: number, body: string, { reading, needs = [
   throw reading ? new ApiError(502, "FundaOS got an answer it can't read. Try again in a moment.", "unreadable") : unsure("FundaOS got an answer it can't read.");
 }
 
-function refused(status: number, { detail, code, provider }: Detail, reading: boolean): ApiError {
+function refused(status: number, { detail, code, provider, claim }: Detail, reading: boolean): ApiError {
   const words = typeof detail === "string" ? detail : Array.isArray(detail) ? (reading ? TROUBLE : fieldProblem(detail[0])) : status >= 500 ? TROUBLE : `Request failed (${status})`;
-  return new ApiError(status, words, code, provider);
+  return new ApiError(status, words, code, provider, claim);
 }
 
 interface FieldError {

@@ -207,6 +207,7 @@ def parse(raw: bytes, message_id: int, thread_id: int | None, received: datetime
         received_at=received,
         labels=["INBOX"],
         reply_to=reply_address(headers.get("reply-to"), addr),
+        cc=_words(headers.get("cc", "")) or None,
     )
 
 

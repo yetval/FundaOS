@@ -58,7 +58,7 @@ const broken = (error: Error, retry: () => void) => (
       title="This screen stopped working"
       detail={error.message}
       primaryAction={{ label: "Try again", onClick: retry }}
-      secondaryAction={{ label: "Reload FundaOS", onClick: () => void mayReload().then((yes) => yes && window.location.reload()) }}
+      secondaryAction={{ label: "Reload FundaOS", onClick: () => void mayReload("reload").then((yes) => yes && window.location.reload()) }}
     />
   </Center>
 );

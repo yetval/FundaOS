@@ -1,8 +1,8 @@
 """Customers who reported a problem and haven't heard that it is over.
 
 A promise starts when the founder answers a bug report or starts a fix for one, and ends when the customer was told or
-the founder drops it. The stages are facts: when a fix started, when the repo changed, when it shipped, when the
-customer was told. What isn't known stays open, and the app asks.
+the founder drops it. The stages are facts: when a fix started, when the repo changed, when the founder said it is
+fixed, when they said it is live, when the customer was told. What isn't known stays open, and the app asks.
 """
 
 from __future__ import annotations
@@ -16,13 +16,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..integrations import github
 from ..integrations.client import NotConnected, ProviderError
-from ..models import Email, Promise, User
-from . import inbox
+from ..models import Email, FixClaim, Promise, User
+from . import claims, inbox
 from .meetings import keywords
 
 # Two windows can report the same start at once.
@@ -87,31 +87,66 @@ async def replied(db: AsyncSession, user: User, e: Email, bug: bool) -> None:
     p.bug = True
 
 
-async def fix_news(db: AsyncSession, user: User, e: Email, news: str, commits: list[str], files: int) -> None:
-    """What the founder's computer knows about the fix: it started, the repo changed, the change is gone again, or it was closed with nothing changed."""
+async def fix_news(db: AsyncSession, user: User, e: Email, news: str, commits: list[str], files: int, holder: str | None = None) -> None:
+    """What the founder's computer knows about the fix: it started, the repo changed, the change is gone again, or it was
+    closed with nothing changed. Raises claims.Taken when another computer has the fix by now."""
     async with _locks[user.id]:
+        changed = news == "ready" and bool(commits or files)
+        user_id, key = user.id, claims.mail_key(e)
+        if not await claims.may_tell(db, e, holder, {"started": "fixing", "undone": "fixing"}.get(news, "changed" if changed else None)):
+            await db.rollback()
+            raise claims.Taken((await claims.holding(db, user_id, [key])).get(key))
         p = await open_for(db, e)
+        mine = delete(FixClaim).where(FixClaim.user_id == user_id, FixClaim.claim_id == claims.id_of(holder or "", e.id))
         if news in ("started", "ready"):
             if p is None:
                 if news == "ready" and (await db.execute(select(Promise.id).where(_about(e)).limit(1))).first():
-                    return  # dropped, or told in another window
+                    await db.execute(mine)  # dropped, or told in another window, so nobody waits for it
+                    return await db.commit()
                 p = await _start(db, user, e)
             p.fix_email_id = e.id
             p.fix_started_at = p.fix_started_at or _now()
-        if p is None or p.shipped_at:
-            return await db.commit()
-        if news == "ready" and (commits or files):
-            seen = {c["subject"]: c["seen"] for c in p.commits or []}
-            # On another branch the commits are out of sight, and still there.
-            p.commits = [{"subject": c, "seen": seen.get(c) or _now().isoformat()} for c in dict.fromkeys(commits)] or p.commits
-            p.files = files
-            p.ready_at = p.ready_at or _now()
-        elif news in ("undone", "stopped") and not p.commits:
-            p.ready_at = p.files = None
-            if news == "stopped":
-                p.fix_started_at = p.fix_email_id = None
-                if not p.bug:  # all it stood on was the fix
-                    await db.delete(p)
+            if news == "started" and not p.shipped_at:
+                p.fixed_at = None  # they are at it again, so it isn't
+                p.pr = p.pr and {**p.pr, "no": True}
+        # Others who reported the same bug wait for the same fix.
+        same = select(Promise).where(Promise.user_id == user.id, OPEN, Promise.fix_email_id == e.id)
+        for each in {x.id or 0: x for x in [*(await db.execute(same)).scalars(), *([p] if p else [])]}.values():
+            await _hear(db, each, news, commits, files)
+        if news == "stopped" and not (p and p.commits):
+            await db.execute(mine)
+        elif news == "ready" and p and p.shipped_at:
+            await claims.settle(db, p)
+        await db.commit()
+
+
+async def _hear(db: AsyncSession, p: Promise, news: str, commits: list[str], files: int) -> None:
+    if p.shipped_at:
+        return
+    if news == "ready" and (commits or files):
+        seen = {c["subject"]: c["seen"] for c in p.commits or []}
+        # On another branch the commits are out of sight, and still there.
+        p.commits = [{"subject": c, "seen": seen.get(c) or _now().isoformat()} for c in dict.fromkeys(commits)] or p.commits
+        p.files = files
+        p.ready_at = p.ready_at or _now()
+    elif news in ("undone", "stopped") and not p.commits:
+        p.ready_at = p.fixed_at = p.files = None
+        if news == "stopped":
+            p.fix_started_at = p.fix_email_id = None
+            if not p.bug:  # all it stood on was the fix
+                await db.delete(p)
+
+
+async def join_fix(db: AsyncSession, user: User, claim_id: str, holder: str, e: Email) -> None:
+    """Another customer waits for a fix that is under way."""
+    async with _locks[user.id]:
+        claim = await claims.add_customer(db, user, claim_id, holder, e)
+        p = await open_for(db, e) or await _start(db, user, e)
+        first = (await db.execute(select(Promise).where(Promise.user_id == user.id, OPEN, Promise.fix_email_id == claim.email_id).limit(1))).scalar_one_or_none()
+        p.bug = True  # they told us about it, whatever becomes of this fix
+        p.fix_email_id, p.fix_started_at = claim.email_id, claim.started_at
+        if first:
+            p.ready_at, p.commits, p.files = first.ready_at, first.commits, first.files
         await db.commit()
 
 
@@ -122,13 +157,20 @@ async def change(db: AsyncSession, p: Promise, changes: dict[str, Any]) -> None:
     if "dropped" in changes and not p.told_at:
         if changes["dropped"]:
             p.dropped_at = p.dropped_at or now
+            await claims.settle(db, p)
         elif p.dropped_at and not ((e := await db.get(Email, p.email_id)) and await open_for(db, e)):
             p.dropped_at = None  # unless a new one took its place
     if is_open(p):
+        if "fixed" in changes:
+            p.fixed_at = (p.fixed_at or now) if changes["fixed"] else None
+            if changes["fixed"] and (changes.get("commits") or changes.get("files")):  # the ones the founder picked, and no others
+                seen = {c["subject"]: c["seen"] for c in p.commits or []}
+                p.commits = [{"subject": c, "seen": seen.get(c) or now.isoformat()} for c in dict.fromkeys(changes.get("commits") or [])] or None
+                p.files, p.ready_at = changes.get("files") or p.files, p.ready_at or now
         if "shipped" in changes:
-            if not changes["shipped"] and p.shipped_at and p.pr:
-                p.pr = {**p.pr, "no": True}
             p.shipped_at = (p.shipped_at or now) if changes["shipped"] else None
+            if changes["shipped"]:
+                await claims.settle(db, p)
         if "draft" in changes:
             p.draft, p.draft_sources = changes["draft"], changes.get("draft_sources") or []
     await db.commit()
@@ -172,6 +214,7 @@ async def tell(db: AsyncSession, user: User, p: Promise, e: Email, body: str) ->
         await db.refresh(p)
         await db.refresh(e)
         p.told_at, p.told_email_id = _now(), e.id
+        await claims.settle(db, p)
         if e.status == "sent":
             p.draft = body
         else:
@@ -222,7 +265,7 @@ def _title(text: str) -> str:
 
 
 def shipped_by(p: Promise, subjects: Collection[str | None], merged: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The merged pull request that clearly holds this fix, or None, and then the founder is asked.
+    """The merged pull request that clearly holds this fix, or None. Merged isn't live: the founder says when it is.
 
     Clearly means: the fix is one commit, made on the founder's computer before the merge, the pull request carries
     exactly its title, no other one does, and that title shares a word with what the customer wrote about. Commits that
@@ -241,7 +284,7 @@ def shipped_by(p: Promise, subjects: Collection[str | None], merged: list[dict[s
 
 
 async def look_for_merges(db: AsyncSession, user: User) -> None:
-    """Mark what a merged pull request shipped. Asks GitHub every couple of minutes at most."""
+    """Note which merged pull request holds a fix. Asks GitHub every couple of minutes at most."""
     waiting = [(p, mail) for p, mail in await on_home(db, user) if is_open(p) and p.ready_at and p.commits and not p.shipped_at and not p.pr]
     if not waiting or time.monotonic() - _checked.get(user.id, -CHECK_SECONDS) < CHECK_SECONDS:
         return
@@ -258,6 +301,5 @@ async def look_for_merges(db: AsyncSession, user: User) -> None:
             continue
         await db.refresh(p)
         if is_open(p) and not p.shipped_at and not p.pr:
-            p.shipped_at = _now()
             p.pr = {"number": pr["number"], "title": pr["title"], "url": pr["url"]}
     await db.commit()

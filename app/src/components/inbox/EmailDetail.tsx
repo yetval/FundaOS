@@ -5,21 +5,23 @@ import { useApp } from "../../lib/app";
 import { useKnown } from "../../lib/known";
 import { factsFor, looksLikeBug, reportsBug } from "../../lib/day";
 import { autosaveIn, draftLabels, sourcesAfter } from "../../lib/drafts";
-import { dropDraft, fetchEmail, isFollowUp, keepEmail, peekEmail, replyIn, replyKey, saveDraft, settleDraft, useDraftState, useKept, withReply } from "../../lib/inbox";
+import { dropDraft, fetchEmail, isFollowUp, keepEmail, peekEmail, replaced, replyIn, replyKey, saveDraft, settleDraft, useDraftState, useKept, withReply } from "../../lib/inbox";
 import { isTyping } from "../../lib/keys";
 import { useReconnect } from "../../lib/online";
-import { changedSince } from "../../lib/promises";
-import { dismissDecision } from "../../lib/promiseStore";
+import { firstName } from "../../lib/promises";
+import { dismissDecision, stillFixed } from "../../lib/promiseStore";
 import { sendReply, useOutgoing } from "../../lib/sending";
 import { whenLabel } from "../../lib/snooze";
 import { cn, modKey, openExternal, timeAgo } from "../../lib/utils";
+import { askFixed, useAskFixed } from "../../workspace/askFixed";
 import { isDesktop } from "../../workspace/catalog";
-import { fixChanges, fixFor } from "../../workspace/fixRecord";
-import { reportReady } from "../../workspace/fixes";
+import { fixFor, theFix } from "../../workspace/fixRecord";
 import { Bone, Button, Chip, Spinner } from "../ui";
 import EmailBody, { MailText } from "./EmailBody";
 import FixButton from "./FixButton";
+import FixedCheck from "./FixedCheck";
 import { focusReply } from "./focusReply";
+import KeepOnHome from "./KeepOnHome";
 import Problem from "./Problem";
 import PromiseLine from "./PromiseLine";
 import RewriteBar, { type RewriteKind } from "./RewriteBar";
@@ -43,6 +45,8 @@ export function EmailSkeleton() {
 }
 
 let lastSent = 0;
+/** What the founder said about staying on Home, for as long as the app is open. */
+const stays = new Map<string, boolean>();
 
 interface Props {
   id: string;
@@ -73,7 +77,7 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
   const [drafts, setDrafts] = useState(0);
   const [rewriting, setRewriting] = useState(false);
   // What the last rewrite or redraft replaced. Undo swaps the two, so neither text is ever lost.
-  const [other, setOther] = useState<{ text: string; undone: boolean } | null>(null);
+  const [other, setOther] = useState(() => replaced.get(email ? replyKey(email) : id));
   const [note, setNote] = useState("");
   const [error, setErrorState] = useState<{ error: Error; retry?: () => void } | null>(null);
   const setError = useCallback((error: Error | null, retry?: () => void) => setErrorState(error && { error, retry }), []);
@@ -86,6 +90,8 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
   const sending = useOutgoing().some((o) => o.key === key);
   const repo = promise?.fix_email_id ?? id;
   const fix = isDesktop() ? fixFor(repo) : null;
+  const asking = useAskFixed(repo);
+  const [stay, setStay] = useState(() => stays.get(id));
 
   // Keep what the founder typed when they leave the email. `saved` is the text last handed over to be saved.
   const saved = useRef(draft);
@@ -153,15 +159,14 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
     try {
       keep();
       await settleDraft(key);
-      const start = (withFix || followUp) && isDesktop() ? fixFor(repo) : null;
-      // It has shipped by the time of a follow-up, so there a repo that is gone or back on another branch is no reason to stop.
-      let changes = start ? await fixChanges(start).catch((e) => (followUp ? undefined : Promise.reject(e))) : undefined;
-      if (start && changes && changedSince(start, changes) === false) {
-        if (!followUp) throw new Error(`Nothing has changed in ${start.cwd} yet. Finish the fix in the terminal first.`);
-        changes = undefined;
-      }
-      if (changes && !followUp) reportReady(repo, changes);
+      // Only what the founder said is the fix. A follow-up goes without, when the repo can't tell any more.
+      const changes = (withFix || followUp) && isDesktop() ? ((await theFix(repo).catch((e) => (followUp ? null : Promise.reject(e)))) ?? undefined) : undefined;
+      if (withFix && !changes) return askFixed({ emailId: repo, then: "reply" });
+      // They wait for a fix that was said to be done for another customer.
+      if (withFix && promise && !promise.fixed_at) void stillFixed(promise).catch(() => undefined);
       const before = typed.current;
+      // Before the server has a new draft, or leaving now would lose this one.
+      if (before.trim()) replaced.set(key, { text: before, undone: false });
       const e = followUp ? await api.draftFollowUp(followUp.id, id, changes) : await api.draft(id, changes);
       if (!mounted.current) return;
       const text = replyIn(e).text;
@@ -176,6 +181,7 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
       setEmail(e);
       replaceText(text);
       setOther(before.trim() && before !== text ? { text: before, undone: false } : null);
+      if (before === text) replaced.set(key, null);
     } catch (err) {
       setError(err as Error, () => void generate(withFix));
     } finally {
@@ -218,7 +224,7 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
       }
       madeFrom.current.set(text, sourcesAfter(how, sourcesOf(before)));
       replaceText(text);
-      setOther({ text: before, undone: false });
+      swapped({ text: before, undone: false });
       keep();
       return true;
     } catch (err) {
@@ -229,11 +235,15 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
     }
   }
 
+  function swapped(next: typeof other) {
+    setOther(next);
+    replaced.set(key, next);
+  }
   function swap() {
     if (!other) return;
     const now = typed.current;
     replaceText(other.text);
-    setOther({ text: now, undone: !other.undone });
+    swapped({ text: now, undone: !other.undone });
     setNote("");
     keep();
   }
@@ -288,14 +298,14 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
       promiseId: followUp?.id ?? null,
       text: draft,
       name: email.reply_to || from_name || from_email || "them",
-      bug: email.lane !== "fyi" && reportsBug(email),
+      bug: stay ?? (email.lane !== "fyi" && reportsBug(email)),
       demo,
     });
     if (!going) return;
     if (followUp) dismissDecision(followUp);
     lastSent = Date.now();
     if (email.status !== "sent") sentRef.current();
-  }, [draft, drafting, rewriting, sending, email, followUp, key, id, demo, keep, setError]);
+  }, [draft, drafting, rewriting, sending, email, followUp, key, id, demo, stay, keep, setError]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -374,8 +384,9 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
               <Inbox className="h-4 w-4" /> Move to inbox
             </Button>
           )}
-          {!answered && !isDone && <SnoozeButton open={snoozing} setOpen={setSnoozing} onSnooze={(at) => onSnooze(email, at)} />}
-          {!answered && !isDone && (
+          {/* A reply on its way settles this email, so there is nothing to snooze or finish until it is back. */}
+          {!answered && !isDone && !sending && <SnoozeButton open={snoozing} setOpen={setSnoozing} onSnooze={(at) => onSnooze(email, at)} />}
+          {!answered && !isDone && !sending && (
             <Button variant="ghost" onClick={() => onDone(email)} title="Mark done (E)">
               <Archive className="h-4 w-4" /> Done
             </Button>
@@ -426,6 +437,16 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
         </section>
       ))}
       {promise && <PromiseLine promise={promise} email={email} sending={sending} onShipped={onShipped} className="mt-5" />}
+      {asking && (
+        <FixedCheck
+          emailId={repo}
+          promise={promise}
+          name={firstName(email) === "them" ? "this customer" : firstName(email)}
+          forReply={asking.then === "reply"}
+          onYes={() => (askFixed(null), asking.then === "reply" && ask(true))}
+          onNo={() => askFixed(null)}
+        />
+      )}
       {(!answered || followUp) && (
         <div data-reply-card className={cn(promise ? "mt-3" : "mt-7", "rounded-xl bg-base-3 ring-[rgb(var(--fg-3)/0.6)] focus-within:ring-1")}>
           <div className="flex items-center gap-2 px-4 pt-3">
@@ -492,6 +513,9 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
             onStop={() => stopRewrite()}
             swap={other && { label: other.undone ? "Redo" : "Undo", run: swap }}
           />
+          {!answered && !promise && !sending && (
+            <KeepOnHome on={stay ?? (email.lane !== "fyi" && reportsBug(email))} onChange={(on) => (stays.set(id, on), setStay(on))} />
+          )}
           {/* Stays on screen in a small window, so Send, "Sent" and any problem are always in view. */}
           <div className="sticky bottom-0 rounded-b-xl bg-base-3">
             {error && <Problem {...error} className="mx-4 mb-3" />}
@@ -503,6 +527,7 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
                 {to && (
                   <>
                     To <bdi>{to}</bdi>
+                    {Boolean(email.cc?.length) && <span title={email.cc!.join(", ")}>. Without {email.cc!.length === 1 ? email.cc![0] : `${email.cc!.length} others`} in Cc</span>}
                   </>
                 )}
               </span>
