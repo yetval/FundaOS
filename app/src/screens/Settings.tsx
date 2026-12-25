@@ -186,8 +186,10 @@ export default function Settings() {
     });
 
   function saveServer() {
-    if (!firebaseEnabled) setDevToken(token);
-    void switchTo(() => openRemote(server));
+    void switchTo(async () => {
+      await openRemote(server);
+      if (!firebaseEnabled) setDevToken(token);
+    });
   }
 
   return (

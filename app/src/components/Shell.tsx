@@ -27,7 +27,7 @@ function useHealth(pathname: string): Monitor[] {
     const t = window.setInterval(load, 60_000);
     return () => window.clearInterval(t);
   }, [pathname]);
-  return data?.monitors.filter((m) => m.status === "down") ?? [];
+  return data?.monitors?.filter((m) => m.status === "down") ?? [];
 }
 
 export default function Shell({ children }: { children: ReactNode }) {
@@ -68,11 +68,6 @@ export default function Shell({ children }: { children: ReactNode }) {
   });
 
   const reachable = useReachable();
-  useEffect(() => {
-    if (reachable) return;
-    const t = window.setInterval(() => void api.me().catch(() => undefined), 3000);
-    return () => window.clearInterval(t);
-  }, [reachable]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
