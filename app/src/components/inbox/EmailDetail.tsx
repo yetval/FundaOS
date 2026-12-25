@@ -1,5 +1,5 @@
 import { Archive, CheckCircle2, Inbox, Send } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, isOffline, type EmailFull, type EmailSummary, type Lane } from "../../lib/api";
 import { useApp } from "../../lib/app";
 import { useKnown } from "../../lib/known";
@@ -325,6 +325,26 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
     if (wanted.current && here && !writing && focusReply()) wanted.current = false;
   }, [reply, here, writing]);
 
+  // As tall as the reply, so its first line is never scrolled away. A window that changes size wraps it anew.
+  const box = useRef<HTMLTextAreaElement>(null);
+  const shown = email !== null && !drafting;
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    let width = el.offsetWidth;
+    const watch = new ResizeObserver(() => {
+      if (el.offsetWidth === width) return;
+      width = el.offsetWidth;
+      fit();
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [draft, shown, drafts]);
   if (!email) {
     return error ? <Problem {...error} className="m-8" /> : <EmailSkeleton />;
   }
@@ -446,6 +466,7 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
           ) : (
             <textarea
               id="reply"
+              ref={box}
               dir="auto"
               key={drafts}
               aria-label="Your reply"
@@ -460,7 +481,7 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
               maxLength={20000}
               rows={7}
               placeholder="Write a reply…"
-              className={cn("block w-full resize-y bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none", drafts > 0 && "appear")}
+              className={cn("block w-full resize-none overflow-hidden bg-transparent px-4 py-3 text-sm leading-relaxed text-fg placeholder:text-subtle focus:outline-none", drafts > 0 && "appear")}
             />
           )}
           <RewriteBar
