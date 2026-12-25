@@ -101,7 +101,7 @@ async def search(q: str = Query("", max_length=200), user: User = Depends(curren
 @router.post("/sync")
 async def sync(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     added = await inbox.sync(db, user)
-    return {"added": added}
+    return {"added": added, "gap": inbox.mail_gap(user)}
 
 
 @router.get("/{email_id}")

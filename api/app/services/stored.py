@@ -70,6 +70,7 @@ async def forget_mail(db: AsyncSession, user: User) -> int:
         await db.refresh(user)
         gone = (await db.execute(delete(Email).where(Email.user_id == user.id))).rowcount
         await db.execute(delete(Promise).where(Promise.user_id == user.id))  # each is about an email, and holds text for it
+        user.mail_gap = None
         if user.fundraise:
             user.fundraise = {k: v for k, v in user.fundraise.items() if k not in ("found", "scanned_at")} or None
         # Briefs quote senders and subjects. Today's is written again without them, the older ones keep their other lines.

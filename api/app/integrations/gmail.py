@@ -183,6 +183,15 @@ async def my_address(user_id: str) -> str | None:
 
 BATCH = 40
 LISTED = 500  # as many as Gmail lists at once
+MOST_LISTED = 2000  # after a long break. Mail before these is left out, and the app says so
+
+
+class Batch(list[RawEmail]):
+    """Some of the new mail, and what is known about the rest of it."""
+
+    seen: frozenset[str] = frozenset()  # looked at, whether or not it is in here
+    left: int = 0  # new, and for the next call
+    capped: bool = False  # there was more than MOST_LISTED
 
 
 async def list_recent(user_id: str, days: int = 7, limit: int = BATCH, known: Collection[str] = ()) -> list[RawEmail]:
@@ -226,12 +235,25 @@ async def search(user_id: str, query: str, limit: int = 60) -> list[RawEmail]:
     return await _find(client, query, limit)
 
 
-async def _find(client: ProviderClient, query: str, limit: int, known: Collection[str] = ()) -> list[RawEmail]:
-    listing = await client.get(f"{API}/messages", params={"q": query, "maxResults": LISTED if known else limit})
-    out: list[RawEmail] = []
-    for item in [m for m in (listing or {}).get("messages", []) if not is_known(m["id"], known)][:limit]:
+async def _find(client: ProviderClient, query: str, limit: int, known: Collection[str] = ()) -> Batch:
+    ids: list[str] = []
+    page: str | None = None
+    out = Batch()
+    while True:
+        params = {"q": query, "maxResults": LISTED if known else limit} | ({"pageToken": page} if page else {})
+        listing = await client.get(f"{API}/messages", params=params) or {}
+        ids += [m["id"] for m in listing.get("messages", [])]
+        page = listing.get("nextPageToken")
+        if not page or not known or len(ids) >= MOST_LISTED:
+            break
+    out.capped = bool(page and known)
+    news = [i for i in ids if not is_known(i, known)]
+    # With nothing here yet only the first ones were listed, so there can be more.
+    out.left = max(0, len(news) - limit) or int(bool(page) and not known)
+    out.seen = frozenset(news[:limit])
+    for id in news[:limit]:
         try:
-            msg = await client.get(f"{API}/messages/{item['id']}", params={"format": "full"})
+            msg = await client.get(f"{API}/messages/{id}", params={"format": "full"})
         except ProviderError as exc:
             if _status(exc) == 404:  # deleted a moment ago
                 continue

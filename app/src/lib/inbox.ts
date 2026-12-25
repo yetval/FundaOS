@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
-import { api, type EmailFull, type EmailSummary, type Lane, type SideView } from "./api";
+import { api, type EmailFull, type EmailSummary, type Lane, type SideView, type Synced } from "./api";
 import { signedInAs } from "./auth";
 import * as cache from "./cache";
 import { createDrafts, withTyped, type Typed } from "./drafts";
@@ -59,6 +59,10 @@ export async function syncInbox() {
   await cache.load("inbox-sync", () => api.syncInbox());
   await loadInbox(true);
 }
+
+const onSync = (fn: () => void) => cache.subscribe("inbox-sync", fn);
+/** The days whose mail was left out by the last sync. */
+export const useMailGap = () => useSyncExternalStore(onSync, () => cache.peek<Synced>("inbox-sync")?.gap ?? null);
 
 /** Where an email is found. */
 export function placeOf(e: EmailSummary): Place {

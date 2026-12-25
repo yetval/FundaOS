@@ -69,3 +69,10 @@ export function linkPieces(text: string): Piece[] {
   if (last < text.length) out.push(text.slice(last));
   return out;
 }
+
+/** Said when some mail was left out after a long break. */
+export function gapText(gap: { from: string; to: string }): string {
+  const day = (iso: string) => new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
+  const [from, to] = [day(gap.from), day(gap.to)];
+  return `Mail from ${from === to ? from : `${from} to ${to}`} isn't here. Find it in Gmail.`;
+}

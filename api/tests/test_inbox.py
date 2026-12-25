@@ -92,7 +92,7 @@ def test_snooze_time_needs_an_offset(client, add):
 
 
 async def _sync_with(monkeypatch, client, mail):
-    async def recent(_, known=()):
+    async def recent(_, **__):
         return mail
 
     monkeypatch.setattr(inbox.gmail, "list_recent", recent)

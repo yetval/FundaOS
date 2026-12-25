@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { linkPieces, splitQuoted } from "../src/lib/mailText.ts";
+import { gapText, linkPieces, splitQuoted } from "../src/lib/mailText.ts";
 
 test("earlier messages are split off, and nothing is lost", () => {
   for (const quote of [
@@ -51,4 +51,9 @@ test("text made to be slow opens at once", () => {
   linkPieces(`https://a.co/${"!".repeat(19_900)}a`);
   splitQuoted(`a\nOn Mon, Dec 1 Bob wrote:\n${">\n".repeat(9_900)}`);
   assert.ok(performance.now() - began < 200);
+});
+
+test("mail that was left out is said in one line", () => {
+  assert.equal(gapText({ from: "2026-10-02T15:00:00Z", to: "2026-10-26T15:00:00Z" }), "Mail from Oct 2 to Oct 26 isn't here. Find it in Gmail.");
+  assert.equal(gapText({ from: "2026-10-02T15:00:00Z", to: "2026-10-02T18:00:00Z" }), "Mail from Oct 2 isn't here. Find it in Gmail.");
 });

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 import time
 import unicodedata
@@ -17,7 +18,7 @@ from ..agent import llm
 from ..agent.agent import run_agent, system_prompt
 from ..config import get_settings
 from ..integrations import gmail
-from ..models import Email, User
+from ..models import Email, User, utcnow
 
 Lane = Literal["urgent", "reply", "fyi"]
 View = Literal["open", "snoozed", "sent", "done"]
@@ -172,7 +173,28 @@ def heuristic_lane(e: Email, investors: Iterable[str] = ()) -> TriageItem:
     return TriageItem(id=e.id, lane=lane, reason=reason, summary=(e.snippet or "")[:200])
 
 
+NEW_DAYS = 7  # what is older than this when it arrives came while FundaOS was closed
+
+
+def is_late(e: Email) -> bool:
+    return e.received_at is not None and utcnow() - e.received_at > timedelta(days=NEW_DAYS)
+
+
+def _sort_late(user: User, late: list[Email]) -> None:
+    """Weeks-old mail still needs an answer, but it isn't today's emergency and no AI is paid to look at it."""
+    for e in late:
+        found = heuristic_lane(e, user.investor_emails or [])
+        e.lane, e.reason, e.summary = found.lane, found.reason, found.summary
+        if found.lane == "urgent":
+            e.lane, e.reason = "reply", f"{found.reason}, {(utcnow() - e.received_at).days} days ago"
+
+
 async def triage(db: AsyncSession, user: User, emails: list[Email]) -> None:
+    late = [e for e in emails if is_late(e)]
+    if late:
+        _sort_late(user, late)
+        await db.commit()
+    emails = [e for e in emails if e not in late]
     if not emails:
         return
     investors = user.investor_emails or []
@@ -218,24 +240,57 @@ async def sync(db: AsyncSession, user: User) -> int:
 
 
 CATCH_UP_SECONDS = 45  # the app waits for a sync, but not forever
+MOST_DAYS = 60
+GAP_SHOWN = timedelta(days=2)
+
+
+def mail_gap(user: User) -> dict[str, str] | None:
+    """The days whose mail was left out, for a while after that happened."""
+    gap = user.mail_gap
+    if not gap or utcnow() - datetime.fromisoformat(gap["at"]) > GAP_SHOWN:
+        return None
+    return {"from": gap["from"], "to": gap["to"]}
+
+
+async def _newest(db: AsyncSession, user: User) -> datetime | None:
+    return (await db.execute(select(func.max(Email.received_at)).where(Email.user_id == user.id))).scalar()
 
 
 async def _sync(db: AsyncSession, user: User) -> int:
-    """Newest first. After a busy weekend there is more than one batch, and none of it may be left behind."""
-    started = time.monotonic()
+    """Newest first, back to the last time everything was here. After a break there is more than one batch, and none of it
+    may be left behind: a sync that runs out of time goes on where it stopped the next time."""
+    started, now = time.monotonic(), utcnow()
     known = set((await db.execute(select(Email.id).where(Email.user_id == user.id))).scalars())
+    if user.mail_synced_at is None:  # from before this was kept. Written down first, because the newest mail arrives first
+        user.mail_synced_at = await _newest(db, user)
+    since = user.mail_synced_at
+    away = math.ceil((now - since) / timedelta(days=1)) + 1 if since else 0
+    days = min(MOST_DAYS, max(NEW_DAYS, away))
     total = 0
     while True:
         try:
-            raw = await gmail.list_recent(user.id, known=known)
+            raw = await gmail.list_recent(user.id, days=days, known=known)
         except Exception:
             await _store(db, user, [])  # mail that is already here still has to show up in a lane
             raise
         news = [r for r in raw if not gmail.is_known(r.id, known)]
         total += await _store(db, user, news)
-        known |= {r.id for r in news}
-        if len(news) < gmail.BATCH or time.monotonic() - started > CATCH_UP_SECONDS:
-            return total
+        seen = {r.id for r in news} | getattr(raw, "seen", set())
+        known |= seen
+        left = raw.left if isinstance(raw, gmail.Batch) else len(news) >= gmail.BATCH
+        if left and seen and time.monotonic() - started <= CATCH_UP_SECONDS:
+            continue
+        break
+    if not left:
+        if since and not get_settings().demo_mode:
+            start = now - timedelta(days=days)
+            if getattr(raw, "capped", False):
+                start = (await db.execute(select(func.min(Email.received_at)).where(Email.user_id == user.id, Email.received_at >= start))).scalar() or start
+            if start - since > timedelta(days=1):
+                user.mail_gap = {"from": since.isoformat(), "to": start.isoformat(), "at": now.isoformat()}
+        user.mail_synced_at = now
+        await db.commit()
+    return total
 
 
 async def _store(db: AsyncSession, user: User, news: list[gmail.RawEmail]) -> int:

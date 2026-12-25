@@ -11,7 +11,7 @@ from .agent import llm, setup
 from .config import get_settings
 from .db import SessionLocal
 from .integrations.client import NotConnected, connection_status
-from .models import Email, User
+from .models import Email, User, utcnow
 from .services import brief, inbox, raising, uptime
 
 
@@ -76,7 +76,7 @@ async def _predraft_urgent(db, user: User, limit: int = 3) -> None:
     pending = (
         await db.execute(
             select(Email)
-            .where(Email.user_id == user.id, Email.lane == "urgent", Email.status == "new", Email.draft.is_(None), inbox.in_view("open"))
+            .where(Email.user_id == user.id, Email.received_at >= utcnow() - timedelta(days=inbox.NEW_DAYS), Email.lane == "urgent", Email.status == "new", Email.draft.is_(None), inbox.in_view("open"))
             .order_by(Email.received_at.desc())
             .limit(limit)
         )
