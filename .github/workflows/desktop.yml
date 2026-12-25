@@ -124,6 +124,8 @@ jobs:
           $how = [System.Diagnostics.ProcessStartInfo]::new($server)
           foreach ($a in '--data-dir', "$env:RUNNER_TEMP\data", '--mode', 'demo') { $how.ArgumentList.Add($a) }
           $how.RedirectStandardInput = $true # it stops when this closes
+          # A console of its own, as in server.rs. Setup closes the server with Ctrl+C, which would end this step as well.
+          $how.CreateNoWindow = $true
           $running = [System.Diagnostics.Process]::Start($how)
           Start-Sleep 5
           if ($running.HasExited) { throw 'The server did not keep running, so this checks nothing' }
