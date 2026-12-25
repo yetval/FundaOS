@@ -54,6 +54,8 @@ export default function Waiting({ emails, place, onOpen }: { emails: EmailSummar
                     {facts.map((f, i) => (
                       <span key={f.kind} className="inline-block max-w-full whitespace-pre-wrap [overflow-wrap:anywhere]">
                         {factValue(f)}
+                        {/* One value alone, such as a company, says too little. */}
+                        {facts.length === 1 && f.note && ` · ${f.note}`}
                         {i < facts.length - 1 && " · "}
                       </span>
                     ))}
