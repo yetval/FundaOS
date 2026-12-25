@@ -78,9 +78,15 @@ const SCREENS = [
   { name: "media", path: "media" },
   { name: "market", path: "market" },
   { name: "models", path: "models" },
-  { name: "settings", path: "settings" },
+  { name: "settings-apps", path: "settings?show=apps" },
+  { name: "settings-company", path: "settings?show=company" },
+  { name: "settings-look", path: "settings?show=look" },
+  { name: "settings-data", path: "settings?show=data" },
+  { name: "settings-server", path: "settings?show=server" },
   { name: "systems", path: "systems" },
-].filter((s) => !only.length || only.includes(s.name));
+].filter((s) => !only.length || only.some((o) => s.name === o || s.name.startsWith(`${o}-`)));
+/** Setup, as it opens from Settings. It has a frame of its own and none of the app around it. */
+const STEPS = !only.length || only.includes("setup") ? ["you", "money", "business", "apps", "ai-models", "last-bits"] : [];
 
 const FIRST = 96; // under the top bar, the page bar and 8px
 const CONTROLS = [28, 32];
@@ -151,7 +157,11 @@ function measure() {
     return { name: name(row), hole: Math.round(widest) };
   });
 
-  const lists = cards.filter((c) => c.querySelector('[data-row="entity"]') && !c.closest(".react-grid-item")).map((c) => ({ name: name(c), width: Math.round(box(c).width) }));
+  // As wide as the rows and the card's padding. A pane can be wider than its rows, as in Settings.
+  const lists = cards.filter((c) => !c.closest(".react-grid-item")).flatMap((c) => {
+    const rows = all('[data-row="entity"]', c).map((r) => box(r).width + 48);
+    return rows.length ? [{ name: name(c), width: Math.round(Math.max(...rows)) }] : [];
+  });
 
   // One chip or tile alone on its last line looks like a mistake, in a group small enough to see at once.
   const alone = all("[data-tiles]").flatMap((group) => {
@@ -178,6 +188,26 @@ function measure() {
   const halfReply = Boolean(reply) && (box(reply).top < pane.top + 44 || box(reply).bottom > pane.bottom);
   const wide = main.scrollWidth > main.clientWidth + 1 ? main.scrollWidth - main.clientWidth : 0;
   return { first: Math.round(first * 10) / 10, left: Math.round(left * 10) / 10, right: Math.round(right * 10) / 10, heights, small, titles, holes, lists, alone, cut, silent, halfReply, wide, h1: document.querySelectorAll("main h1").length };
+}
+
+/** Runs in the page during setup: one width, one height, and Next ends where the fields do. */
+function measureSetup() {
+  const frame = document.querySelector("[data-frame]");
+  const r = frame.getBoundingClientRect();
+  const seen = [...frame.querySelectorAll("input, textarea, [data-row=entity], [role=group]")].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 1);
+  const buttons = [...frame.querySelectorAll("button")].filter((b) => /^(Next|Done)$/.test(b.textContent.trim()));
+  const heights = [...frame.querySelectorAll("input:not([type=checkbox]), select, button:not([aria-pressed], [aria-current], .hit)")].filter((e) => e.getBoundingClientRect().width > 1 && parseFloat(getComputedStyle(e).paddingLeft) >= 4).map((e) => Math.round(e.getBoundingClientRect().height));
+  const scroller = [...frame.querySelectorAll("div")].find((d) => getComputedStyle(d).overflowY === "scroll");
+  return {
+    frame: [r.left, r.top, r.width, r.height].map(Math.round).join(" "),
+    width: Math.round(r.width),
+    left: Math.round(Math.min(...seen.map((b) => b.left), r.left)) - Math.round(r.left),
+    fields: seen.length ? Math.round(Math.max(...seen.map((b) => b.right))) : null,
+    next: Math.round(buttons[0]?.getBoundingClientRect().right ?? 0),
+    heights: [...new Set(heights)],
+    wide: scroller.scrollWidth > scroller.clientWidth + 1,
+    h1: frame.querySelectorAll("h1").length,
+  };
 }
 
 /** Runs in the page after measure(). Puts a very long name and subject in every row and title, and looks at what gives. */
@@ -329,7 +359,7 @@ try {
       ].filter(Boolean);
       failed += wrong.length;
       const facts = `first ${m.first}  edges ${m.left}-${m.right}  controls ${Object.keys(m.heights).join(" ") || "none"}  titles ${m.titles.length ? [...new Set(m.titles.map((t) => t.at))].join(" ") : "none"}  hole ${m.holes.length ? hole : "none"}  list ${list || "none"}`;
-      console.log(`${wrong.length ? "FAIL" : "ok  "} ${name.padEnd(14)} ${facts}${m.cut.length ? `  scrolls: ${m.cut.join(", ")}` : ""}`);
+      console.log(`${wrong.length ? "FAIL" : "ok  "} ${name.padEnd(16)} ${facts}${m.cut.length ? `  scrolls: ${m.cut.join(", ")}` : ""}`);
       for (const w of wrong) console.log(`       ${w}`);
       if (later.length) console.log(`       not checked yet: ${later.join(", ")}`);
       if (shots) {
@@ -339,6 +369,32 @@ try {
       }
       for (const step of after) await run(step);
       if (boot) await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: boot });
+    }
+    let frame;
+    for (const step of STEPS) {
+      await send("Page.navigate", { url: "about:blank" });
+      await send("Page.navigate", { url: `${url}/#/setup?step=${step}` });
+      await until('!!document.querySelector("[data-frame] h1") && !document.querySelector("[aria-busy=true]")');
+      await sleep(500);
+      const m = await run(`(${measureSetup})()`);
+      frame ??= m.frame;
+      const wrong = [
+        m.frame !== frame && `the frame is ${m.frame} here and ${frame} before`,
+        m.width !== 640 && `${m.width} wide`,
+        m.left !== 0 && `something starts ${m.left} off the left edge`,
+        m.fields !== null && m.fields !== m.next && `the fields end at ${m.fields} and Next at ${m.next}`,
+        m.heights.some((h) => !CONTROLS.includes(h)) && `controls ${m.heights.join(" ")}`,
+        m.wide && "it scrolls sideways",
+        m.h1 !== 1 && `${m.h1} main headings`,
+      ].filter(Boolean);
+      failed += wrong.length;
+      console.log(`${wrong.length ? "FAIL" : "ok  "} ${`setup-${step}`.padEnd(16)} frame ${m.frame}  fields to ${m.fields ?? "none"}  Next to ${m.next}  controls ${m.heights.join(" ")}`);
+      for (const w of wrong) console.log(`       ${w}`);
+      if (shots) {
+        mkdirSync(shots, { recursive: true });
+        const { result } = await send("Page.captureScreenshot", { format: "png" });
+        writeFileSync(join(shots, `setup-${step}-${width}.png`), Buffer.from(result.data, "base64"));
+      }
     }
   }
 } finally {

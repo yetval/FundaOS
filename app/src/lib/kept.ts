@@ -2,8 +2,9 @@ import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 
 /*
  * Where the founder was on each screen: the lane, the open email, what was searched, how far they had scrolled. Kept while
- * the app is open, so coming back to a screen is coming back to the same place. What is typed in a reply, a post or a
- * form isn't in here. That is kept and saved where it is written.
+ * the app is open, so coming back to a screen is coming back to the same place. What is typed in a reply, a post or the
+ * company's details isn't in here. That is kept and saved where it is written. A key that was pasted and not saved yet is,
+ * because it must not be written down anywhere.
  */
 
 const kept = new Map<string, unknown>();

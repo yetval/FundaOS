@@ -42,7 +42,7 @@ export default function YourData() {
   const local = usingLocal();
   const d = stored.data;
 
-  // Linking or unlinking an app above clears what was loaded.
+  // Linking or unlinking an app under Apps clears what was loaded.
   const lost = !d && !stored.loading && !stored.error;
   useEffect(() => {
     if (!lost) return;

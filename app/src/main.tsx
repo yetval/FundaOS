@@ -2,19 +2,18 @@ import { MotionConfig } from "framer-motion";
 import { StrictMode, useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { ServerCrash, TriangleAlert } from "lucide-react";
 import Boundary from "./components/Boundary";
 import ServerForm from "./components/ServerForm";
 import Shell from "./components/Shell";
 import StatusPanel from "./components/StatusPanel";
 import { api, ApiError, isOffline, type Me } from "./lib/api";
 import { AppProvider, useApp } from "./lib/app";
-import { AuthProvider, signedInAs, useAuth } from "./lib/auth";
-import { apiUrl, findServer, forgetServer, localServer, onStuck, openCopy, showFolder, stuckNow, usingLocal } from "./lib/server";
-import { startError, startHelp, type StartError } from "./lib/startError";
+import { AuthProvider, firebaseEnabled, signedInAs, useAuth } from "./lib/auth";
+import { apiUrl, findServer, forgetServer, leave, localServer, onStuck, openCopy, showFolder, startsHere, stuckNow, usingLocal } from "./lib/server";
+import { serverHelp, startError, startHelp, type StartError } from "./lib/startError";
 import { keepFocus } from "./lib/focus";
 import { forgetPlaces } from "./lib/kept";
-import { mayReload } from "./lib/quit";
+import { allowReload, mayReload } from "./lib/quit";
 import { readySay } from "./lib/say";
 import Inbox from "./screens/Inbox";
 import Onboarding from "./screens/Onboarding";
@@ -34,34 +33,65 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./index.css";
 
-function Center({ children }: { children: React.ReactNode }) {
+/** Opening can take a moment, and most of the time the first screen is there before this shows. */
+const SHOW_AFTER = "400ms";
+/** After this long, someone wants a way out. The server on this computer gets 90 seconds before it counts as failed. */
+const SLOW_MS = 15_000;
+
+/** The last way out: the first screen, where the demo, another account or another server can be opened. A server that is still starting is waited for. */
+function useFirstScreen(failed: (e: Error) => void) {
+  const [going, setGoing] = useState(false);
+  return {
+    label: going ? "Going back…" : "Back to the first screen",
+    onClick: () => {
+      if (going) return;
+      setGoing(true);
+      void mayReload()
+        .then((yes) => (yes ? leave() : setGoing(false)))
+        .catch((e) => {
+          void allowReload(false);
+          setGoing(false);
+          failed(e);
+        });
+    },
+  };
+}
+const folder = (failed: (e: Error) => void) => ({ label: "Show the folder", onClick: () => void showFolder().catch((e) => failed(startError(e))) });
+
+function Opening({ title, description }: { title: string; description?: string }) {
+  const [slow, setSlow] = useState(false);
+  const [problem, setProblem] = useState<Error | null>(null);
+  useEffect(() => {
+    const t = window.setTimeout(() => setSlow(true), SLOW_MS);
+    return () => window.clearTimeout(t);
+  }, []);
+  const here = startsHere();
+  const first = useFirstScreen(setProblem);
   return (
-    <div className="flex h-full items-center justify-center bg-base px-6">
-      <div className="w-full max-w-[640px]">{children}</div>
+    <div className="appear h-full" style={{ animationDelay: SHOW_AFTER }}>
+      <StatusPanel
+        loading
+        title={title}
+        description={!slow ? description : here ? "This takes longer than usual. You can wait, or go back and start again. Your data stays on this computer." : `${apiUrl()} takes long to answer.`}
+        detail={problem?.message}
+        secondaryAction={!slow ? undefined : here ? folder(setProblem) : { label: "Try again", onClick: () => window.location.reload() }}
+        quietAction={slow && here ? first : undefined}
+      >
+        {slow && !here && <ServerForm askToken={false} onDone={() => window.location.reload()} />}
+      </StatusPanel>
     </div>
   );
 }
 
-/** Says that the app is opening, but only once that takes a while. Most of the time the first screen is there before. */
-const opening = (title: string) => (
-  <Center>
-    <div className="appear" style={{ animationDelay: "400ms" }}>
-      <StatusPanel loading title={title} />
-    </div>
-  </Center>
-);
-
-/** In place of one screen, with the top bar still there, or of the whole window. */
-const broken = (error: Error, retry: () => void) => (
-  <Center>
-    <StatusPanel
-      icon={<TriangleAlert className="h-5 w-5" />}
-      title="This screen stopped working"
-      detail={error.message}
-      primaryAction={{ label: "Try again", onClick: retry }}
-      secondaryAction={{ label: "Reload FundaOS", onClick: () => void mayReload("reload").then((yes) => yes && window.location.reload()) }}
-    />
-  </Center>
+/** In place of the whole window, or of one screen with the top bar still there. */
+const broken = (inside: boolean) => (error: Error, retry: () => void) => (
+  <StatusPanel
+    inside={inside}
+    title={inside ? "This screen stopped working" : "FundaOS stopped working"}
+    detail={error.message}
+    primaryAction={{ label: "Try again", onClick: retry }}
+    secondaryAction={{ label: "Reload FundaOS", onClick: () => void mayReload("reload").then((yes) => yes && window.location.reload()) }}
+  />
 );
 
 function Workspace() {
@@ -70,7 +100,7 @@ function Workspace() {
   if (me && (!me.onboarded || pathname === "/setup")) return <Onboarding />;
   return (
     <Shell>
-      <Boundary key={pathname} instead={broken}>
+      <Boundary key={pathname} instead={broken(true)}>
         <Routes>
           <Route path="/" element={<Home key={roleOf(me)} />} />
           <Route path="/inbox" element={<Inbox />} />
@@ -90,7 +120,8 @@ function Workspace() {
 }
 
 function CantStart({ error, retry }: { error: StartError; retry: () => void }) {
-  const [problem, setProblem] = useState<StartError | null>(null);
+  const [problem, setProblem] = useState<Error | null>(null);
+  const first = useFirstScreen(setProblem);
   const [busy, setBusy] = useState(false);
   const help = startHelp(error);
   async function copy() {
@@ -99,18 +130,22 @@ function CantStart({ error, retry }: { error: StartError; retry: () => void }) {
     setBusy(false);
   }
   return (
-    <Center>
-      <StatusPanel
-        icon={<ServerCrash className="h-5 w-5" />}
-        loading={busy}
-        title={help.title}
-        description={help.description}
-        detail={(problem ?? error).message}
-        primaryAction={help.openCopy ? { label: help.openCopy, onClick: () => void (busy || copy()) } : { label: "Try again", onClick: retry }}
-        secondaryAction={{ label: "Show the folder", onClick: () => void showFolder().catch((e) => setProblem(startError(e))) }}
-      />
-    </Center>
+    <StatusPanel
+      title={help.title}
+      description={help.description}
+      detail={(problem ?? error).message}
+      primaryAction={help.openCopy ? { label: help.openCopy, busy, onClick: () => void copy() } : { label: "Try again", onClick: retry }}
+      secondaryAction={startsHere() ? folder(setProblem) : undefined}
+      quietAction={startsHere() ? first : undefined}
+    />
   );
+}
+
+/** The server on this computer runs, and can't open the company. */
+function LocalProblem({ detail, retry, ...words }: { title: string; description: string; detail?: string; retry: () => void }) {
+  const [problem, setProblem] = useState<Error | null>(null);
+  const first = useFirstScreen(setProblem);
+  return <StatusPanel {...words} detail={problem?.message ?? detail} primaryAction={{ label: "Try again", onClick: retry }} secondaryAction={folder(setProblem)} quietAction={first} />;
 }
 
 function Boot() {
@@ -162,7 +197,7 @@ function Boot() {
   }, [error]);
 
   if (!auth.ready) {
-    return opening("Starting FundaOS");
+    return <Opening key="open" title="Starting FundaOS" />;
   }
   if (!inside) return <SignIn onDemo={() => setDemo(true)} />;
   if (chosen === false) return <Welcome onReady={() => setAttempt((a) => a + 1)} />;
@@ -176,55 +211,44 @@ function Boot() {
     return <CantStart error={failed} retry={retry} />;
   }
   if (error && isOffline(error) && usingLocal()) {
-    return (
-      <Center>
-        <StatusPanel loading title="Starting FundaOS" description="Your server stopped. Starting it again." />
-      </Center>
-    );
+    return <Opening key="again" title="Starting FundaOS" description="Your server stopped. Starting it again." />;
   }
   if (moving) {
     return (
-      <Center>
-        <StatusPanel icon={<ServerCrash className="h-5 w-5" />} title="Use another server" detail={`This is ${apiUrl()}.`} primaryAction={{ label: "Stay on this one", onClick: () => setMoving(false) }} />
+      <StatusPanel title="Use another server" description={`This one is ${apiUrl()}.`} formFirst secondaryAction={{ label: "Stay on this one", onClick: () => setMoving(false) }}>
         {/* A new start, so nothing of this company is left when the other one opens. */}
-        <ServerForm askToken onDone={() => window.location.reload()} />
-      </Center>
+        <ServerForm askToken first onDone={() => window.location.reload()} />
+      </StatusPanel>
     );
   }
   if (error) {
-    const refused = error instanceof ApiError && error.status === 401;
-    const offline = error instanceof ApiError && error.status === 0;
-    const another = error instanceof ApiError && error.code === "unreadable"; // something else lives at this address
+    const again = { label: "Try again", onClick: () => setAttempt((a) => a + 1) };
+    const { needs, ...words } = serverHelp(error as ApiError, apiUrl(), { accounts: firebaseEnabled, here: usingLocal() });
+    // The way in comes first: the token, signing in, or the same server once more.
+    const token = needs === "token";
+    const here = {
+      label: "Use this computer instead",
+      onClick: () => {
+        forgetServer();
+        setAttempt((a) => a + 1);
+      },
+    };
+    const other = localServer().available ? here : undefined;
+    if (usingLocal()) return <LocalProblem {...words} retry={again.onClick} />;
     return (
-      <Center>
-        <StatusPanel
-          icon={<ServerCrash className="h-5 w-5" />}
-          title={refused ? "Your FundaOS server didn't accept the access token" : offline ? "Can't reach your FundaOS server" : another ? "No FundaOS server answers there" : "Your FundaOS server had a problem"}
-          description={another ? undefined : error.message}
-          detail={
-            refused
-              ? "Use the same value as DEV_TOKEN on the server."
-              : `API address: ${apiUrl()}. ${another ? "Enter another address below." : offline ? "Start the backend, or enter another address below." : "Check the server's log."}`
-          }
-          primaryAction={{ label: "Try again", onClick: () => setAttempt((a) => a + 1) }}
-          secondaryAction={
-            localServer().available && !usingLocal()
-              ? {
-                  label: "Use this computer instead",
-                  onClick: () => {
-                    forgetServer();
-                    setAttempt((a) => a + 1);
-                  },
-                }
-              : undefined
-          }
-        />
-        <ServerForm key={apiUrl()} askToken={refused} onDone={() => setAttempt((a) => a + 1)} />
-      </Center>
+      <StatusPanel
+        {...words}
+        formFirst={token}
+        primaryAction={token ? undefined : needs === "sign-in" ? { label: "Sign in again", onClick: () => void auth.signOut() } : again}
+        secondaryAction={token ? again : needs === "sign-in" ? undefined : other}
+        quietAction={token ? other : undefined}
+      >
+        {needs !== "sign-in" && <ServerForm key={apiUrl()} askToken={token} first={token} onDone={() => setAttempt((a) => a + 1)} />}
+      </StatusPanel>
     );
   }
   if (!me) {
-    return opening("Loading your workspace");
+    return <Opening key="open" title="Loading your workspace" />;
   }
   return (
     <AppProvider initialMe={me}>
@@ -238,10 +262,10 @@ keepFocus();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
-      <Boundary instead={broken}>
+      <Boundary instead={broken(false)}>
         <AuthProvider>
           <HashRouter>
-            <Boundary instead={broken}>
+            <Boundary instead={broken(false)}>
               <Boot />
             </Boundary>
           </HashRouter>

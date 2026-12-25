@@ -874,7 +874,7 @@ export default function Home() {
         label={removal?.label ?? null}
         onUndo={() => removal && takeBack(removal.id)}
         z={!removal || !steps.now().past.some((s) => s.at > removal.at && s.offer !== removal.id)}
-        className={sheet === "panels" ? "bottom-[calc(min(46vh,400px)+1rem)] z-30" : undefined}
+        className={sheet === "panels" ? "bottom-[calc(min(46vh,340px)+1rem)] z-30" : undefined}
       />
     </div>
   );

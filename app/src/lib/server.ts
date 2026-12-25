@@ -100,6 +100,9 @@ export async function leave() {
   window.location.reload();
 }
 
+/** The app starts its own server when it opens, instead of going to one at an address. */
+export const startsHere = () => "__TAURI_INTERNALS__" in window && !builtIn() && !saved();
+
 /** Whether the sample company can run here, without an account or a server somewhere. */
 export async function hasLocal(): Promise<boolean> {
   if (!("__TAURI_INTERNALS__" in window)) return false;

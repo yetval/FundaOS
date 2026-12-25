@@ -3,11 +3,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { inOrder } from "../lib/appOrder";
 import { api, ApiError, type AppInfo, type Apps, type Provider } from "../lib/api";
 import * as cache from "../lib/cache";
+import { recall, useKeptState } from "../lib/kept";
 import { localServer, usingLocal } from "../lib/server";
 import { useSignInWait } from "../lib/signin";
 import { openExternal } from "../lib/utils";
 import { AppMark } from "./AppPicker";
-import Keys, { KEY_APPS } from "./Keys";
+import Keys, { KEY_APPS, keyTyped } from "./Keys";
 import { EntityRow } from "./rows";
 import { Button, ErrorNote, fieldClass, TextButton, Working } from "./ui";
 import UnlinkMail from "./UnlinkMail";
@@ -116,11 +117,11 @@ function DemoLinks({ apps, linked, onAllLinked }: { apps: AppInfo[]; linked: () 
             linked={a.state === "linked"}
             control={
               a.state === "linked" ? (
-                <Button size="sm" variant="ghost" onClick={() => void run(a.id, () => unlinkSample(a.id))} disabled={busy !== null} aria-label={`Unlink ${a.name}`}>
+                <Button key="unlink" size="sm" variant="ghost" onClick={() => void run(a.id, () => unlinkSample(a.id))} disabled={busy !== null} aria-label={`Unlink ${a.name}`}>
                   {busy === a.id ? "Unlinking…" : "Unlink"}
                 </Button>
               ) : (
-                <Button size="sm" className="w-full" data-link onClick={() => void run(a.id, () => linkSample(a.id, !onAllLinked))} loading={busy === a.id} disabled={busy !== null} aria-label={`Link ${a.name}`}>
+                <Button key="link" size="sm" className="w-full" data-link onClick={() => void run(a.id, () => linkSample(a.id, !onAllLinked))} loading={busy === a.id} disabled={busy !== null} aria-label={`Link ${a.name}`}>
                   Link
                 </Button>
               )
@@ -163,9 +164,10 @@ export default function LinkApps({
   /** Setup in the demo starts on its first button, and goes on from here when nothing is left to link. */
   onAllLinked?: () => void;
 }) {
-  const [withKey, setWithKey] = useState<string[]>([]);
+  // A form with something typed in it is open again after a look at another screen.
+  const [withKey, setWithKey] = useState<string[]>(() => ids.filter(keyTyped));
   /** Making a token takes a few steps at the other company, so its form opens when it is asked for. */
-  const [tokenFor, setTokenFor] = useState<string[]>([]);
+  const [tokenFor, setTokenFor] = useState<string[]>(() => ids.filter((id) => recall(tokenTyped(id), "")));
   const [error, setError] = useState<{ id: string; error: Error } | null>(null);
   const [typed, setTyped] = useState<Record<string, boolean>>({});
   const local = usingLocal();
@@ -314,8 +316,10 @@ export default function LinkApps({
   );
 }
 
+const tokenTyped = (id: string) => `settings:token:${id}`;
+
 function TokenField({ app, onSaved, onTyped }: { app: AppInfo; onSaved: () => Promise<unknown>; onTyped: (id: string, typed: boolean) => void }) {
-  const [token, setToken] = useState("");
+  const [token, setToken] = useKeptState(tokenTyped(app.id), "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   useEffect(() => {
@@ -343,7 +347,7 @@ function TokenField({ app, onSaved, onTyped }: { app: AppInfo; onSaved: () => Pr
     >
       <label htmlFor={`token-${app.id}`}>{app.key_label}</label>
       <div className="mt-1 flex gap-2">
-        <input autoFocus id={`token-${app.id}`} type="password" {...exact} className={fieldClass} value={token} onChange={(e) => setToken(e.target.value)} aria-describedby={`token-${app.id}-hint`} />
+        <input autoFocus={!token} id={`token-${app.id}`} type="password" {...exact} className={fieldClass} value={token} onChange={(e) => setToken(e.target.value)} aria-describedby={`token-${app.id}-hint`} />
         <Button type="submit" loading={busy} disabled={token.trim().length < 8}>
           Save
         </Button>
