@@ -63,8 +63,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const follow = (u: User | null) => {
       // Notices, held replies and open emails live outside the screens. A new start leaves none of them to the next account.
       if (last.current && last.current !== u?.uid) {
-        window.location.hash = "#/";
-        return void allowReload().then(() => window.location.reload());
+        return void allowReload().then(() => {
+          window.location.hash = "#/";
+          window.location.reload();
+        });
       }
       last.current = u?.uid ?? null;
       cache.clear(); // nothing from one account may show in another
