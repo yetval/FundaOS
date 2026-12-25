@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -15,6 +16,7 @@ from .firebase import init_firebase
 from .integrations.client import NotConnected, ProviderError
 from .routes import account, ai, apps, assistant, core, customers, inbox, market, media, promises, raising, runway, systems, work
 from .services.secrets import CannotStore
+from .trouble import Trouble, refused
 
 
 @asynccontextmanager
@@ -31,6 +33,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="FundaOS API", version="0.1.0", lifespan=lifespan)
 
+app.add_middleware(Trouble)  # the last one added is the outermost, so its answers get the headers below
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().origins,
@@ -38,6 +41,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+app.add_exception_handler(RequestValidationError, refused)  # type: ignore[arg-type]
 
 
 @app.exception_handler(NotConnected)

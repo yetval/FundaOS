@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import current_user
 from ..db import get_db
 from ..models import User
+from ..trouble import Body
 
 router = APIRouter(tags=["runway"])
 
@@ -28,7 +29,7 @@ class OneTime(BaseModel):
     month: str = Field(pattern=MONTH)
 
 
-class RunwayPlan(BaseModel):
+class RunwayPlan(Body):
     hires: list[Hire] = Field(default_factory=list, max_length=50)
     growth_pct: float | None = Field(None, ge=-100, le=100)
     one_off: OneTime | None = None

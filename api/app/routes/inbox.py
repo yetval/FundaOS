@@ -13,6 +13,7 @@ from ..auth import current_user
 from ..db import get_db
 from ..models import Email, Promise, User
 from ..services import inbox, promises
+from ..trouble import Body
 
 router = APIRouter(prefix="/inbox", tags=["inbox"])
 
@@ -155,19 +156,22 @@ async def fix_prompt(email_id: str, user: User = Depends(current_user), db: Asyn
     return await inbox.fix_prompt(user, await _get(db, user, email_id))
 
 
-class EmailPatch(BaseModel):
+class EmailPatch(Body):
     draft: str | None = Field(None, max_length=20000)
     # What the text is based on. Left out for text the founder typed.
     draft_sources: list[Annotated[str, Field(max_length=200)]] | None = Field(None, max_length=50)
     status: Literal["new", "drafted", "archived"] | None = None
     lane: Literal["urgent", "reply", "fyi"] | None = None
-    snoozed_until: AwareDatetime | None = None
+    snoozed_until: Annotated[AwareDatetime, Field(ge=datetime(2000, 1, 1, tzinfo=timezone.utc), le=datetime(2200, 1, 1, tzinfo=timezone.utc))] | None = None
 
 
 @router.patch("/{email_id}")
 async def patch_email(email_id: str, patch: EmailPatch, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     e = await _get(db, user, email_id)
     changes = patch.model_dump(exclude_unset=True)
+    for key in ("status", "lane"):  # an email always has both
+        if changes.get(key, "") is None:
+            del changes[key]
     if e.status == "sent":  # a late Done, Undo or autosave must not reopen it or change what was sent
         for key in ("status", "draft", "draft_sources", "snoozed_until"):
             changes.pop(key, None)
@@ -186,7 +190,7 @@ async def patch_email(email_id: str, patch: EmailPatch, user: User = Depends(cur
     return await email_full(db, e)
 
 
-class SendRequest(BaseModel):
+class SendRequest(Body):
     body: str = Field(max_length=20000, pattern=r"\S")
     bug: bool = False  # the app says whether the email reads like a bug report, see looksLikeBug in app/src/lib/day.ts
 

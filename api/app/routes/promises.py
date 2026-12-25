@@ -10,6 +10,7 @@ from ..auth import current_user
 from ..db import get_db
 from ..models import Email, Promise, User
 from ..services import inbox, promises
+from ..trouble import Body, Id
 from .inbox import _get as get_email
 from .inbox import email_full, email_out, promise_out
 
@@ -33,7 +34,7 @@ async def on_home(user: User = Depends(current_user), db: AsyncSession = Depends
     return await _listed(db, user)
 
 
-class FixNews(BaseModel):
+class FixNews(Body):
     email_id: str = Field(max_length=128)
     news: Literal["started", "ready", "undone", "stopped"]
     commits: list[Annotated[str, Field(max_length=1000)]] = Field(default_factory=list, max_length=20)
@@ -54,7 +55,7 @@ async def check(user: User = Depends(current_user), db: AsyncSession = Depends(g
     return await _listed(db, user)
 
 
-class PromisePatch(BaseModel):
+class PromisePatch(Body):
     shipped: bool | None = None
     dropped: bool | None = None
     seen: bool | None = None
@@ -63,7 +64,7 @@ class PromisePatch(BaseModel):
 
 
 @router.patch("/{promise_id}")
-async def patch(promise_id: int, req: PromisePatch, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def patch(promise_id: Id, req: PromisePatch, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     p = await _get(db, user, promise_id)
     await promises.change(db, p, {k: v for k, v in req.model_dump(exclude_unset=True).items() if v is not None})
     return await _listed(db, user)
@@ -83,7 +84,7 @@ class FollowUpDraft(BaseModel):
 
 
 @router.post("/{promise_id}/draft")
-async def draft(promise_id: int, req: FollowUpDraft, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def draft(promise_id: Id, req: FollowUpDraft, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     p = await _get(db, user, promise_id)
     e = await _mail(db, user, p, req.email_id)
     if not promises.is_open(p) or not p.shipped_at:
@@ -92,13 +93,13 @@ async def draft(promise_id: int, req: FollowUpDraft, user: User = Depends(curren
     return await email_full(db, e)
 
 
-class FollowUp(BaseModel):
+class FollowUp(Body):
     email_id: str = Field(max_length=128)
     body: str = Field(max_length=20000, pattern=r"\S")
 
 
 @router.post("/{promise_id}/tell")
-async def tell(promise_id: int, req: FollowUp, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def tell(promise_id: Id, req: FollowUp, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """Send the follow-up. Only ever called after an explicit click in the app."""
     p = await _get(db, user, promise_id)
     e = await _mail(db, user, p, req.email_id)

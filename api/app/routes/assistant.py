@@ -17,6 +17,7 @@ from ..integrations import gmail
 from ..models import Brief, InvestorUpdate, User
 from ..services import brief as brief_service
 from ..services import updates as update_service
+from ..trouble import Body, Id
 
 router = APIRouter(tags=["assistant"])
 
@@ -121,14 +122,14 @@ async def generate_update(user: User = Depends(current_user), db: AsyncSession =
     return update_out(await update_service.generate(db, user))
 
 
-class UpdatePatch(BaseModel):
+class UpdatePatch(Body):
     subject: str | None = Field(None, max_length=300)
     body: str | None = Field(None, max_length=30000)
     recipients: list[str] | None = None
 
 
 @router.patch("/updates/{update_id}")
-async def patch_update(update_id: int, patch: UpdatePatch, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def patch_update(update_id: Id, patch: UpdatePatch, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     u = await _update(db, user, update_id)
     if u.status == "sent":
         raise HTTPException(status_code=409, detail="Already sent")
@@ -138,13 +139,14 @@ async def patch_update(update_id: int, patch: UpdatePatch, user: User = Depends(
     if "recipients" in data:
         data["recipients"] = gmail.valid_addresses(data["recipients"] or [])
     for key, value in data.items():
-        setattr(u, key, value)
+        if value is not None:
+            setattr(u, key, value)
     await db.commit()
     return update_out(u)
 
 
 @router.post("/updates/{update_id}/send")
-async def send_update(update_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def send_update(update_id: Id, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """Send to the recipient list. Only ever called from an explicit click in the app."""
     u = await _update(db, user, update_id)
     if u.status == "sent":
