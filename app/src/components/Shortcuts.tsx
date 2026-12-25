@@ -8,6 +8,7 @@ import { isTyping } from "../lib/keys";
 import { navFor } from "../lib/nav";
 import { modKey } from "../lib/utils";
 import { Kbd } from "./ui";
+import { isDesktop } from "../workspace/catalog";
 
 type Line = [keys: string[], what: string];
 
@@ -37,6 +38,8 @@ const anywhere = (role: Role): Line[] => [
   ...navFor(role).map(({ label }, i): Line => [[`${modKey}${i + 1}`], label]),
   [[`${modKey}K`], "Ask or jump"],
   [[`${modKey},`], "Settings"],
+  // A browser has its own.
+  ...(isDesktop() ? [[[`${modKey}+`, `${modKey}−`, `${modKey}0`], "Larger, smaller, usual size"] as Line] : []),
   [["?"], "This list"],
 ];
 
