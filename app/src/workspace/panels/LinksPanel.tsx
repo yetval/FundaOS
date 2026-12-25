@@ -1,8 +1,9 @@
 import { ExternalLink, Plus, X } from "lucide-react";
 import { useState } from "react";
-import { smallFieldClass } from "../../components/ui";
-import { openExternal } from "../../lib/utils";
+import { Button, smallFieldClass } from "../../components/ui";
+import { cn, openExternal } from "../../lib/utils";
 import type { PanelProps } from "./types";
+import { Fact, list } from "./shared";
 import { exact } from "../../lib/fields";
 
 interface QuickLink {
@@ -49,9 +50,16 @@ export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
   }
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto px-3 pb-3">
+    <div className={cn(list, "flex flex-col *:shrink-0")}>
+      {links.length > 0 && !adding && (
+        <Fact>
+          <Button size="sm" variant="ghost" onClick={() => setAdding(true)} title="Add a link">
+            <Plus className="h-3.5 w-3.5" /> Add
+          </Button>
+        </Fact>
+      )}
       {links.map((l, i) => (
-        <div key={`${l.url}-${i}`} className="group flex items-center gap-2 rounded-xl px-3 py-1.5 hover:bg-base-3">
+        <div key={`${l.url}-${i}`} className="row-hover group flex h-8 items-center gap-2 rounded-[10px] px-3 transition-colors">
           <button onClick={() => void openExternal(l.url)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <ExternalLink className="h-3.5 w-3.5 shrink-0 text-subtle" />
             <span title={l.label} className="truncate text-sm text-fg">
@@ -111,9 +119,11 @@ export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
           </div>
         </form>
       ) : (
-        <button onClick={() => setAdding(true)} className="mt-1 flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm text-subtle hover:text-fg">
-          <Plus className="h-3.5 w-3.5" /> Add link
-        </button>
+        links.length === 0 && (
+          <button onClick={() => setAdding(true)} className="press-fill row-hover flex h-8 items-center gap-2 rounded-[10px] px-3 text-sm text-subtle transition-colors hover:text-fg">
+            <Plus className="h-3.5 w-3.5" /> Add a link
+          </button>
+        )
       )}
     </div>
   );

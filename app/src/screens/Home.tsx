@@ -6,7 +6,7 @@ import "react-grid-layout/css/styles.css";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Boundary from "../components/Boundary";
 import { PageBar } from "../components/page";
-import { Button, cardTitle, ErrorNote, IconButton, pickClass } from "../components/ui";
+import { Button, cardTitle, endClass, ErrorNote, IconButton, pickClass } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { api, ApiError, isOffline, type BusinessType, type WorkspacePanel } from "../lib/api";
 import { useApp } from "../lib/app";
@@ -56,6 +56,7 @@ import {
 import { GRID_COLS, PANEL_BY_TYPE, buildWorkspace, newPanelId, type PanelDef } from "../workspace/catalog";
 import { COMPONENTS } from "../workspace/panels";
 import CardError from "../workspace/panels/CardError";
+import { FactPlace } from "../workspace/panels/shared";
 import type { PanelProps } from "../workspace/panels/types";
 import { roleOf } from "../workspace/roles";
 import { saver } from "../workspace/saver";
@@ -128,6 +129,7 @@ function PanelFrame({
   const frame = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const more = useMoreBelow(body);
+  const [factPlace, setFactPlace] = useState<HTMLElement | null>(null);
   // The name field is gone after this, and the keyboard goes on from where renaming started.
   const cancelled = useRef(false);
   const doneByKey = () => {
@@ -210,7 +212,8 @@ function PanelFrame({
             {title}
           </h2>
         )}
-        <div className={cn("panel-no-drag z-20 flex items-center", bare ? "absolute right-3 top-2.5" : "relative")}>
+        {/* No room is kept for the dots, so a long title or fact in a narrow card has it. */}
+        <div className={cn("panel-no-drag z-20 flex shrink-0 items-center justify-end", bare ? "absolute right-3 top-2.5" : "relative", !bare && !customizing && "-ml-2 w-0 group-focus-within/panel:ml-0 group-focus-within/panel:w-7 group-hover/panel:ml-0 group-hover/panel:w-7 [&>*]:shrink-0")}>
           {menu}
           {customizing && (
             <button onClick={onRemove} aria-label={`Remove ${title}`} title="Remove" className="press-icon flex h-7 w-7 items-center justify-center rounded-lg text-subtle transition-[color,background-color,scale] hover:bg-base-4 hover:text-fg">
@@ -218,13 +221,16 @@ function PanelFrame({
             </button>
           )}
         </div>
+        {!bare && <div ref={setFactPlace} className={cn("panel-no-drag mr-3 flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-subtle empty:hidden", endClass, (customizing || editing) && "hidden")} />}
       </div>
       {/* While customizing, the layer below takes the mouse, so the keyboard doesn't get in either. */}
       <div ref={body} inert={customizing} className={cn("panel-no-drag relative min-h-0 flex-1", more && "card-more")}>
         {Body ? (
           <CardKind value={panel.type}>
             <Boundary instead={(_, retry) => <CardError error="This card stopped working." retry={retry} />}>
-              <Body panel={panel} setConfig={setConfig} offerUndo={offerUndo} />
+              <FactPlace value={bare ? null : factPlace}>
+                <Body panel={panel} setConfig={setConfig} offerUndo={offerUndo} />
+              </FactPlace>
             </Boundary>
           </CardKind>
         ) : (

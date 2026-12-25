@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { sayItIsFixed } from "../../components/inbox/FixedCheck";
 import FixButton from "../../components/inbox/FixButton";
 import { DecisionRow, LineRow, Skeleton } from "../../components/rows";
-import { Button, ErrorNote, IconButton, RefreshIcon } from "../../components/ui";
+import { Bone, Button, ErrorNote, IconButton, RefreshIcon } from "../../components/ui";
 import { api, isOffline, type BriefItem } from "../../lib/api";
 import { ranked } from "../../lib/facts";
 import { useKnown } from "../../lib/known";
@@ -220,8 +220,13 @@ export function BriefPanel() {
       {waiting && !today && (
         <>
           <Skeleton row="decision" count={2} />
-          <div className="mt-4">
-            <Skeleton row="line" count={3} />
+          <div aria-hidden className="appear-late mt-4">
+            {[[48, 40], [60, 28], [42, 56]].map(([label, detail]) => (
+              <div key={label} className="grid h-8 grid-cols-[minmax(0,208px)_minmax(0,1fr)] items-center">
+                <Bone className="h-2.5" style={{ width: `${label}%` }} />
+                <Bone className="h-2.5" style={{ width: `${detail}%` }} />
+              </div>
+            ))}
           </div>
         </>
       )}

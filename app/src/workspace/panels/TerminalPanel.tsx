@@ -150,13 +150,13 @@ export function TerminalPanel({ panel, setConfig, ended = false, fix }: PanelPro
         )}
       </div>
       {fix?.news}
-      <div className={cn("relative min-h-0 flex-1 overflow-hidden px-3 pb-3", !fix && "pt-1")}>
+      <div className={cn("relative min-h-0 flex-1 overflow-hidden px-2 pb-2", !fix && "pt-1")}>
         {/* Tab belongs to the program in here. Shift and Escape is the way out, and Tab then goes past it. */}
         <div
           ref={host}
           role="group"
           aria-label="Terminal. Press Shift and Escape to leave it."
-          className="h-full w-full overflow-hidden rounded-xl bg-base p-3"
+          className="h-full w-full overflow-hidden rounded-xl bg-base py-3 pl-4 pr-1"
           onMouseDown={() => terminals.focus(panel.id)}
           onFocus={() => setInside(true)}
           onBlur={() => setInside(false)}

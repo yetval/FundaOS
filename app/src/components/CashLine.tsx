@@ -33,7 +33,7 @@ export default function CashLine({ base, tried, today, low }: { base: Forecast; 
   const endLabel = shortMonth(dateAfter(end ?? span, today));
 
   return (
-    <div ref={box} aria-hidden className="min-h-20 flex-1">
+    <div ref={box} aria-hidden className="min-h-16 flex-1">
       {w > 0 && h > PAD.bottom && (
         <svg width={w} height={h} className="block">
           <line x1={PAD.left} x2={w - PAD.right} y1={bottom} y2={bottom} stroke="rgb(var(--bg-4))" />

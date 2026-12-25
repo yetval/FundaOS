@@ -26,8 +26,8 @@ test("a board that burst opens with every card, every word and heights a person 
   assert.deepEqual(ws.panels, burst.panels);
   assert.deepEqual(ws.boards![0].panels, burst.boards![0].panels);
   const h = Object.fromEntries(ws.layout.map((l) => [l.i, l.h]));
-  assert.deepEqual([h.systems, h.raise, h.investors, h.brief], [3, 7, 3, 8]);
-  assert.equal(ws.boards![0].layout[0].h, 5);
+  assert.deepEqual([h.systems, h.raise, h.investors, h.brief], [3, 5, 3, 8]);
+  assert.equal(ws.boards![0].layout[0].h, 4);
   assert.ok(Math.max(...ws.layout.map((l) => l.y + l.h)) <= 40);
   assert.deepEqual(risen(ws.layout).map((l) => l.y).sort(), ws.layout.map((l) => l.y).sort());
   assert.equal(mended(ws), ws); // once
@@ -39,6 +39,19 @@ test("a board that is fine is left alone, and so is a high card made on purpose"
   // Saved since cards keep their height, anything the founder chose stays.
   const high: Workspace = { version: 3, panels: [panel("systems")], layout: [at("systems", 0, 0, 4, 30)] };
   assert.equal(mended(high), high);
+});
+
+test("boards saved with the sizes cards had before keep them, and only what would be cut is lifted", () => {
+  // The first board of a SaaS CEO until the cards got lower.
+  const saas: Workspace = {
+    version: 3,
+    panels: ["brief", "runway", "inbox", "meetings", "metrics", "raise", "investors", "systems", "todo"].map((type) => panel(type)),
+    layout: [at("brief", 0, 0, 8, 8), at("runway", 8, 0, 4, 8), at("inbox", 0, 8, 4, 5), at("meetings", 4, 8, 4, 5), at("metrics", 8, 8, 4, 5), at("raise", 0, 13, 4, 7), at("investors", 4, 13, 4, 3), at("systems", 8, 13, 4, 3), at("todo", 4, 16, 8, 4)],
+  };
+  assert.equal(mended(saas), saas);
+  // Go-to-market had the revenue seven wide. In a small window that needs a row more, and what is under it moves down.
+  const gtm: Workspace = { version: 1, panels: [panel("metrics"), panel("raise"), panel("todo")], layout: [at("metrics", 0, 0, 7, 3), at("raise", 7, 0, 5, 7), at("todo", 0, 3, 7, 4)] };
+  assert.deepEqual(mended(gtm).layout, [at("metrics", 0, 0, 7, 4), at("raise", 7, 0, 5, 7), at("todo", 0, 4, 7, 4)]);
 });
 
 test("cards too low for what they hold, off the board, on top of each other or without a place get one", () => {
