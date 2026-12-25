@@ -781,3 +781,24 @@ async def test_no_address_means_no_update_rather_than_a_shown_one(gmail_api, mon
 async def test_a_line_break_in_the_message_id_can_be_replied_to(gmail_api):
     await gmail.send_reply("founder", to="ann@x.co", subject="Hi", body="Hi", thread_id=None, in_reply_to="<a@x.co>\r\nBcc: x@y.co")
     assert gmail_api.sent[0]["raw"]["Bcc"] is None
+
+
+async def test_one_email_is_found_by_its_id_whichever_way_it_was_read(google, monkeypatch):
+    google.inbox = [Mail(mail(b"Old one"), 5), Mail(mail(b"Count me in", From="Grace <grace@angel.co>"), 0x18F0A)]
+    for email_id in ("imap-18f0a", "18f0a"):
+        assert (await gmail.fetch("founder", email_id)).body == "Count me in"
+    assert await gmail.fetch("founder", "imap-ffff") is None
+    assert await gmail.fetch("founder", 'imap-1" OR ALL') is None and "OR ALL" not in " ".join(google.log)
+
+    async def signed_in(user_id, provider):
+        return ProviderClient(provider, "signin", token="t", user_id=user_id)
+
+    async def request(self, method, path, **_):
+        if not path.endswith("/messages/18f0a"):
+            raise ProviderError(f"gmail GET {path} failed (404): gone")
+        return {"id": "18f0a", "payload": {"headers": [{"name": "From", "value": "Grace <grace@angel.co>"}, {"name": "Subject", "value": "In"}]}}
+
+    monkeypatch.setattr("app.integrations.client.get_client", signed_in)
+    monkeypatch.setattr(ProviderClient, "request", request)
+    assert (await gmail.fetch("founder", "imap-18f0a")).from_email == "grace@angel.co"
+    assert await gmail.fetch("founder", "gone") is None

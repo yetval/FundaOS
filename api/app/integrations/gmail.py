@@ -226,6 +226,25 @@ async def search(user_id: str, query: str, limit: int = 60) -> list[RawEmail]:
     return await _find(client, query, limit)
 
 
+async def fetch(user_id: str, email_id: str) -> RawEmail | None:
+    """One email by its id, wherever in the account it is. None when it was deleted."""
+    if get_settings().demo_mode:
+        from .demo import demo_investor_mail
+
+        return next((m for m in demo_investor_mail(user_id) if m.id == email_id), None)
+    client = await client_or_pasted(user_id, "gmail")
+    if client is None:
+        from . import gmail_imap
+
+        return await gmail_imap.fetch(gmail_imap.saved_account(), email_id.removeprefix("imap-"))
+    try:
+        return parse_message(await client.get(f"{API}/messages/{email_id.removeprefix('imap-')}", params={"format": "full"}))
+    except ProviderError as exc:
+        if _status(exc) in (400, 404):  # deleted, or never Gmail's
+            return None
+        raise
+
+
 async def _find(client: ProviderClient, query: str, limit: int, known: Collection[str] = ()) -> list[RawEmail]:
     listing = await client.get(f"{API}/messages", params={"q": query, "maxResults": LISTED if known else limit})
     out: list[RawEmail] = []

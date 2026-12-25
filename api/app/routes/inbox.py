@@ -12,7 +12,7 @@ from ..agent import llm
 from ..auth import current_user
 from ..db import get_db
 from ..models import Email, Promise, User
-from ..services import inbox, promises
+from ..services import inbox, older_mail, promises
 from ..trouble import Body
 
 router = APIRouter(prefix="/inbox", tags=["inbox"])
@@ -107,7 +107,10 @@ async def sync(user: User = Depends(current_user), db: AsyncSession = Depends(ge
 
 @router.get("/{email_id}")
 async def get_email(email_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    return await email_full(db, await _get(db, user, email_id))
+    e = await older_mail.find(db, user, email_id)
+    if not e:
+        raise HTTPException(status_code=404, detail="Email not found")
+    return await email_full(db, e)
 
 
 class DraftRequest(BaseModel):
