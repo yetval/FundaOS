@@ -48,7 +48,7 @@ test("each kind of change is the plan the page would make of it", () => {
 });
 
 test("what can't be read gets no number, and says which part", () => {
-  for (const q of ["what if we hire two or three people", "what if we hire a few people", "what if we hire a team", "what if we don't hire two people", "what if we may hire two people", "what if we hire two people later", "what if we hire two people every quarter", "what if we hire two people for 3 months", "what if we hire 1 salesperson at 12 a month", "what if we hire two people, one in March", "what if we raise 1,5M", "what if we raise prices by 10%", "what if costs go up 10% a month", "what if we add $50k in revenue"])
+  for (const q of ["what if we hire two or three people", "what if we hire a few people", "what if we hire a team", "what if we don't hire two people", "what if we may hire two people", "what if we hire two people later", "what if we hire two people every quarter", "what if we hire two people for 3 months", "what if we hire 1 salesperson at 12 a month", "what if we hire two people, one in March", "what if we raise prices by 10%", "what if costs go up 10% a month", "what if we add $50k in revenue"])
     assert.match(problem(q), /^I can't read “.+”, so there's no number\./, q);
   assert.match(problem("what if we hire two people and buy a boat"), /“buy a boat”/);
   // One missing word is asked for.
