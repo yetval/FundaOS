@@ -13,6 +13,7 @@ import { AuthProvider, devToken, firebaseEnabled, setDevToken, signedInAs, useAu
 import { apiUrl, findServer, forgetServer, localServer, openRemote, usingLocal } from "./lib/server";
 import { keepFocus } from "./lib/focus";
 import { forgetPlaces } from "./lib/kept";
+import { mayReload } from "./lib/quit";
 import { readySay } from "./lib/say";
 import { cn } from "./lib/utils";
 import Inbox from "./screens/Inbox";
@@ -58,7 +59,7 @@ const broken = (error: Error, retry: () => void) => (
       title="This screen stopped working"
       detail={error.message}
       primaryAction={{ label: "Try again", onClick: retry }}
-      secondaryAction={{ label: "Reload FundaOS", onClick: () => window.location.reload() }}
+      secondaryAction={{ label: "Reload FundaOS", onClick: () => void mayReload().then((yes) => yes && window.location.reload()) }}
     />
   </Center>
 );

@@ -2,6 +2,7 @@ import type { User } from "@firebase/auth";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import * as cache from "./cache";
 import type { connect } from "./firebase";
+import { allowReload } from "./quit";
 import { localServer, usingLocal } from "./server";
 
 const DEV_TOKEN_KEY = "fundaos.devToken";
@@ -63,7 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Notices, held replies and open emails live outside the screens. A new start leaves none of them to the next account.
       if (last.current && last.current !== u?.uid) {
         window.location.hash = "#/";
-        return window.location.reload();
+        return void allowReload().then(() => window.location.reload());
       }
       last.current = u?.uid ?? null;
       cache.clear(); // nothing from one account may show in another

@@ -1,4 +1,5 @@
-//! Asks before quitting while something still runs in a terminal, because quitting stops it.
+//! Asks before quitting while something still runs in a terminal, because quitting stops it. So does drawing the page
+//! anew, which the system's own menu offers.
 //!
 //! The question is shown by the page (src/lib/quit.ts). Asking twice quits, so a page that doesn't answer can't
 //! keep the app open.
@@ -37,6 +38,34 @@ pub fn may_quit(app: &AppHandle) -> bool {
   }
   show_window(app);
   false
+}
+
+/// The same, for the page being drawn anew.
+#[derive(Default)]
+pub struct Reload(pub Quit);
+
+/// True when the page can be drawn anew now. Otherwise the page shows the question.
+pub fn may_reload(app: &AppHandle) -> bool {
+  let working = app.state::<Terminals>().working();
+  if !app.state::<Reload>().0.asks(working) {
+    return true;
+  }
+  // The window is in the middle of asking, so the page hears of it right after.
+  let app = app.clone();
+  std::thread::spawn(move || app.emit("reload-asked", working));
+  false
+}
+
+/// For what the founder starts in the app that ends with a new page, such as opening another company. It asks first.
+#[tauri::command]
+pub fn terminals_working(terminals: tauri::State<'_, Terminals>) -> usize {
+  terminals.working()
+}
+
+/// With `reload`, the next new page isn't asked about.
+#[tauri::command]
+pub fn reload_answer(app: AppHandle, reload: bool) {
+  app.state::<Reload>().0.asked.store(reload, Ordering::Relaxed);
 }
 
 /// Brings the window to the front.
@@ -85,5 +114,14 @@ mod tests {
     assert!(!quit.asks(2));
     quit.forget();
     assert!(quit.asks(1));
+  }
+
+  #[test]
+  fn a_reload_that_was_agreed_to_is_not_asked_about_again_until_the_page_is_new() {
+    let Reload(reload) = Reload::default();
+    reload.asked.store(true, Ordering::Relaxed); // what reload_answer does
+    assert!(!reload.asks(1) && !reload.asks(1));
+    reload.forget(); // the new page has started
+    assert!(reload.asks(1));
   }
 }

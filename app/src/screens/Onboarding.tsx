@@ -9,6 +9,7 @@ import { Brand, Button, ErrorNote, fieldClass, pickClass, Spinner } from "../com
 import { api, type BusinessType, type Metrics, type Role } from "../lib/api";
 import { useApp } from "../lib/app";
 import { restartDemo } from "../lib/demo";
+import { mayReload } from "../lib/quit";
 import { EMPTY_PLAN, forecast, forecastText, monthsText, runwaySource, startingPoint, untilText } from "../lib/runway";
 import { usingLocal } from "../lib/server";
 import { cn, money, parseAmount, parseEmails } from "../lib/utils";
@@ -170,7 +171,7 @@ export default function Onboarding() {
         <div className="mb-8 flex items-center gap-2">
           <Brand />
           {!again && demo && me && (
-            <Button variant="ghost" className="ml-auto" disabled={busy} onClick={() => void restartDemo(me, false).catch(setError)}>
+            <Button variant="ghost" className="ml-auto" disabled={busy} onClick={() => void mayReload().then((yes) => (yes ? restartDemo(me, false) : undefined)).catch(setError)}>
               Use the sample company
             </Button>
           )}

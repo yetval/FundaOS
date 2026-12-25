@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type StoredData } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
+import { allowReload, mayReload } from "../lib/quit";
 import { useAsync } from "../lib/useAsync";
 import { apiUrl, deskKey, localServer, saveKeys, usingLocal, type ServerKey } from "../lib/server";
 import { saver } from "../workspace/saver";
@@ -63,6 +64,7 @@ export default function YourData() {
   }
 
   async function deleteAll() {
+    if (!(await mayReload())) return;
     setBusy(true);
     setError(null);
     let keysGone = false;
@@ -79,6 +81,7 @@ export default function YourData() {
       window.location.hash = "#/";
       window.location.reload();
     } catch (e) {
+      void allowReload(false);
       setError(keysGone ? new Error(`Your keys are deleted, but the rest isn't yet. ${(e as Error).message}`) : (e as Error));
       setBusy(false);
     }

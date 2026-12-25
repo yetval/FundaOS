@@ -30,12 +30,14 @@ fn first() -> tauri::plugin::TauriPlugin<Wry> {
     })
     .on_navigation(|webview, url| {
       let dev = webview.config().build.dev_url.clone().filter(|_| tauri::is_dev());
-      is_the_app(url, dev.as_ref())
+      // Going from screen to screen is no navigation. What is left is the first load, and drawing the whole page anew.
+      is_the_app(url, dev.as_ref()) && (tauri::is_dev() || quit::may_reload(webview.app_handle()))
     })
     .on_page_load(|webview, page| {
       if page.event() == PageLoadEvent::Started {
         webview.state::<pty::Terminals>().end_all_soon();
         webview.state::<quit::Quit>().forget();
+        webview.state::<quit::Reload>().0.forget();
       }
     })
     .build()
@@ -64,6 +66,7 @@ pub fn run() {
     .manage(pty::Terminals::default())
     .manage(server::LocalServer::default())
     .manage(quit::Quit::default())
+    .manage(quit::Reload::default())
     .plugin(first())
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_dialog::init()) // only for repo_pick: the page has no permission to use it by itself
@@ -73,6 +76,8 @@ pub fn run() {
       pty::pty_resize,
       pty::pty_kill,
       quit::quit_answer,
+      quit::terminals_working,
+      quit::reload_answer,
       repo::repo_look,
       repo::repo_pick,
       repo::repo_head,
