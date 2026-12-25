@@ -49,6 +49,16 @@ interface Session {
 }
 
 const sessions = new Map<string, Session>();
+
+const FONT = 13;
+/**
+ * A terminal measures each character once, when it first draws it. The lines and boxes agents draw with are in a file of
+ * their own, which the browser only gets when it needs it, so the first terminal would measure another font and draw
+ * every box two columns short. No program starts and nothing is drawn before the fonts are there, or are taking too long.
+ */
+const LETTERS = "a─│╭█ąЖ";
+let fonts: Promise<unknown> | null = null;
+const fontsReady = () => (fonts ??= Promise.race([document.fonts?.load(`${FONT}px "Geist Mono Variable"`, LETTERS).catch(() => undefined), new Promise((late) => setTimeout(late, 2000))]));
 onChange(() => sessions.forEach((s) => (s.term.options.screenReaderMode = isOn("screenReader"))));
 
 function cssColor(name: string, alpha = 1): string {
@@ -83,7 +93,7 @@ function session(panelId: string): Session {
   host.className = "h-full w-full";
   const term = new Terminal({
     fontFamily: '"Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace',
-    fontSize: 13,
+    fontSize: FONT,
     lineHeight: 1.2,
     cursorBlink: true,
     allowProposedApi: false,
@@ -93,9 +103,13 @@ function session(panelId: string): Session {
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
-  term.open(host);
   s = { term, fit, host, ptyId: null, run: 0, status: "idle", error: null, listeners: new Set(), resizeObserver: null };
   const current = s;
+  void fontsReady().then(() => {
+    if (sessions.get(panelId) !== current) return; // removed while they loaded
+    term.open(host);
+    refit(current);
+  });
   term.onData((data) => {
     if (current.ptyId !== null) void invokePty("pty_write", { id: current.ptyId, data }).catch(() => undefined); // it has just ended
   });
@@ -164,6 +178,8 @@ export async function start(panelId: string, opts: { command?: string; cwd?: str
   if (s.status === "running" || s.status === "starting") return;
   const run = ++s.run;
   setStatus(s, "starting");
+  await fontsReady();
+  if (sessions.get(panelId) !== s || run !== s.run) return;
   refit(s);
   try {
     const { Channel } = await import("@tauri-apps/api/core");
