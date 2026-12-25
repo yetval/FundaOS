@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import AppPicker from "../components/AppPicker";
 import LinkApps, { useApps } from "../components/LinkApps";
 import { Button, ErrorNote, fieldClass, PageHeader, pickClass, Spinner } from "../components/ui";
 import YourData from "../components/YourData";
 import { api } from "../lib/api";
+import { formOf, onlyTyped, type Company } from "../lib/companyForm";
 import { apiUrl, leave, localServer, openLocal, openRemote, usingLocal, type LocalMode } from "../lib/server";
 import { useApp } from "../lib/app";
 import { useOpenSettingsPart } from "../lib/settings";
@@ -99,10 +100,8 @@ function AccessSection() {
   );
 }
 
-type Company = Record<"name" | "company_name" | "cash_on_hand" | "monthly_expenses" | "voice_notes" | "investor_emails" | "github_repos", string>;
-
 // What was typed and not saved, kept for when the founder looks at another screen and comes back.
-let unsaved: { id: string; form: Company } | null = null;
+let unsaved: { id: string; form: Company; start: Company } | null = null;
 
 export default function Settings() {
   const { me, setMe } = useApp();
@@ -111,16 +110,13 @@ export default function Settings() {
   const demo = local && localServer().mode === "demo";
   const { signOut } = useAuth();
   useOpenSettingsPart();
-  const [form, setForm] = useState<Company>(() => (unsaved && unsaved.id === me?.id ? unsaved.form : {
-    name: me?.name || "",
-    company_name: me?.company_name || "",
-    cash_on_hand: me?.cash_on_hand?.toLocaleString("en-US") || "",
-    monthly_expenses: me?.monthly_expenses?.toLocaleString("en-US") || "",
-    voice_notes: me?.voice_notes || "",
-    investor_emails: (me?.investor_emails || []).join(", "),
-    github_repos: (me?.github_repos || []).join(", "),
-  }));
-  const [typed, setTyped] = useState(unsaved !== null && unsaved.id === me?.id);
+  const kept = unsaved && unsaved.id === me?.id ? unsaved : null;
+  const [form, setForm] = useState<Company>(() => kept?.form ?? formOf(me));
+  // What the fields held before anyone typed. Only the ones that differ from it are saved.
+  const [start, setStart] = useState<Company>(() => kept?.start ?? formOf(me));
+  const [saving, setSaving] = useState(false);
+  const savedTimer = useRef(0);
+  const [typed, setTyped] = useState(kept !== null);
   const [server, setServer] = useState(local ? "" : apiUrl());
   const [own, setOwn] = useState(!local);
   const [switching, setSwitching] = useState(false);
@@ -132,12 +128,14 @@ export default function Settings() {
 
   const set = (k: keyof Company) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const next = { ...form, [k]: e.target.value };
-    unsaved = me ? { id: me.id, form: next } : null;
+    unsaved = me ? { id: me.id, form: next, start } : null;
     setForm(next);
     setTyped(true);
   };
 
   async function save() {
+    if (saving) return;
+    setSaving(true);
     setError(null);
     try {
       const investors = parseEmails(form.investor_emails);
@@ -146,7 +144,7 @@ export default function Settings() {
       const wrong = repos.find((r) => !/^[^/]+\/[^/]+$/.test(r));
       if (wrong) throw new Error(`Write this repo as owner/repo: ${wrong}`);
       if (repos.length > 5) throw new Error("FundaOS can watch 5 repos at most.");
-      const updated = await api.updateMe({
+      const updated = await api.updateMe(onlyTyped({
         name: form.name,
         company_name: form.company_name,
         cash_on_hand: parseAmount(form.cash_on_hand, "Cash in the bank"),
@@ -154,16 +152,22 @@ export default function Settings() {
         voice_notes: form.voice_notes,
         investor_emails: investors.valid,
         github_repos: repos,
-      });
+      }, form, start));
       cache.clear();
       setMe({ ...updated, server: me?.server });
+      // What someone typed while it was being saved stays, and the rest shows what the server has now.
+      setStart(formOf(updated));
+      setForm((now) => Object.fromEntries(Object.entries(formOf(updated)).map(([k, v]) => [k, now[k as keyof Company] === form[k as keyof Company] ? v : now[k as keyof Company]])) as Company);
       unsaved = null;
       setTyped(false);
       setSaved(true);
       say("Saved");
-      setTimeout(() => setSaved(false), 1500);
+      window.clearTimeout(savedTimer.current);
+      savedTimer.current = window.setTimeout(() => setSaved(false), 1500);
     } catch (e) {
       setError(e as Error);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -264,7 +268,7 @@ export default function Settings() {
             </label>
           </div>
           <div className="mt-4 flex items-center gap-3">
-            <Button variant="primary" onClick={save}>
+            <Button variant="primary" onClick={save} loading={saving}>
               Save
             </Button>
             {typed && <span className="text-xs text-accent">Not saved yet</span>}

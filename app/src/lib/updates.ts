@@ -16,6 +16,9 @@ const PROMPTS = ["[Reword these for investors]", "[Two or three wins]", "[One or
 
 export const unfilled = (body: string): string[] => PROMPTS.filter((p) => body.includes(p));
 
+/** What is missing before it can go to anyone, in a few words. Null when nothing is. */
+export const blank = (subject: string, body: string): string | null => (!subject.trim() ? "Add a subject." : !body.trim() ? "There's nothing in it yet." : null);
+
 export const partsLeft = (n: number) => `${n} ${n === 1 ? "part" : "parts"} to fill in`;
 
 interface Span {

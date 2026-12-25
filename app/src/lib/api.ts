@@ -693,7 +693,7 @@ export const api = {
 
   raise: () => request<Raise>("GET", "/raise", undefined, ["round", "target", "investors"]),
   scanRaise: () => request<Raise>("POST", "/raise/scan"),
-  changeRaise: (patch: { round?: Round | null; target?: number | null }) => request<Raise>("PATCH", "/raise", patch),
+  changeRaise: (patch: { round?: Round | "none" | null; target?: number | null }) => request<Raise>("PATCH", "/raise", patch),
   changeInvestor: (patch: { email: string; name?: string; firm?: string; stage?: Stage; amount?: number | null; hidden?: boolean }) =>
     request<Raise>("PUT", "/raise/investors", patch),
   issues: () => request<Issues>("GET", "/issues", undefined, ["down", "reports", "github"]),
@@ -707,7 +707,9 @@ export const api = {
 
   updates: () => request<{ updates: InvestorUpdate[] }>("GET", "/updates", undefined, ["updates"]),
   generateUpdate: () => request<InvestorUpdate>("POST", "/updates/generate"),
-  patchUpdate: (id: number, patch: Partial<Pick<InvestorUpdate, "subject" | "body" | "recipients">>) =>
+  patchUpdate: (id: number, patch: Partial<Pick<InvestorUpdate, "subject" | "body" | "recipients">> & { body_was?: string }) =>
     request<InvestorUpdate>("PATCH", `/updates/${id}`, patch),
+  /** Only a draft. What was sent stays on record. */
+  deleteUpdate: (id: number) => request<{ ok: boolean }>("DELETE", `/updates/${id}`),
   sendUpdate: (id: number) => request<InvestorUpdate>("POST", `/updates/${id}/send`),
 };

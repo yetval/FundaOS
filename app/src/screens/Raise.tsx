@@ -6,12 +6,14 @@ import UndoToast from "../components/UndoToast";
 import { useReconnect } from "../lib/online";
 import { api, isOffline, type Investor, type Raise as RaiseData, type Round, type Stage } from "../lib/api";
 import { useApp } from "../lib/app";
+import { onList, withEdits, type Edit } from "../lib/raiseEdits";
+import { raiseEdits, useRaiseEdits } from "../lib/raiseSaver";
 import { useKeys } from "../lib/keys";
 import { dateAfter, EMPTY_PLAN, forecast, forecastText, monthKey, monthsAhead, planText, raiseAhead, raiseTooLate, roundTarget, startingPoint, underway, type Now, type Plan } from "../lib/runway";
 import { loadPlan } from "../lib/runwayPlan";
 import { settingsLink } from "../lib/settings";
 import { useAsync } from "../lib/useAsync";
-import { cn, money, parseAmount, timeAgo } from "../lib/utils";
+import { cn, money, parseAmount, parseEmails, timeAgo } from "../lib/utils";
 import { openInvestors, useRaise } from "../workspace/panels/RolePanels";
 import { LONG_UNDO_MS } from "../workspace/undo";
 import SubTabs from "../components/SubTabs";
@@ -88,24 +90,17 @@ function Amount({ value, label, onSave, className }: { value: number | null; lab
 export default function Raise() {
   const navigate = useNavigate();
   const { me, chatOpen, commandOpen } = useApp();
-  const { data, setData, error, scan, scanning, problem, noMail } = useRaise();
+  const { data: found, error, reload, scan, scanning, problem, noMail } = useRaise();
+  const { waiting, problem: unsaved } = useRaiseEdits();
+  const data = useMemo(() => found && withEdits(found, waiting), [found, waiting]);
   const metrics = useAsync("metrics", () => api.metrics());
   const saved = useAsync("runway-plan", loadPlan);
-  const [saveError, setSaveError] = useState<Error | null>(null);
-  useReconnect(() => setSaveError((e) => (isOffline(e) ? null : e)));
+  useReconnect(() => void raiseEdits.flush());
+  useEffect(() => void raiseEdits.flush(), []); // what an earlier visit couldn't save
   const [adding, setAdding] = useState(false);
   const today = useMemo(() => new Date(), []);
 
-  async function save(work: () => Promise<RaiseData>) {
-    setSaveError(null);
-    try {
-      setData(await work());
-      return true;
-    } catch (e) {
-      setSaveError(e as Error);
-      return false;
-    }
-  }
+  const save = (edit: Edit) => raiseEdits.edit(edit);
 
   // Taken off the list, newest last. Each can come back for a while, with its stage and amount as they were.
   const [removed, setRemoved] = useState<{ email: string; who: string }[]>([]);
@@ -114,14 +109,14 @@ export default function Raise() {
   const last = removed[removed.length - 1];
 
   async function remove(i: Investor) {
-    if (!(await save(() => api.changeInvestor({ email: i.email, hidden: true })))) return;
+    if (!(await save({ investor: { email: i.email, hidden: true } }))) return;
     const gone = { email: i.email, who: i.name || i.email };
     setRemoved((all) => [...all, gone]);
     timers.current.push(window.setTimeout(() => setRemoved((all) => all.filter((r) => r !== gone)), LONG_UNDO_MS));
   }
 
   async function putBack() {
-    if (last && (await save(() => api.changeInvestor({ email: last.email, hidden: false })))) setRemoved((all) => all.filter((r) => r !== last));
+    if (last && (await save({ investor: { email: last.email, hidden: false } }))) setRemoved((all) => all.filter((r) => r !== last));
   }
   useKeys({ z: () => void putBack() }, !chatOpen && !commandOpen);
 
@@ -130,7 +125,7 @@ export default function Raise() {
       <div>
         <PageHeader title="Money" beside={<SubTabs of={MONEY} />} />
         <div className="mx-8 max-w-xl">
-          {error ? <ErrorNote error={isOffline(error) ? "Your raise shows up here when the server is back." : error} /> : <Card className="appear-late space-y-4 p-6"><Bone className="w-32" /><Bone className="w-2/3" /><Bone className="w-1/2" /></Card>}
+          {error ? <ErrorNote error={isOffline(error) ? "Your raise shows up here when the server is back." : error} action={{ label: "Try again", run: () => void reload() }} /> : <Card className="appear-late space-y-4 p-6"><Bone className="w-32" /><Bone className="w-2/3" /><Bone className="w-1/2" /></Card>}
         </div>
       </div>
     );
@@ -164,7 +159,7 @@ export default function Raise() {
               </Button>
             </Card>
           )}
-          <ErrorNote error={saveError ?? problem} />
+          <ErrorNote error={unsaved?.text ?? problem} action={unsaved?.waits ? { label: "Try now", run: () => void raiseEdits.flush() } : undefined} />
           <Card className="py-6">
             <div className="flex items-center justify-between pl-6 pr-3">
               <CardTitle>Who is likely to invest</CardTitle>
@@ -172,11 +167,11 @@ export default function Raise() {
                 <Plus className="h-3.5 w-3.5" /> Add an investor
               </Button>
             </div>
-            {adding && <AddInvestor onAdd={(patch) => save(() => api.changeInvestor(patch))} onClose={() => setAdding(false)} />}
+            {adding && <AddInvestor onAdd={(patch) => save({ investor: patch })} already={(email) => onList(data, email)} onClose={() => setAdding(false)} />}
             {open.length === 0 && <p className="px-6 pt-3 text-sm text-subtle">{scanning ? "Looking through your email…" : "No investors yet."}</p>}
             <ul className="mt-2 px-3">
               {open.map((i) => (
-                <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
+                <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => void save({ investor: { email: i.email, ...patch } })} />
               ))}
             </ul>
             {open.length > 0 && <p className="px-6 pt-3 text-xs text-subtle">Ranked by stage and how recently they wrote. Not a forecast.</p>}
@@ -188,7 +183,7 @@ export default function Raise() {
               </div>
               <ul className="mt-2 px-3">
                 {passed.map((i) => (
-                  <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
+                  <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => void save({ investor: { email: i.email, ...patch } })} />
                 ))}
               </ul>
             </Card>
@@ -199,7 +194,7 @@ export default function Raise() {
           <CardTitle>The round</CardTitle>
           <label className="mt-4 block text-xs text-subtle">
             Round
-            <select value={data.round.value ?? ""} onChange={(e) => void save(() => api.changeRaise({ round: (e.target.value || "none") as Round }))} className={cn(field, "mt-1 block w-full")}>
+            <select value={data.round.value ?? ""} onChange={(e) => void save({ raise: { round: (e.target.value || "none") as Round } })} className={cn(field, "mt-1 block w-full")}>
               <option value="">Not raising yet</option>
               {ROUNDS.map((r) => (
                 <option key={r}>{r}</option>
@@ -207,14 +202,14 @@ export default function Raise() {
             </select>
           </label>
           <p className="mt-1 text-xs text-subtle">
-            <Origin noMail={noMail} of={data.round} reset={() => void save(() => api.changeRaise({ round: null }))} />
+            <Origin noMail={noMail} of={data.round} reset={() => void save({ raise: { round: null } })} />
           </p>
           <div className="mt-4 text-xs text-subtle">
             Target
-            <Amount value={data.target.value} label="Target" onSave={(target) => void save(() => api.changeRaise({ target }))} className="mt-1 block w-full" />
+            <Amount value={data.target.value} label="Target" onSave={(target) => void save({ raise: { target } })} className="mt-1 block w-full" />
           </div>
           <p className="mt-1 text-xs text-subtle">
-            <Origin noMail={noMail} of={data.target} reset={() => void save(() => api.changeRaise({ target: null }))} />
+            <Origin noMail={noMail} of={data.target} reset={() => void save({ raise: { target: null } })} />
           </p>
 
           <div className="mt-7">
@@ -326,16 +321,21 @@ function InvestorRow({ investor: i, onChange, onRemove }: { investor: Investor; 
   );
 }
 
-function AddInvestor({ onAdd, onClose }: { onAdd: (patch: { email: string; name: string; firm?: string; hidden: false }) => Promise<boolean>; onClose: () => void }) {
+function AddInvestor({ onAdd, already, onClose }: { already: (email: string) => Investor | null; onAdd: (patch: { email: string; name: string; firm?: string; hidden: false }) => Promise<boolean>; onClose: () => void }) {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [firm, setFirm] = useState("");
+  const [wrong, setWrong] = useState("");
   return (
     <form
       className="mx-5 mt-3 flex flex-wrap items-center gap-2"
       onKeyDown={(e) => e.key === "Escape" && onClose()}
       onSubmit={async (e) => {
         e.preventDefault();
+        const there = already(email);
+        if (there) return setWrong(`${there.name || there.email} is on your list already${there.stage === "passed" ? ", under Passed" : ""}. Change them there.`);
+        if (!parseEmails(email).valid.length) return setWrong("That isn't an email address.");
+        setWrong("");
         if (await onAdd({ email: email.trim(), name: name.trim(), ...(firm.trim() && { firm: firm.trim() }), hidden: false })) onClose();
       }}
     >
@@ -343,6 +343,11 @@ function AddInvestor({ onAdd, onClose }: { onAdd: (patch: { email: string; name:
       <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Email" maxLength={320} className={cn(field, "w-52")} />
       <input value={firm} onChange={(e) => setFirm(e.target.value)} placeholder="Fund" aria-label="Fund" maxLength={200} className={cn(field, "w-36")} />
       <Button type="submit">Add</Button>
+      {wrong && (
+        <p role="alert" className="basis-full text-xs text-bad">
+          {wrong}
+        </p>
+      )}
     </form>
   );
 }

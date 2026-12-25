@@ -153,7 +153,7 @@ export default function Market() {
                   }}
                   className={cn("rounded-lg px-3 py-1.5 text-sm font-medium transition-colors", pickClass(kind === k))}
                 >
-                  {k === "skills" ? "Skills" : "Agents"} <span className="tabular font-normal text-subtle">{k === "skills" ? usable.length : agents.length}</span>
+                  {k === "skills" ? "Skills" : "Agents"} <span className="tabular font-normal text-subtle">{k === kind ? all.length : k === "skills" ? usable.length : agents.length}</span>
                 </button>
               ))}
             </div>

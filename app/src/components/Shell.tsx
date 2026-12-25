@@ -75,6 +75,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       if (e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandOpen(!commandOpen);
+        setChatOpen(false); // it would lie on top, and hide what is typed
         return;
       }
       // On Windows and Linux, Ctrl belongs to the program running in the terminal.

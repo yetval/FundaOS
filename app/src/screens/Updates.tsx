@@ -13,8 +13,8 @@ import { useReconnect } from "../lib/online";
 import type { Plan } from "../lib/runway";
 import { loadPlan } from "../lib/runwayPlan";
 import { textOf, type Typed } from "../lib/updateDrafts";
-import { drafts, putUpdate, useUpdateDraft } from "../lib/updateSaver";
-import { cashLines, hasCash, nextPart, numbersMissing, numbersUsed, partsLeft, suggested, undecided, unfilled, withCash, withoutCash, type UpdateFacts } from "../lib/updates";
+import { drafts, dropUpdate, putUpdate, useUpdateDraft } from "../lib/updateSaver";
+import { blank, cashLines, hasCash, nextPart, numbersMissing, numbersUsed, partsLeft, suggested, undecided, unfilled, withCash, withoutCash, type UpdateFacts } from "../lib/updates";
 import { useAsync } from "../lib/useAsync";
 import { cn, parseEmails } from "../lib/utils";
 import { useRaise } from "../workspace/panels/RolePanels";
@@ -71,6 +71,7 @@ export default function Updates() {
     setGenerating(true);
     setError(null);
     try {
+      if (current) await drafts.save(current.id); // so the server knows that it was typed in
       const u = await api.generateUpdate();
       setPicked(u.id);
       setFresh(u.id);
@@ -166,7 +167,8 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
   const sent = update.status === "sent";
   const { valid: list, invalid } = parseEmails(to);
   const left = sent ? [] : unfilled(body);
-  const ready = list.length > 0 && invalid.length === 0 && left.length === 0;
+  const empty = sent ? null : blank(subject, body);
+  const ready = list.length > 0 && invalid.length === 0 && left.length === 0 && !empty;
   const facts: UpdateFacts = update.metrics || {};
   const cashIn = hasCash(body);
   const figures = numbersUsed(body, facts);
@@ -242,6 +244,16 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
   const navigate = useNavigate();
   const fix = settingsFor(draft.sendError);
   const [copied, setCopied] = useState(false);
+  const [deleting, setDeleting] = useState<"asking" | "busy" | Error | null>(null);
+  async function remove() {
+    setDeleting("busy");
+    try {
+      await api.deleteUpdate(update.id);
+      dropUpdate(update.id);
+    } catch (e) {
+      setDeleting(e as Error);
+    }
+  }
   const problem = draft.sendError?.message ?? (draft.save === "waiting" ? "Not saved yet. It saves when the server answers." : draft.save === "refused" ? `Not saved. ${draft.error?.message}` : null);
   const id = (name: string) => `update-${update.id}-${name}`;
   const label = "mb-1.5 block text-xs font-medium text-subtle";
@@ -311,11 +323,12 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
       />
       {/* Stays in view at the bottom of the window, however long the text is. */}
       <div className="sticky bottom-0 -mx-6 -mb-6 rounded-b-2xl bg-base-2 px-6 pb-6 pt-4">
-        <ErrorNote error={problem} action={fix ? { label: fix.label, run: () => navigate(settingsLink(fix.part)) } : draft.sendError ? undefined : { label: "Try now", run: leave }} className="mb-3" />
+        <ErrorNote error={deleting instanceof Error ? deleting : null} className="mb-3" />
+        <ErrorNote error={problem} action={fix ? { label: fix.label, run: () => navigate(settingsLink(fix.part)) } : draft.sendError ? undefined : draft.conflict ? { label: "Keep mine", run: () => void drafts.save(update.id, true) } : { label: "Try now", run: leave }} className="mb-3" />
         <div className="flex items-center gap-3">
           {!sent && !confirming && !draft.sending && (
             <span role="status" className="order-last text-xs text-subtle">
-              {draft.save === "saving" ? "Saving…" : left.length ? `${partsLeft(left.length)}.` : draft.save === "saved" ? "Saved" : ""}
+              {draft.save === "saving" ? "Saving…" : empty ? empty : left.length ? `${partsLeft(left.length)}.` : draft.save === "saved" ? "Saved" : ""}
             </span>
           )}
           {sent ? (
@@ -329,10 +342,10 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
           ) : confirming ? (
             <>
               <span className="text-sm text-muted">
-                Send to {list.join(", ")}?
+                Send “{subject.trim()}” to {list.join(", ")}?
               </span>
               <Button autoFocus onClick={cancel} onKeyDown={(e) => e.key === "Escape" && cancel()}>Cancel</Button>
-              <Button variant="primary" onClick={() => (setConfirming(false), void drafts.send(update.id))} onKeyDown={(e) => e.key === "Escape" && cancel()} disabled={!ready}>
+              <Button variant="primary" onClick={() => (setConfirming(false), void drafts.send(update.id, demo))} onKeyDown={(e) => e.key === "Escape" && cancel()} disabled={!ready}>
                 <Send className="h-4 w-4" /> Yes, send
               </Button>
             </>
@@ -344,6 +357,11 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
           {!draft.sending && !confirming && (
             <Button variant="ghost" onClick={() => void navigator.clipboard.writeText(`${subject}\n\n${body}`).then(() => setCopied(true))} onBlur={() => setCopied(false)}>
               {copied ? "Copied" : "Copy"}
+            </Button>
+          )}
+          {!sent && !draft.sending && !confirming && (
+            <Button variant="ghost" loading={deleting === "busy"} onClick={() => (deleting === "asking" ? void remove() : setDeleting("asking"))} onBlur={() => deleting === "asking" && setDeleting(null)}>
+              {deleting === "asking" ? "Delete for good?" : "Delete draft"}
             </Button>
           )}
         </div>

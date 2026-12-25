@@ -9,15 +9,19 @@ const failure = (status: number, code?: string) => Object.assign(new Error("no")
 
 /** A server that answers when told to, and the list of updates the page shows. */
 function page() {
-  const calls: { text: Typed; ok: () => Promise<void>; fail: (e: Error) => Promise<void> }[] = [];
+  const calls: { text: Partial<Typed>; was: string | null; ok: () => Promise<void>; fail: (e: Error) => Promise<void> }[] = [];
   const sends: { ok: () => Promise<void>; fail: (e: Error) => Promise<void> }[] = [];
-  const it = { row: row(), told: new Map<string, string>(), refreshed: 0, place: "a", calls, sends };
+  const it = { row: row(), told: new Map<string, string>(), refreshed: 0, place: "a", next: null as InvestorUpdate | null, calls, sends };
   const drafts = createDrafts({
-    patch: (_, text) =>
-      new Promise((resolve, reject) => calls.push({ text, ok: () => (resolve({ ...it.row, subject: text.subject, body: text.body, recipients: [text.to.split(",")[0]] }), settle()), fail: (e) => (reject(e), settle()) })),
+    patch: (_, text, was) =>
+      new Promise((resolve, reject) => calls.push({ text, was, ok: () => (resolve({ ...it.row, subject: text.subject ?? it.row.subject, body: text.body ?? it.row.body, recipients: text.to === undefined ? it.row.recipients : [text.to.split(",")[0]] }), settle()), fail: (e) => (reject(e), settle()) })),
     send: () => new Promise((resolve, reject) => sends.push({ ok: () => (resolve({ ...it.row, status: "sent" }), settle()), fail: (e) => (reject(e), settle()) })),
     onRow: (r) => (it.row = r),
-    refresh: () => it.refreshed++,
+    refresh: async () => {
+      it.refreshed++;
+      if (it.next) it.row = it.next;
+    },
+    row: () => it.row,
     place: () => it.place,
     tell: (key, notice) => void (notice ? it.told.set(key, notice.text) : it.told.delete(key)),
   });
@@ -140,4 +144,64 @@ test("typing is saved after a pause, without leaving the box", async (t) => {
   drafts.type(it.row, { body: "newer" });
   await it.calls[0].ok();
   assert.equal(body(), "newer");
+});
+
+test("only what was typed is saved, so two windows don't undo each other's work", async () => {
+  const { it, drafts, body } = page();
+  drafts.type(it.row, { subject: "Mine" });
+  void drafts.save(1);
+  await settle();
+  assert.deepEqual(it.calls[0].text, { subject: "Mine" });
+  // The other window saved a new body meanwhile, and the answer has it.
+  it.row = { ...it.row, body: "theirs" };
+  await it.calls[0].ok();
+  assert.deepEqual([it.row.subject, it.row.body, body()], ["Mine", "theirs", "theirs"]);
+});
+
+test("a body that was changed in both windows waits for the founder to say whose stays", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { it, drafts, body } = page();
+  drafts.watch(1);
+  drafts.type(it.row, { body: "mine" });
+  void drafts.save(1);
+  await settle();
+  assert.equal(it.calls[0].was, "old");
+  it.next = { ...it.row, body: "theirs" };
+  await it.calls[0].fail(failure(409, "changed"));
+  assert.deepEqual([body(), drafts.get(1).conflict, drafts.get(1).save], ["mine", true, "refused"]);
+  // Typing on, pausing or leaving the box doesn't decide it.
+  drafts.type(it.row, { body: "mine too" });
+  t.mock.timers.tick(IDLE_MS * 5);
+  await drafts.save(1);
+  void drafts.send(1);
+  await settle();
+  assert.deepEqual([it.calls.length, it.sends.length], [1, 0]);
+  assert.match(drafts.get(1).sendError!.message, /changed in another window/);
+  void drafts.save(1, true);
+  await settle();
+  assert.deepEqual([it.calls[1].text.body, it.calls[1].was], ["mine too", null]);
+  await it.calls[1].ok();
+  assert.deepEqual([it.row.body, drafts.get(1).conflict, drafts.get(1).save], ["mine too", false, "saved"]);
+});
+
+test("an update another window sends is shown as sent, without a word about it not being sent", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { it, drafts } = page();
+  drafts.watch(1);
+  void drafts.send(1);
+  await settle();
+  await it.sends[0].fail(failure(409)); // on its way in the other window
+  assert.equal(drafts.get(1).sending, true);
+  it.next = row({ status: "sent" });
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.deepEqual([it.row.status, drafts.get(1).sending, drafts.get(1).sendError], ["sent", false, null]);
+});
+
+test("the sample company never says that an update went out", async () => {
+  const { it, drafts } = page();
+  void drafts.send(1, true);
+  await settle();
+  await it.sends[0].ok();
+  assert.equal(it.told.get("update-send-1"), "This is the sample company, so nothing was sent.");
 });
