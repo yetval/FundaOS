@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -180,6 +181,18 @@ def still_broken(work: list[dict[str, Any]], reports: list[Email]) -> dict[int, 
     return out
 
 
+def _mark(subject: str, body: str, recipients: list[str]) -> str:
+    return hashlib.sha256("\0".join([subject, body, *recipients]).encode("utf-8", "replace")).hexdigest()
+
+
+async def _untouched(db: AsyncSession, user: User) -> InvestorUpdate | None:
+    """The newest draft, when it is still the fixed wording nobody typed in. A new one takes its place, or they pile up."""
+    newest = (await db.execute(select(InvestorUpdate).where(InvestorUpdate.user_id == user.id).order_by(InvestorUpdate.created_at.desc()).limit(1))).scalars().first()
+    if not newest or newest.status != "draft" or is_sending(newest):
+        return None
+    return newest if (newest.metrics or {}).get("untouched") == _mark(newest.subject, newest.body, newest.recipients or []) else None
+
+
 async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
     metrics = await business_metrics(user)
     if not runway_is_solid(metrics):  # it stands on an account that didn't answer, and this goes to investors
@@ -243,16 +256,20 @@ async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
                 lines += [f"\n{title}", prompt, *(f"- {text}" for text in news[:5])]
         lines.append(f"\nThanks,\n{(user.name or '').split(' ')[0]}")
         draft = UpdateDraft(subject=f"{user.company_name or 'Company'} update: {data['period']}", body="\n".join(lines))
-    update = InvestorUpdate(
-        user_id=user.id,
+    recipients = list(user.investor_emails or [])
+    ours = {} if llm.available() else {"untouched": _mark(draft.subject, draft.body, recipients)}
+    again = await _untouched(db, user) if ours else None
+    update = again or InvestorUpdate(user_id=user.id, status="draft")
+    for name, value in dict(
         period=data["period"],
         subject=draft.subject,
         body=draft.body,
+        created_at=now,
         # Kept with the numbers it was written from, for the founder and never in the text.
-        metrics=json.loads(json.dumps({**metrics, "held_back": held_back, "own_numbers": data["own_numbers"]}, default=str)),
-        recipients=list(user.investor_emails or []),
-        status="draft",
-    )
+        metrics=json.loads(json.dumps({**metrics, "held_back": held_back, "own_numbers": data["own_numbers"], **ours}, default=str)),
+        recipients=recipients,
+    ).items():
+        setattr(update, name, value)
     db.add(update)
     await db.commit()
     return update
@@ -282,6 +299,10 @@ async def _send(db: AsyncSession, user: User, update: InvestorUpdate) -> Investo
     recipients = gmail.valid_addresses(update.recipients or [])
     if not recipients:
         raise ValueError("Add at least one investor email address")
+    if not (update.subject or "").strip():
+        raise ValueError("Add a subject first")
+    if not (update.body or "").strip():
+        raise ValueError("There's nothing in this update yet")
     if left := unfilled(update.body):
         raise ValueError(f"Fill in or delete {' and '.join(left)} first")
     await gmail.send_new(user.id, to=recipients, subject=update.subject, body=update.body)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -117,7 +118,7 @@ async def _update(db: AsyncSession, user: User, update_id: int) -> InvestorUpdat
 @router.get("/updates")
 async def list_updates(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     rows = (
-        await db.execute(select(InvestorUpdate).where(InvestorUpdate.user_id == user.id).order_by(InvestorUpdate.created_at.desc()).limit(24))
+        await db.execute(select(InvestorUpdate).where(InvestorUpdate.user_id == user.id).order_by(InvestorUpdate.created_at.desc()).limit(100))
     ).scalars().all()
     return {"updates": [update_out(u) for u in rows]}
 
@@ -131,6 +132,7 @@ class UpdatePatch(Body):
     subject: str | None = Field(None, max_length=300)
     body: str | None = Field(None, max_length=30000)
     recipients: list[str] | None = None
+    body_was: str | None = Field(None, max_length=30000)  # the body this one was typed over
 
 
 @router.patch("/updates/{update_id}")
@@ -141,6 +143,9 @@ async def patch_update(update_id: Id, patch: UpdatePatch, user: User = Depends(c
     if update_service.is_sending(u):  # the page would show text that isn't what went out
         raise HTTPException(status_code=409, detail="This update is being sent")
     data = patch.model_dump(exclude_unset=True)
+    was = data.pop("body_was", None)
+    if was is not None and u.body not in (was, data.get("body")):
+        return JSONResponse(status_code=409, content={"detail": "It was changed in another window too. Keeping yours replaces what was written there.", "code": "changed"})
     if "recipients" in data:
         data["recipients"] = gmail.valid_addresses(data["recipients"] or [])
     for key, value in data.items():
@@ -148,6 +153,17 @@ async def patch_update(update_id: Id, patch: UpdatePatch, user: User = Depends(c
             setattr(u, key, value)
     await db.commit()
     return update_out(u)
+
+
+@router.delete("/updates/{update_id}")
+async def delete_update(update_id: Id, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Only a draft. What was sent stays on record."""
+    u = await _update(db, user, update_id)
+    if u.status == "sent" or update_service.is_sending(u):
+        raise HTTPException(status_code=409, detail="This update was sent, so it stays")
+    await db.delete(u)
+    await db.commit()
+    return {"ok": True}
 
 
 @router.post("/updates/{update_id}/send")
