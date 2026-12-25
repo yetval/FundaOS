@@ -342,7 +342,7 @@ function IncidentDetail({ id, onClose, onExplained }: { id: number; onClose: () 
               <div key={idx} className={cn("flex gap-3 px-3.5 py-1.5", !l.ok && "text-bad")}>
                 <span className="shrink-0 text-subtle">{clock(l.at)}</span>
                 <span className="w-10 shrink-0">{l.status ?? "ERR"}</span>
-                <span className="w-16 shrink-0 text-right text-subtle">{l.latency_ms == null ? "—" : latency(l.latency_ms)}</span>
+                <span className="w-20 shrink-0 whitespace-nowrap text-right text-subtle">{l.latency_ms == null ? "—" : latency(l.latency_ms)}</span>
                 <span className="min-w-0 flex-1 truncate">{l.error ?? "ok"}</span>
               </div>
             ))}
