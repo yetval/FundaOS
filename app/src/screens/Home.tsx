@@ -19,6 +19,8 @@ import CardMenu from "../workspace/CardMenu";
 import { canMove, MAX_ROWS, moved, nextStop, readingOrder, risen, stretched, tidied, without, type Direction } from "../workspace/arrange";
 import { CardKind, OnBoard } from "../workspace/onBoard";
 import * as history from "../workspace/history";
+import * as steps from "../workspace/steps";
+import { keepTyped } from "../workspace/typed";
 import { tintOf, titleHidden, WIDTHS } from "../workspace/look";
 import { GAP, ROW, useArranging } from "../workspace/useArranging";
 import { lowest, usual } from "../workspace/sizes";
@@ -397,15 +399,11 @@ export default function Home() {
 
   // ---- Undo and redo for how the board is arranged ----
 
-  const steps = useRef(history.EMPTY);
-  const [can, setCan] = useState({ undo: false, redo: false });
-  function setSteps(next: history.History) {
-    steps.current = next;
-    setCan({ undo: next.past.length > 0, redo: next.future.length > 0 });
-  }
+  const { past, future } = useSyncExternalStore(steps.subscribe, steps.now);
+  const can = { undo: past.length > 0, redo: future.length > 0 };
   /** Remembers the board as it is, right before it changes. */
   const note = (added: string[] = [], offer?: number, before = activeBoard(docRef.current)) =>
-    setSteps(history.record(steps.current, { boardId: before.id, before, added, offer, at: performance.now() }));
+    steps.set(history.record(steps.now(), { boardId: before.id, before, added, offer, at: performance.now() }));
 
   const arrange = (fn: (layout: Board["layout"]) => Board["layout"]) => {
     const before = activeBoard(docRef.current);
@@ -502,7 +500,7 @@ export default function Home() {
         putBack: (d, panels) =>
           changeBoard(setActive(d, before.id), before.id, (b) => {
             // Cards moved or resized since then keep their new places.
-            const since = steps.current.past.find((s) => s.boardId === before.id && s.at > at && s.offer !== offer);
+            const since = steps.now().past.find((s) => s.boardId === before.id && s.at > at && s.offer !== offer);
             if (!since || sameLayout(since.before.layout, b.layout)) return putBackPanels(b, before, panels);
             const next = insertPanel(b, before, panels[0]);
             return { ...next, layout: risen(next.layout) };
@@ -517,12 +515,13 @@ export default function Home() {
 
   function startOver() {
     const before = activeBoard(docRef.current);
-    const { panels, layout: fresh } = buildWorkspace(business, role);
-    const added = new Set(panels.map((p) => p.id));
+    const { panels, layout } = keepTyped(before, buildWorkspace(business, role));
+    const stay = new Set(before.panels.filter((p) => panels.includes(p)).map((p) => p.id));
+    const added = new Set(panels.flatMap((p) => (stay.has(p.id) ? [] : [p.id])));
     const offer = undo.offer(
       {
-        label: "Board reset",
-        panels: before.panels,
+        label: stay.size ? "Board reset. What you typed is still here" : "Board reset",
+        panels: before.panels.filter((p) => !stay.has(p.id)),
         putBack: (d, old) =>
           changeBoard(setActive(d, before.id), before.id, (b) =>
             putBackPanels({ ...b, panels: b.panels.filter((p) => !added.has(p.id)), layout: b.layout.filter((l) => !added.has(l.i)) }, before, old),
@@ -532,7 +531,7 @@ export default function Home() {
       undo.LONG_UNDO_MS,
     );
     note([...added], offer);
-    update((d) => changeBoard(d, before.id, (b) => ({ ...b, panels, layout: fresh })));
+    update((d) => changeBoard(d, before.id, (b) => ({ ...b, panels, layout })));
   }
 
   function removeWholeBoard(id: string) {
@@ -554,35 +553,35 @@ export default function Home() {
 
   /** Exactly what the toast names, whatever else has changed since. */
   function takeBack(id: number) {
-    if (steps.current.past.at(-1)?.offer === id) return stepBack();
+    if (steps.now().past.at(-1)?.offer === id) return stepBack();
     const before = docRef.current.boards.flatMap((b) => b.panels);
     update((d) => undo.take(d, id) ?? d);
     const here = new Set(docRef.current.boards.flatMap((b) => b.panels.map((p) => p.id)));
     forget(before.filter((p) => !here.has(p.id)));
-    setSteps(history.forget(steps.current, id));
+    steps.set(history.forget(steps.now(), id));
   }
 
   /** One step back, or forward again. */
   function step(from: "past" | "future") {
-    const last = steps.current[from].at(-1);
+    const last = steps.now()[from].at(-1);
     if (!last) return;
     const now = docRef.current.boards.find((b) => b.id === last.boardId);
-    const { past, future } = steps.current;
+    const { past, future } = steps.now();
     const rest = from === "past" ? { past: past.slice(0, -1), future } : { past, future: future.slice(0, -1) };
-    if (!now) return setSteps(rest); // its board is gone
+    if (!now) return steps.set(rest); // its board is gone
     const next = history.restored(now, last, undo.withdraw(last.offer));
     const back = history.opposite(now, next, performance.now());
     const gone = now.panels.filter((p) => !next.panels.some((n) => n.id === p.id));
     // A program in one of them runs on for a while, in case this is redone.
     if (gone.length) back.offer = undo.offer({ label: "", panels: gone, putBack: (d) => d, quiet: true }, forget, undo.LONG_UNDO_MS);
     update((d) => changeBoard(setActive(d, now.id), now.id, () => next));
-    setSteps(from === "past" ? { ...rest, future: [...future, back] } : { ...rest, past: [...past, back] });
+    steps.set(from === "past" ? { ...rest, future: [...future, back] } : { ...rest, past: [...past, back] });
   }
   const stepBack = () => step("past");
 
   /** Z: the newest change, whether that was to the board or to a list in a card. */
   function undoLast() {
-    const last = steps.current.past.at(-1);
+    const last = steps.now().past.at(-1);
     const removal = undo.latest();
     if (last && (!removal || removal.id === last.offer || last.at > removal.at)) return stepBack();
     if (removal) takeBack(removal.id);
@@ -685,7 +684,7 @@ export default function Home() {
               <Button variant="ghost" onClick={tidy} disabled={!untidy} title="Close the gaps, and give tall cards their usual height">
                 Tidy up
               </Button>
-              <Button variant="ghost" onClick={startOver} title="Back to the suggested cards">
+              <Button variant="ghost" onClick={startOver} title="Back to the suggested cards. Cards you typed in stay">
                 Reset
               </Button>
               <Button variant="ghost" onClick={() => toggle("board")} aria-expanded={sheet === "board"}>
@@ -820,7 +819,7 @@ export default function Home() {
       <UndoToast
         label={removal?.label ?? null}
         onUndo={() => removal && takeBack(removal.id)}
-        z={!removal || !steps.current.past.some((s) => s.at > removal.at && s.offer !== removal.id)}
+        z={!removal || !steps.now().past.some((s) => s.at > removal.at && s.offer !== removal.id)}
         className={sheet === "panels" ? "bottom-[calc(min(46vh,400px)+1rem)] z-30" : undefined}
       />
     </div>

@@ -206,7 +206,7 @@ export const BUSINESS_TYPES: BusinessDef[] = [
 ];
 
 /** The first board of each role. The CEO's comes from the kind of business. */
-const ROLE_PANELS: Record<Exclude<Role, "ceo">, Seed[]> = {
+export const ROLE_PANELS: Record<Exclude<Role, "ceo">, Seed[]> = {
   engineer: [
     { type: "brief", at: [0, 0, 8, 8] },
     { type: "issues", at: [8, 0, 4, 9] },

@@ -194,11 +194,15 @@ function opening(layout: readonly Item[], x: number, y: number): { from: number;
   return { from, until, closed: layout.some((l) => l.y > y && l.x < until && from < l.x + l.w) };
 }
 
-/** The left column for a card of width `w` near `x`: lined up with a card that is there, and over `about` as far as it can be. */
+/**
+ * The left column for a card of width `w` near `x`. On `about`, which is a card or an open space, it starts at the left
+ * edge, ends at the right one, or stands a whole number of widths in. A wider one lines up with any card that is there.
+ */
 function lined(rest: readonly Item[], w: number, x: number, about: { x: number; w: number }): number {
-  const edges = new Set([0, COLS, about.x, about.x + about.w, ...rest.flatMap((l) => [l.x, l.x + l.w])]);
-  const fits = (from: number) => (w <= about.w ? from >= about.x && from + w <= about.x + about.w : from <= about.x && from + w >= about.x + about.w);
-  const spots = Array.from({ length: COLS - w + 1 }, (_, n) => n).filter((n) => fits(n) && (edges.has(n) || edges.has(n + w)));
+  const end = about.x + about.w;
+  const edges = new Set([0, COLS, about.x, end, ...rest.flatMap((l) => [l.x, l.x + l.w])]);
+  const fits = (from: number) => (w <= about.w ? from >= about.x && from + w <= end && ((from - about.x) % w === 0 || from + w === end) : from <= about.x && from + w >= end && (edges.has(from) || edges.has(from + w)));
+  const spots = Array.from({ length: COLS - w + 1 }, (_, n) => n).filter(fits);
   const near = (from: number) => Math.abs(from + w / 2 - x);
   return spots.sort((a, b) => near(a) - near(b))[0] ?? Math.max(0, Math.min(COLS - w, about.x));
 }
