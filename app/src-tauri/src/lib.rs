@@ -35,7 +35,7 @@ fn first() -> tauri::plugin::TauriPlugin<Wry> {
     .on_page_load(|webview, page| {
       if page.event() == PageLoadEvent::Started {
         webview.state::<pty::Terminals>().end_all_soon();
-        webview.state::<quit::Quit>().forget();
+        webview.state::<quit::Quit>().start_over();
       }
     })
     .build()
@@ -72,11 +72,15 @@ pub fn run() {
       pty::pty_write,
       pty::pty_resize,
       pty::pty_kill,
+      pty::pty_busy,
       quit::quit_answer,
+      quit::quit_held,
       repo::repo_look,
       repo::repo_pick,
       repo::repo_head,
       repo::repo_changes,
+      repo::repo_work,
+      repo::repo_picked,
       tools::tools_installed,
       server::local_server,
       server::local_server_choose,
