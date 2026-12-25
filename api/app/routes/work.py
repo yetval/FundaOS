@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +15,7 @@ from ..integrations import github
 from ..integrations.client import NotConnected, ProviderError, connection_status
 from ..models import Email, Incident, Monitor, User
 from ..services import inbox, leads
+from ..services.claims import REPO
 
 router = APIRouter(tags=["work"])
 
@@ -39,9 +41,10 @@ async def issues(user: User = Depends(current_user), db: AsyncSession = Depends(
             .limit(100)
         )
     ).scalars()
-    error = None
+    error, you = None, None
     try:
         rows, connected = await github.open_issues(user.id, list(user.github_repos or [])), True
+        you = await github.my_login(user.id)
     except NotConnected:
         rows, connected = [], False
     except ProviderError as exc:
@@ -53,8 +56,15 @@ async def issues(user: User = Depends(current_user), db: AsyncSession = Depends(
             for e in mail
             if _BUG.search(f"{e.subject or ''}\n{e.body or ''}")
         ][:8],
-        "github": {"connected": connected, "error": error, "issues": rows},
+        "github": {"connected": connected, "error": error, "issues": rows, "you": you},
     }
+
+
+@router.get("/issues/now")
+async def issue_now(repo: str = Query(pattern=rf"^{REPO.pattern}$"), number: int = Query(gt=0, lt=10**9), user: User = Depends(current_user)):
+    """Who is on one issue at this moment. Asked again right before a fix starts."""
+    now, you = await asyncio.gather(github.issue_now(user.id, repo, number), github.my_login(user.id))
+    return {**now, "you": you}
 
 
 @router.get("/leads")

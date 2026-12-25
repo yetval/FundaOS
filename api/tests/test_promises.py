@@ -368,7 +368,7 @@ def test_only_a_pull_request_that_clearly_holds_the_fix_ships_it(commits, merged
     assert (found is not None) == clear
 
 
-def test_a_merged_pull_request_ships_it_until_the_founder_says_no(do, add, monkeypatch):
+def test_a_merged_pull_request_is_noted_and_only_the_founder_says_it_is_live(do, add, monkeypatch):
     asked = []
 
     async def activity(user_id, repos, days):
@@ -383,11 +383,27 @@ def test_a_merged_pull_request_ships_it_until_the_founder_says_no(do, add, monke
     assert asked == []  # nothing to look for
     do.fix(i, "ready", [STREAM], 1)
     [p] = do("POST", "/promises/check")["promises"]
+    assert not p["shipped_at"] and p["pr"]["number"] == 151
+    do("POST", f"/promises/{p['id']}/draft", 409, email_id=i)  # so nothing can be written that says it is live
+    [p] = do.change(p["id"], shipped=True)
     assert p["shipped_at"] and p["pr"]["number"] == 151
     [p] = do.change(p["id"], shipped=False)
-    assert not p["shipped_at"] and p["pr"] is None
     promises._checked.clear()
-    assert not do("POST", "/promises/check")["promises"][0]["shipped_at"] and len(asked) == 1
+    assert do("POST", "/promises/check")["promises"][0]["pr"]["number"] == 151 and len(asked) == 1
+    [p] = do.fix(i, "started")  # it wasn't fixed after all, so that pull request isn't it
+    assert p["pr"] is None
+
+
+def test_only_the_founder_says_it_is_fixed(do, add):
+    i = add()
+    do.fix(i, "started")
+    [p] = do.fix(i, "ready", ["Stream the export", "Update README"], 3)
+    assert p["ready_at"] and not p["fixed_at"]
+    [p] = do.change(p["id"], fixed=True, commits=["Stream the export"], files=1)
+    assert p["fixed_at"] and (p["commits"], p["files"]) == (["Stream the export"], 1)
+    assert not do.change(p["id"], fixed=False)[0]["fixed_at"]
+    do.change(p["id"], fixed=True)
+    assert not do.fix(i, "started")[0]["fixed_at"]  # at it again
 
 
 @pytest.mark.parametrize("problem", [NotConnected("github"), ProviderError("x"), httpx.ConnectError("x")])

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from email.utils import getaddresses
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -11,10 +12,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..agent import llm
 from ..auth import current_user
 from ..db import get_db
-from ..models import Email, Promise, User
-from ..services import inbox, promises
+from ..integrations import gmail
+from ..models import Email, FixClaim, Promise, User
+from ..services import claims, inbox, promises
 
 router = APIRouter(prefix="/inbox", tags=["inbox"])
+
+
+def copied(e: Email, me: str | None) -> list[str]:
+    """Who else got it. A reply only goes to the sender, so the app says who it leaves out."""
+    if not e.cc:
+        return []
+    known = {(a or "").lower() for a in (e.from_email, e.reply_to, me)}
+    try:
+        return [name or address for name, address in getaddresses([e.cc[:gmail.HEADER_CHARS]]) if "@" in address and address.lower() not in known][:20]
+    except RecursionError:
+        return []
 
 
 def email_out(e: Email, full: bool = False) -> dict:
@@ -41,7 +54,7 @@ def email_out(e: Email, full: bool = False) -> dict:
     return out
 
 
-def promise_out(p: Promise) -> dict:
+def promise_out(p: Promise, claim: FixClaim | None = None) -> dict:
     def at(t: datetime | None) -> str | None:
         return t.isoformat() if t else None
 
@@ -50,6 +63,8 @@ def promise_out(p: Promise) -> dict:
         "fix_email_id": p.fix_email_id,
         "fix_started_at": at(p.fix_started_at),
         "ready_at": at(p.ready_at),
+        "fixed_at": at(p.fixed_at),
+        "claim": claims.out(claim, None, None) if claim else None,
         "commits": [c["subject"] for c in p.commits or []],
         "files": p.files or 0,
         "shipped_at": at(p.shipped_at),
@@ -65,7 +80,10 @@ async def email_full(db: AsyncSession, e: Email) -> dict:
     p = await promises.open_for(db, e)
     mail = await promises.mail_of(db, p) if p else []
     mine = p if p and mail and mail[0].id == e.id else None
-    return {**email_out(e, full=True), "follow_ups": await promises.follow_ups(db, e), "promise": promise_out(mine) if mine else None}
+    claim = (await claims.holding(db, e.user_id, [claims.mail_key(e)])).get(claims.mail_key(e)) if mine else None
+    # `sending`: a reply is on its way right now, so nobody can say yet that it didn't go out.
+    user = await db.get(User, e.user_id)
+    return {**email_out(e, full=True), "cc": copied(e, user and user.email), "sending": e.id in inbox._sending, "follow_ups": await promises.follow_ups(db, e), "promise": promise_out(mine, claim) if mine else None}
 
 
 async def _get(db: AsyncSession, user: User, email_id: str) -> Email:
@@ -149,10 +167,14 @@ async def rewrite(email_id: str, req: RewriteRequest, user: User = Depends(curre
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+class FixPlan(BaseModel):
+    holder: str | None = Field(None, max_length=64)
+
+
 @router.post("/{email_id}/fix-prompt")
-async def fix_prompt(email_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def fix_prompt(email_id: str, req: FixPlan | None = None, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """Context for opening a coding agent on a reported bug. Nothing runs on the server."""
-    return await inbox.fix_prompt(user, await _get(db, user, email_id))
+    return await inbox.fix_prompt(db, user, await _get(db, user, email_id), req.holder if req else None)
 
 
 class EmailPatch(BaseModel):

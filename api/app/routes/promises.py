@@ -3,13 +3,14 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import current_user
 from ..db import get_db
 from ..models import Email, Promise, User
-from ..services import inbox, promises
+from ..services import claims, inbox, promises
 from .inbox import _get as get_email
 from .inbox import email_full, email_out, promise_out
 
@@ -25,7 +26,13 @@ async def _get(db: AsyncSession, user: User, promise_id: int) -> Promise:
 
 async def _listed(db: AsyncSession, user: User) -> dict:
     rows = await promises.on_home(db, user)
-    return {"promises": [{**promise_out(p), "email": email_out(mail[0]), "email_ids": [e.id for e in mail]} for p, mail in rows]}
+    held = await claims.holding(db, user.id, {claims.mail_key(e) for _, mail in rows for e in mail})
+    return {
+        "promises": [
+            {**promise_out(p, next((held[k] for e in mail if (k := claims.mail_key(e)) in held), None)), "email": email_out(mail[0]), "email_ids": [e.id for e in mail]}
+            for p, mail in rows
+        ]
+    }
 
 
 @router.get("")
@@ -38,23 +45,32 @@ class FixNews(BaseModel):
     news: Literal["started", "ready", "undone", "stopped"]
     commits: list[Annotated[str, Field(max_length=1000)]] = Field(default_factory=list, max_length=20)
     files: int = Field(0, ge=0)
+    holder: str | None = Field(None, min_length=16, max_length=64)  # left out by apps from before claims
 
 
 @router.post("/fix")
 async def fix_news(req: FixNews, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """What the founder's computer knows about a fix. The server can't see the terminal or the repo."""
-    await promises.fix_news(db, user, await get_email(db, user, req.email_id), req.news, req.commits, req.files)
+    try:
+        await promises.fix_news(db, user, await get_email(db, user, req.email_id), req.news, req.commits, req.files, req.holder)
+    except claims.Taken as exc:
+        claim = await claims.described(db, exc.claim, req.holder) if exc.claim else None
+        return JSONResponse(status_code=409, content={"detail": str(exc), "code": "claimed", "claim": claim})
     return await _listed(db, user)
 
 
 @router.post("/check")
 async def check(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    """Looks whether a merged pull request shipped one of the fixes."""
+    """Looks whether a merged pull request holds one of the fixes."""
     await promises.look_for_merges(db, user)
     return await _listed(db, user)
 
 
 class PromisePatch(BaseModel):
+    fixed: bool | None = None
+    # With `fixed`: the commits and files the founder says are this fix.
+    commits: list[Annotated[str, Field(max_length=1000)]] | None = Field(None, max_length=20)
+    files: int | None = Field(None, ge=0)
     shipped: bool | None = None
     dropped: bool | None = None
     seen: bool | None = None

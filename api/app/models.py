@@ -70,6 +70,7 @@ class Email(Base):
     from_name: Mapped[str | None] = mapped_column(String(320))
     from_email: Mapped[str | None] = mapped_column(String(320), index=True)
     to: Mapped[str | None] = mapped_column(Text)
+    cc: Mapped[str | None] = mapped_column(Text)
     reply_to: Mapped[str | None] = mapped_column(String(320))  # only when replies don't go to the sender
     subject: Mapped[str | None] = mapped_column(Text)
     snippet: Mapped[str | None] = mapped_column(Text)
@@ -99,17 +100,35 @@ class Promise(Base):
     bug: Mapped[bool] = mapped_column(Boolean, default=False)  # a reply went to an email that reads like a bug
     fix_email_id: Mapped[str | None] = mapped_column(String(128))  # the email the fix was started from
     fix_started_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
-    ready_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # something changed in the repo since
+    ready_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # something changed in the repo since. Says nothing about whether it works
+    fixed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # the founder says it is fixed
     commits: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)  # {"subject", "seen"}: when this computer first had it
     files: Mapped[int | None] = mapped_column(Integer)
     shipped_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
-    pr: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # the pull request that shipped it. "no": the founder says it didn't
+    pr: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # the merged pull request that holds it. "no": the founder said it doesn't
     draft: Mapped[str | None] = mapped_column(Text)  # the follow-up, and once told, what was sent on top of the first reply
     draft_sources: Mapped[list[str] | None] = mapped_column(JSON)
     told_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     told_email_id: Mapped[str | None] = mapped_column(String(128))
     seen_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # Home has said that the customer was told
     dropped_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class FixClaim(Base):
+    """Who is fixing a bug. One row for each thing the bug is known by, so nobody else can start on it: see services/claims.py."""
+
+    __tablename__ = "fix_claims"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(300), primary_key=True)  # "mail:<conversation>" or "issue:<owner/repo#1>"
+    claim_id: Mapped[str] = mapped_column(String(36), index=True)  # the same for every row of one fix
+    holder: Mapped[str] = mapped_column(String(64))  # a random id of the computer. Never sent to another one
+    who: Mapped[str] = mapped_column(String(80))
+    email_id: Mapped[str] = mapped_column(String(128))  # the email the fix was started from
+    state: Mapped[str] = mapped_column(String(16), default="fixing")  # fixing | changed. Only "fixing" lapses
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    seen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    until: Mapped[datetime | None] = mapped_column(UtcDateTime)  # when it lapses. None while it waits for an answer
 
 
 class Monitor(Base):
