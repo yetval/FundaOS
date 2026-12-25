@@ -92,6 +92,8 @@ def _add_missing_columns(conn) -> None:
                 continue
             col_type = column.type.compile(dialect=conn.dialect)
             conn.exec_driver_sql(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {col_type}')
+        for index in table.indexes:
+            index.create(conn, checkfirst=True)
 
 
 async def get_db() -> AsyncIterator[AsyncSession]:

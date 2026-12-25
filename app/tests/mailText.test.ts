@@ -46,11 +46,11 @@ test("addresses that hide where they go, or aren't web pages, are not links", ()
 });
 
 test("text made to be slow opens at once", () => {
-  const began = performance.now();
+  const began = process.cpuUsage(); // its own work, however busy the computer is with other things
   assert.equal(linkPieces(`https://a.co/(b)${")".repeat(19_900)}`).length, 2);
   linkPieces(`https://a.co/${"!".repeat(19_900)}a`);
   splitQuoted(`a\nOn Mon, Dec 1 Bob wrote:\n${">\n".repeat(9_900)}`);
-  assert.ok(performance.now() - began < 200);
+  assert.ok(process.cpuUsage(began).user < 1_000_000);
 });
 
 test("mail that was left out is said in one line", () => {

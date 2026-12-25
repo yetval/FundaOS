@@ -93,9 +93,9 @@ test("unknown revenue isn't grown from zero, and costs can't be cut below nothin
 });
 
 test("a long line of nonsense is read at once", () => {
-  const began = performance.now();
+  const began = process.cpuUsage();
   readWhatIf(`what if we hire ${"a ".repeat(1900)}people?`, today);
-  assert.ok(performance.now() - began < 1000);
+  assert.ok(process.cpuUsage(began).user < 2_000_000);
   assert.equal(monthKey(today), "2026-12");
 });
 

@@ -67,7 +67,7 @@ class Email(Base):
 
     id: Mapped[str] = mapped_column(String(128), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
-    thread_id: Mapped[str | None] = mapped_column(String(128))
+    thread_id: Mapped[str | None] = mapped_column(String(128), index=True)
     message_id_header: Mapped[str | None] = mapped_column(String(512))
     from_name: Mapped[str | None] = mapped_column(String(320))
     from_email: Mapped[str | None] = mapped_column(String(320), index=True)
