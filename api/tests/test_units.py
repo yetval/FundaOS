@@ -143,3 +143,10 @@ async def test_a_tool_that_failed_is_not_a_source():
 
         assert await _watched(AgentTool("t", "", {}, call, "Stripe"), run).call({}) == answer
     assert [c["label"] for c in run.calls] == ["", "", "Stripe"]
+
+
+def test_a_meeting_says_since_when_in_words():
+    from app.services.meetings import _since
+
+    assert _since("2026-03-14") == "customer since March 2026, "
+    assert _since(None) == _since("soon") == ""
