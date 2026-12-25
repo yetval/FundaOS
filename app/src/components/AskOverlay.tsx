@@ -6,6 +6,7 @@ import { useNavigate } from "react-router-dom";
 import { useApp } from "../lib/app";
 import { useDialogFocus } from "../lib/dialog";
 import { canLookUp } from "../lib/lookup";
+import { EXAMPLE } from "../lib/whatIf";
 import { roleDef, roleOf } from "../workspace/roles";
 import AiKeyNote from "./AiKeyNote";
 import RichText from "./RichText";
@@ -47,7 +48,8 @@ export default function AskOverlay() {
   const aiOn = me?.server?.ai_enabled;
   const needsKey = (what: string) => <AiKeyNote what={what} onLeave={() => setChatOpen(false)} />;
   // Without AI, only what the data answers by itself is offered.
-  const offered = roleDef(roleOf(me)).questions.filter((q) => aiOn || canLookUp(q));
+  const questions = roleDef(roleOf(me)).questions;
+  const offered = aiOn ? questions : [...questions.filter(canLookUp), EXAMPLE];
 
   function send() {
     const text = input.trim();
