@@ -1,4 +1,4 @@
-import type { Brief, BriefItem, EmailSummary, MeetingPrep, Metrics } from "./api";
+import type { Brief, BriefItem, EmailSummary, HomePromise, MeetingPrep, Metrics } from "./api";
 import { monthsText } from "./runway.ts";
 import { clock, money } from "./utils.ts";
 
@@ -96,8 +96,10 @@ function waitingNow(item: BriefItem, waiting: EmailSummary[]): BriefItem | null 
 
 export function planDay(
   brief: Brief,
-  known: { emails: EmailSummary[] | null; meetings: MeetingPrep[]; metrics: Metrics | null; investors: string[]; now: Date },
+  known: { emails: EmailSummary[] | null; meetings: MeetingPrep[]; metrics: Metrics | null; investors: string[]; now: Date; promises?: HomePromise[] | null },
 ): Day {
+  // A customer with a promise has a row of their own, so their emails aren't told again.
+  const promised = new Set((known.promises ?? []).flatMap((p) => p.email_ids));
   const decisions: Decision[] = [];
   const rest: BriefItem[] = [];
   let since: BriefItem | null = null;
@@ -105,7 +107,7 @@ export function planDay(
     if (item.priority === "high") {
       const email = item.kind === "email" ? (known.emails?.find((e) => e.id === item.ref_id) ?? null) : null;
       // Answered, snoozed or marked done since the brief was written.
-      if (item.kind === "email" && item.ref_id && known.emails && !email) return;
+      if (item.kind === "email" && item.ref_id && ((known.emails && !email) || promised.has(item.ref_id))) return;
       decisions.push({
         key: `${brief.id}-${i}`,
         title: email?.subject || item.title,
@@ -116,7 +118,7 @@ export function planDay(
         email,
       });
     } else if (known.emails && item.kind === "email") {
-      const still = waitingNow(item, known.emails.filter((e) => e.lane === "reply"));
+      const still = waitingNow(item, known.emails.filter((e) => e.lane === "reply" && !promised.has(e.id)));
       if (still) rest.push(still);
     } else if (!since && item.kind === "metric" && /^since /i.test(item.title)) since = item;
     else rest.push(item);
@@ -124,7 +126,7 @@ export function planDay(
   // Urgent mail that came in after the brief was written needs the founder just as much.
   const told = new Set(brief.items.flatMap((i) => (i.kind === "email" ? [i.ref_id, ...(i.refs ?? [])] : [])));
   for (const email of known.emails ?? []) {
-    if (email.lane !== "urgent" || told.has(email.id)) continue;
+    if (email.lane !== "urgent" || told.has(email.id) || promised.has(email.id)) continue;
     decisions.push({
       key: `${brief.id}-new-${email.id}`,
       title: email.subject || `Reply to ${email.from_name || email.from_email || "someone"}`,
@@ -142,10 +144,12 @@ const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join
 
 /**
  * The first line of the day. It counts what is still open, so it goes down as the founder works.
- * It only calls the day quiet when the mail was read: what wasn't checked is named instead.
+ * It only calls the day quiet when the mail was read: what wasn't checked is named instead. And it never does while
+ * customers wait on a fix. `promised` is the line about them.
  */
-export function headline(open: number, written: number, brief: Pick<Brief, "headline" | "checked" | "missing" | "failed">, waiting = 0): string {
+export function headline(open: number, written: number, brief: Pick<Brief, "headline" | "checked" | "missing" | "failed">, waiting = 0, promised: string | null = null): string {
   if (open > 0) return `${open} ${open === 1 ? "thing needs" : "things need"} you today`;
+  if (promised) return promised;
   if (brief.failed?.length) return `${list(brief.failed)} didn't answer, so this may be incomplete`;
   // An older server or brief doesn't say what it checked. Its own first line does.
   if (!brief.checked) return written > 0 ? "That's everything for today" : brief.headline.replace(/\.$/, "");
@@ -160,3 +164,15 @@ const BUG = /\b(bugs?|errors?|fail(s|ed|ing|ure)?|broken?|crash(es|ed|ing)?|tim(
 
 /** Whether an email reads like something is broken, which is when the fix button leads. */
 export const looksLikeBug = (e: Pick<EmailSummary, "subject"> & { body?: string | null; snippet?: string | null }) => BUG.test(`${e.subject ?? ""}\n${(e.body || e.snippet || "").slice(0, 2000)}`.replace(/\btrial and errors?\b/gi, ""));
+
+/** What someone wrote themselves, without the older messages below it. */
+const ownWords = (body: string) =>
+  body
+    .split(/^(?:On .{6,200}(?:\n.{1,200})?wrote:\s*|-{2,}\s*Original Message.*)$/im)[0]
+    .split("\n")
+    .filter((line) => !/^\s*>/.test(line))
+    .join("\n");
+
+/** Whether answering an email promises a fix. "Re: Export is broken" with "Thanks, all good" under it doesn't. */
+export const reportsBug = (e: Parameters<typeof looksLikeBug>[0]) =>
+  looksLikeBug(e) && (!/^\s*(re|aw|sv|fwd?)\s*:/i.test(e.subject ?? "") || looksLikeBug({ subject: null, body: ownWords(e.body || e.snippet || "") }));

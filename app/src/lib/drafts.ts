@@ -180,6 +180,7 @@ export const NO_AI_SOURCE = "Fixed wording, AI didn't answer";
 const TEMPLATES = {
   general: "Thanks for reaching out\\. I'm on it and will get back to you shortly\\.",
   fix: "Thanks for reporting this\\. We found the cause and have a fix ready\\. I'll write again as soon as it's live\\.",
+  live: "The fix for this is live now\\. Could you try it again and tell me if anything is still off\\?",
   numbers: "Here (?:are today's numbers|are our numbers as of [^:\\n]+): .+\\. Happy to go deeper on any of it\\.",
 };
 
@@ -194,6 +195,7 @@ export function templateOf(text: string): Template | null {
 const LABEL: Record<Template, string> = {
   general: "Template, not written for this email",
   fix: "Template. Check that it's true before you send",
+  live: "Template. Check that it's true before you send",
   numbers: "Fixed wording, your own numbers",
 };
 
@@ -201,7 +203,7 @@ const LABEL: Record<Template, string> = {
 export function draftLabels(text: string, sources: string[]): string[] {
   const kind = templateOf(text);
   // The server's own label already says it is fixed wording. Only a claim about a fix needs more.
-  if (!kind || (sources.includes(NO_AI_SOURCE) && kind !== "fix")) return sources;
+  if (!kind || (sources.includes(NO_AI_SOURCE) && kind !== "fix" && kind !== "live")) return sources;
   return [...sources, LABEL[kind]];
 }
 

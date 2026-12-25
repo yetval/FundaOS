@@ -7,7 +7,7 @@ import AiKeyNote from "../../components/AiKeyNote";
 import FixButton from "../../components/inbox/FixButton";
 import Roll from "../../components/Roll";
 import { Bone, Button, ErrorNote, StatusDot } from "../../components/ui";
-import { api, ApiError, isOffline, type AIPrep, type Brief, type EmailSummary, type MeetingPrep, type Metrics } from "../../lib/api";
+import { api, ApiError, isOffline, type AIPrep, type Brief, type EmailSummary, type HomePromise, type MeetingPrep, type Metrics } from "../../lib/api";
 import { useApp } from "../../lib/app";
 import * as cache from "../../lib/cache";
 import { looksLikeBug, planDay } from "../../lib/day";
@@ -15,12 +15,16 @@ import { loadInbox, syncInbox, useInbox, warmEmail } from "../../lib/inbox";
 import { relinkPart } from "../../lib/relink";
 import { CAP_MONTHS, EMPTY_PLAN, forecast, forecastText, MAX_HIRES, MAX_MONTHLY, monthKey, monthsText, round1, runwaySource, startingPoint, untilText } from "../../lib/runway";
 import { roleDef, roleOf } from "../roles";
+import { loadPromises, usePromises } from "../../lib/promiseStore";
+import { nameOf, promisedRows } from "../../lib/promises";
+import { useOutgoing } from "../../lib/sending";
 import { settingsLink } from "../../lib/settings";
 import { partsLeft, unfilled } from "../../lib/updates";
 import { uptimeText } from "../../lib/uptime";
 import { useAsync } from "../../lib/useAsync";
 import { clock, cn, modKey, money, openExternal, timeAgo } from "../../lib/utils";
 import { useReconnect } from "../../lib/online";
+import { useFixesSeen, watchFixes } from "../fixes";
 import { useOnBoard } from "../onBoard";
 import CardError from "./CardError";
 import { Loading, SetUp } from "./shared";
@@ -201,11 +205,11 @@ export function RunwayPanel() {
 const briefChanged = (fn: () => void) => cache.subscribe("brief", fn);
 
 /** The emails today's brief lists as decisions. The card is on the same board, so they'd be there twice. */
-function inBriefToday(brief: Brief | null, emails: EmailSummary[]): Set<string> {
+function inBriefToday(brief: Brief | null, emails: EmailSummary[], promises: HomePromise[]): Set<string> {
   const now = new Date();
   if (!brief || new Date(brief.created_at).toDateString() !== now.toDateString()) return new Set();
-  const { decisions } = planDay(brief, { emails, meetings: [], metrics: null, investors: [], now });
-  return new Set(decisions.flatMap((d) => (d.email ? [d.email.id] : [])));
+  const { decisions } = planDay(brief, { emails, meetings: [], metrics: null, investors: [], now, promises });
+  return new Set([...decisions.flatMap((d) => (d.email ? [d.email.id] : [])), ...promises.flatMap((p) => p.email_ids)]);
 }
 
 export function InboxPanel() {
@@ -214,6 +218,8 @@ export function InboxPanel() {
   // Read and not asked for: the brief's own card does that.
   const brief = useSyncExternalStore(briefChanged, () => cache.peek<Brief>("brief"));
   const all = useInbox();
+  const promises = usePromises() ?? [];
+  const promised = promisedRows(promises, useOutgoing(), useFixesSeen()).filter((p) => !p.promise?.told_at);
   const [error, setError] = useState<Error | null>(null);
   const [problem, setProblem] = useState<Error | null>(null);
   const [synced, setSynced] = useState(false);
@@ -223,8 +229,12 @@ export function InboxPanel() {
     void syncInbox()
       .then(() => setProblem(null), (e: Error) => setProblem(e))
       .finally(() => setSynced(true));
+    void loadPromises().catch(() => undefined);
   }, []);
-  useEffect(fetchMail, [fetchMail]);
+  useEffect(() => {
+    fetchMail();
+    watchFixes();
+  }, [fetchMail]);
   useReconnect(fetchMail);
   const tryAgain = () => {
     setError(null);
@@ -232,14 +242,17 @@ export function InboxPanel() {
   };
   if (error && !all) return <CardError error={error} retry={tryAgain} />;
   if (!all) return <Loading />;
-  const emails = [...all.filter((e) => e.lane === "urgent"), ...all.filter((e) => e.lane === "reply")];
+  // Without the brief on the board, the customers who wait on a fix are here.
+  const waiting = withBrief ? [] : promised;
+  const theirs = new Set(waiting.flatMap((p) => p.promise?.email_ids ?? []));
+  const emails = [...all.filter((e) => e.lane === "urgent"), ...all.filter((e) => e.lane === "reply")].filter((e) => !theirs.has(e.id));
   // An empty list only means inbox zero when the mail could be fetched.
-  if (emails.length === 0) {
+  if (emails.length === 0 && waiting.length === 0) {
     if (!synced) return <Loading />;
     if (problem instanceof ApiError && problem.code === "not_connected") return <SetUp to={settingsLink("gmail")} action="Link Gmail">Who needs a reply, urgent first.</SetUp>;
-    return problem ? <CardError error={problem} retry={tryAgain} /> : <Empty>Nothing needs a reply.</Empty>;
+    return problem ? <CardError error={problem} retry={tryAgain} /> : <Empty>{promised.length ? "Nobody else is waiting for a reply." : "Nothing needs a reply."}</Empty>;
   }
-  const told = withBrief ? inBriefToday(brief, all) : new Set<string>();
+  const told = withBrief ? inBriefToday(brief, all, promises) : new Set<string>();
   const urgentTold = emails.filter((e) => e.lane === "urgent" && told.has(e.id)).length;
   const listed = emails.filter((e) => !(e.lane === "urgent" && told.has(e.id)));
   return (
@@ -251,6 +264,18 @@ export function InboxPanel() {
           {urgentTold} urgent {urgentTold === 1 ? "email is" : "emails are"} in your brief{listed.length ? "" : ". Nobody else is waiting for a reply"}
         </button>
       )}
+      {waiting.map(({ key, email, stage }) => {
+        const to = `/inbox?id=${encodeURIComponent(email.id)}`;
+        return (
+          <button key={key} onClick={() => navigate(stage.step === "tell" ? `${to}&reply=1` : to)} onMouseEnter={() => warmEmail(email.id)} title={email.subject ?? undefined} className="block w-full rounded-xl px-3 py-2 text-left transition-colors duration-150 row-hover">
+            <span className="flex items-center gap-2">
+              <span className="truncate text-sm font-medium text-fg">{nameOf(email)}</span>
+              <span className="ml-auto shrink-0 text-xs text-muted">{stage.words}</span>
+            </span>
+            <span className="mt-0.5 block truncate text-sm text-subtle">{email.subject}</span>
+          </button>
+        );
+      })}
       {listed.map((e) => (
         <div key={e.id} className="flex items-center gap-2 rounded-xl pr-3 transition-colors duration-150 row-hover">
           <button onClick={() => navigate(`/inbox?id=${encodeURIComponent(e.id)}`)} onMouseEnter={() => warmEmail(e.id)} title={e.subject ?? undefined} className="min-w-0 flex-1 rounded-xl py-2 pl-3 text-left">

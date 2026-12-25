@@ -12,13 +12,15 @@ import { Bone, Button, Kbd, PageHeader } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { ApiError, isOffline, type EmailSummary, type Lane, type SideView } from "../lib/api";
 import { useApp } from "../lib/app";
-import { changeEmail, fetchEmail, loadInbox, loadMail, placeOf, refreshMail, syncInbox, takeOut, useDraftState, useInbox, useMail, warmEmail, type EmailChange, type Place } from "../lib/inbox";
+import { changeEmail, fetchEmail, loadInbox, loadMail, placeOf, syncInbox, takeOut, useDraftState, useInbox, useMail, warmEmail, type EmailChange, type Place } from "../lib/inbox";
 import { useKeys } from "../lib/keys";
+import { loadPromises } from "../lib/promiseStore";
 import { useReconnect } from "../lib/online";
+import { useOutgoing } from "../lib/sending";
 import { settingsLink } from "../lib/settings";
 import { whenLabel } from "../lib/snooze";
 import { cn, timeAgo } from "../lib/utils";
-import { useFix, useFixRunning } from "../workspace/fixes";
+import { useFix, useFixRunning, watchFixes } from "../workspace/fixes";
 
 const PLACES: { id: Place; label: string; empty: string }[] = [
   { id: "urgent", label: "Urgent", empty: "No urgent mail." },
@@ -92,6 +94,8 @@ export default function Inbox() {
   }, [setError]);
 
   useEffect(() => {
+    void loadPromises().catch(() => undefined);
+    watchFixes();
     void loadInbox().catch((e) => setError(e as Error));
     void sync();
   }, [sync, setError]);
@@ -228,9 +232,15 @@ export default function Inbox() {
     leave(id);
     // The button that sent it is gone. Reading starts at the next one, unless the founder is somewhere else by now.
     window.setTimeout(() => focusIsFree() && document.getElementById("email-title")?.focus({ preventScroll: true }), 80);
-    refreshMail();
-    refreshSearch();
   }
+
+  // What search shows of a reply changes once it is out, or was taken back.
+  const outgoing = useOutgoing().length;
+  const before = useRef(outgoing);
+  useEffect(() => {
+    if (outgoing < before.current && searching) void searchAgain();
+    before.current = outgoing;
+  }, [outgoing, searching, searchAgain]);
 
   useEffect(() => {
     if (!undo) return;

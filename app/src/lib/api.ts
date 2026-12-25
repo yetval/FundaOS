@@ -170,7 +170,38 @@ export interface EmailFull extends EmailSummary {
   reply_to: string | null;
   draft: string | null;
   draft_sources: string[];
+  /** What was sent after the first reply, oldest first. Left out by older servers, like `promise`. */
+  follow_ups?: { body: string; sent_at: string }[];
+  /** Its sender still has to hear that the problem is over, and a follow-up would answer this email. */
+  promise?: CustomerPromise | null;
 }
+
+/** A customer who reported a problem and hasn't heard that it is over. */
+export interface CustomerPromise {
+  id: number;
+  fix_email_id: string | null;
+  fix_started_at: string | null;
+  /** Something changed in the repo since. */
+  ready_at: string | null;
+  commits: string[];
+  files: number;
+  shipped_at: string | null;
+  /** The pull request that shipped it. Null when the founder said so. */
+  pr: { number: number; title: string; url: string } | null;
+  told_at: string | null;
+  /** The follow-up. Null until there was one. */
+  draft: string | null;
+  draft_sources: string[];
+}
+
+export interface HomePromise extends CustomerPromise {
+  /** The newest email from this customer in the conversation. */
+  email: EmailSummary;
+  /** All of theirs in it. */
+  email_ids: string[];
+}
+
+type Promises = { promises: HomePromise[] };
 
 /** What the coding agent changed in the founder's repo. */
 export interface FixChanges {
@@ -604,7 +635,18 @@ export const api = {
       "POST",
       `/inbox/${encodeURIComponent(id)}/fix-prompt`,
     ),
-  send: (id: string, body: string) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/send`, { body }),
+  /** With `bug`, the email reads like a bug report, and its sender stays on Home until it is fixed. */
+  send: (id: string, body: string, bug = false) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/send`, { body, bug }),
+
+  promises: () => request<Promises>("GET", "/promises"),
+  fixNews: (email_id: string, news: "started" | "ready" | "undone" | "stopped", commits: string[] = [], files = 0) =>
+    request<Promises>("POST", "/promises/fix", { email_id, news, commits, files }),
+  /** Looks whether a merged pull request shipped a fix. The server asks GitHub every couple of minutes at most. */
+  checkMerges: () => request<Promises>("POST", "/promises/check"),
+  patchPromise: (id: number, patch: { shipped?: boolean; dropped?: boolean; seen?: true; draft?: string; draft_sources?: string[] }) =>
+    request<Promises>("PATCH", `/promises/${id}`, patch),
+  draftFollowUp: (id: number, email_id: string, fix?: FixChanges) => request<EmailFull>("POST", `/promises/${id}/draft`, { email_id, fix }),
+  tell: (id: number, email_id: string, body: string) => request<EmailFull>("POST", `/promises/${id}/tell`, { email_id, body }),
 
   systems: () => request<{ monitors: Monitor[]; incidents: Incident[] }>("GET", "/systems"),
   addMonitor: (name: string, url: string) => request<Monitor>("POST", "/systems/monitors", { name, url }),
