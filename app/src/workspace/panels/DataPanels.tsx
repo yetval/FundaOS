@@ -177,6 +177,11 @@ export function RunwayPanel() {
             Link again
           </button>
         )}
+        {m.cash_source === "manual" && !m.bank_error && (
+          <button onClick={() => navigate(settingsLink("company"))} className="shrink-0 text-muted underline underline-offset-4 hover:text-fg">
+            Update
+          </button>
+        )}
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2 text-sm text-muted">
         <button onClick={() => setHires(Math.max(0, hires - 1))} disabled={!hires} aria-label="Remove a planned hire" className={step}>

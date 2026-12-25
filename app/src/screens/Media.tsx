@@ -13,6 +13,7 @@ import { dismiss, notify } from "../lib/notices";
 import { createDesk, type Desk, type Draft } from "../lib/posts";
 import { deskKey } from "../lib/server";
 import { useSignInWait } from "../lib/signin";
+import { settingsLink } from "../lib/settings";
 import { useAsync } from "../lib/useAsync";
 import { cn, openExternal, timeAgo } from "../lib/utils";
 
@@ -639,7 +640,14 @@ function Press({ page }: { page: MediaPage }) {
     <Card className="p-6">
       <Heading>Press in your inbox</Heading>
       {page.press.length === 0 ? (
-        <p className="text-sm leading-relaxed text-muted">No press mail yet.</p>
+        page.mail === false ? (
+          <>
+            <p className="mb-3 text-sm leading-relaxed text-muted">Journalists and podcasts who wrote to you.</p>
+            <Button onClick={() => navigate(settingsLink("gmail"))}>Link Gmail</Button>
+          </>
+        ) : (
+          <p className="text-sm leading-relaxed text-muted">No press mail yet.</p>
+        )
       ) : (
         <ul className="grid gap-3">
           {page.press.map((p) => (

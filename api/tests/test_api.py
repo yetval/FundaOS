@@ -11,7 +11,7 @@ from app.db import SessionLocal
 from app.integrations.demo import SAMPLE_DRAFT
 from app.models import Check, Email, Incident, Monitor, User
 from app.services import inbox as inbox_service
-from app.services import uptime
+from app.services import metrics, uptime
 from app.services.updates import PROMPTS, unfilled
 from tests.conftest import AUTH
 
@@ -355,7 +355,7 @@ def test_bad_site_address_is_refused_and_not_saved(client, url):
 
 def test_removing_a_site_removes_its_outages(client):
     m = client.post("/systems/monitors", headers=AUTH, json={"name": "  ", "url": "http://127.0.0.1:9"}).json()
-    assert m["name"] == "Website" and m["status"] == "down"
+    assert m["name"] == "127.0.0.1" and m["status"] == "down"
     count = lambda: len(client.get("/systems", headers=AUTH).json()["incidents"])  # noqa: E731
     before = count()
     client.delete(f"/systems/monitors/{m['id']}", headers=AUTH)
@@ -485,3 +485,44 @@ def test_firebase_is_set_up_from_the_env_file(monkeypatch):
     monkeypatch.setattr(get_settings(), "firebase_service_account_json", '{"type": "service_account"}')
     firebase.init_firebase()
     assert made == {"cred": {"type": "service_account"}, "projectId": "lumen"}
+
+
+def test_typed_numbers_carry_the_day_they_were_typed(client, monkeypatch):
+    before = client.get("/me", headers=AUTH).json()
+    first = client.patch("/me", headers=AUTH, json={"cash_on_hand": 500_000, "monthly_expenses": 50_000}).json()
+
+    async def dated(**ago):
+        async with SessionLocal() as db:
+            user = await db.get(User, first["id"])
+            if ago:
+                user.numbers_as_of = datetime.now(timezone.utc) - timedelta(**ago)
+                await db.commit()
+            return user.numbers_as_of
+
+    try:
+        assert datetime.now(timezone.utc) - asyncio.run(dated()) < timedelta(minutes=1)
+        old = asyncio.run(dated(days=90))
+        client.patch("/me", headers=AUTH, json={"company_name": "Lumen", "cash_on_hand": 500_000, "monthly_expenses": 50_000})
+        assert asyncio.run(dated()) == old  # the same numbers, saved again with the rest of the form
+        m = {"cash_source": "manual", "cash_as_of": old.isoformat(), "error": None}
+        assert metrics._runway_notes(m, []) == ["Your cash and costs are over a month old."] and not metrics.runway_is_solid(m)
+        assert metrics.runway_is_solid({**m, "cash_as_of": None}) and metrics.runway_is_solid({**m, "cash_source": "mercury"})
+        client.patch("/me", headers=AUTH, json={"cash_on_hand": 450_000})
+        assert asyncio.run(dated()) > old
+    finally:
+        client.patch("/me", headers=AUTH, json={k: before[k] for k in ("company_name", "cash_on_hand", "monthly_expenses")})
+
+
+def test_a_site_is_named_after_its_address_and_watched_once(client, monkeypatch):
+    async def up(url):
+        return True, 200, 10, None
+
+    monkeypatch.setattr(uptime, "probe", up)
+    add = lambda **body: client.post("/systems/monitors", headers=AUTH, json=body).json()  # noqa: E731
+    one = add(url="https://www.shop.example/")
+    try:
+        assert one["name"] == "shop.example" and "known" not in one
+        again = add(name="Mine", url="https://WWW.shop.example")
+        assert again["known"] and again["id"] == one["id"]
+    finally:
+        client.delete(f"/systems/monitors/{one['id']}", headers=AUTH)

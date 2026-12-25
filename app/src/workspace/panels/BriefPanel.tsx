@@ -5,7 +5,7 @@ import FixButton from "../../components/inbox/FixButton";
 import { Bone, Button, ErrorNote } from "../../components/ui";
 import { api, isOffline, type BriefItem } from "../../lib/api";
 import { useKnown } from "../../lib/known";
-import { factsFor, headline, looksLikeBug, planDay, type Decision, type Fact } from "../../lib/day";
+import { type Decision, type Fact, factsFor, headline, looksLikeBug, people, planDay } from "../../lib/day";
 import { useInbox, warmEmail } from "../../lib/inbox";
 import { useReconnect } from "../../lib/online";
 import { checkMerges, dismissDecision, drop, loadPromises, markShipped, sawTold, usePromises } from "../../lib/promiseStore";
@@ -203,7 +203,7 @@ export function BriefPanel() {
   const open = (day?.decisions.length ?? 0) + promised.filter((r) => r.stage.step && r.stage.step !== "open").length;
   const written = today?.items.filter((i) => i.priority === "high").length ?? 0;
   const mine = new Set(promises?.flatMap((p) => p.email_ids));
-  const replies = emails?.filter((e) => e.lane === "reply" && !mine.has(e.id)).length ?? 0;
+  const replies = people(emails?.filter((e) => e.lane === "reply" && !mine.has(e.id)) ?? []).length;
   const left = promised.filter((r) => !r.promise?.told_at);
   const line = left.length ? waitingLine(left.map((r) => ({ email: r.email, shipped_at: r.promise?.shipped_at ?? null }))) : null;
   const top = !day || !today ? null : noPromises && !promises && !open ? today.headline.replace(/\.$/, "") : headline(open, written, today, replies, line);

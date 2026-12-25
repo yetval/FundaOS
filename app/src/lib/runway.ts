@@ -197,7 +197,10 @@ export function runwaySource(m: Metrics, sample = false): string {
   if (relinkPart(m.bank_error)) return "The numbers you entered, until Mercury is linked again";
   if (m.bank_error) return "Mercury didn't answer. These are the numbers you entered";
   if (m.error) return "Stripe didn't answer, so revenue counts as zero";
-  return "From the numbers you entered";
+  if (!m.cash_as_of) return "From the numbers you entered";
+  const at = new Date(m.cash_as_of);
+  const thisYear = at.getFullYear() === new Date().getFullYear();
+  return `From the numbers you entered on ${at.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(thisYear ? {} : { year: "numeric" }) })}`;
 }
 
 export function monthsText(months: number): string {

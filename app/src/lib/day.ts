@@ -1,5 +1,5 @@
-import type { Brief, BriefItem, EmailSummary, HomePromise, Issues, MeetingPrep, Metrics } from "./api";
-import { monthsText } from "./runway.ts";
+import type { Brief, BriefItem, EmailSummary, HomePromise, Incident, Issues, MeetingPrep, Metrics } from "./api";
+import { monthsInWords, monthsText } from "./runway.ts";
 import { clock, money } from "./utils.ts";
 
 /*
@@ -29,6 +29,8 @@ export interface Known {
   issues?: Issue[];
   /** The people with open mail that Stripe knows, under the address they wrote from. */
   customers?: Record<string, unknown>[];
+  /** The outages of the last week, and what is down now. */
+  incidents?: Incident[];
   now: Date;
 }
 
@@ -148,11 +150,53 @@ export function factsFor(
   return facts;
 }
 
+/** Who wrote these, each of them once. */
+export function people(emails: EmailSummary[]): string[] {
+  const by = new Map(emails.map((e) => [(e.from_email ?? e.id).toLowerCase(), e.from_name || e.from_email || "Someone"]));
+  return [...by.values()];
+}
+
+const LOW_MONTHS = 6;
+const SHORT_MONTHS = 9;
+
+/** The runway as a thing to know about today, or null while there is enough of it. */
+function runwayItem(m: Metrics): BriefItem | null {
+  const months = m.runway_months;
+  if (months == null || months >= SHORT_MONTHS) return null;
+  const detail = [`${money(m.cash_on_hand)} in the bank, ${money(m.net_burn ?? null)} net burn a month.`, ...(m.runway_notes ?? [])].join(" ");
+  return { title: `${monthsInWords(months)} of runway left`, detail, kind: "metric", priority: months < LOW_MONTHS ? "high" : "medium", ref_id: "runway" };
+}
+
+function incidentItem(i: Incident): BriefItem {
+  const site = i.monitor ?? "A site";
+  const minutes = Math.max(1, i.minutes_down);
+  const base = { kind: "system" as const, ref_id: String(i.id) };
+  if (!i.resolved_at) return { ...base, title: `${site} is down`, detail: `Since ${clock(i.started_at)}.${i.cause ? ` ${i.cause}.` : ""}`, priority: "high" };
+  return { ...base, title: `${site} was down for ${i.watched ? "" : "at least "}${minutes} ${minutes === 1 ? "minute" : "minutes"}`, detail: `From ${clock(i.started_at)}. It's back up.`, priority: "medium" };
+}
+
+/** The brief is written once a day. What it says about sites and runway is brought up to now, so it never argues with the card beside it. */
+function upToNow(items: BriefItem[], { metrics, incidents }: Pick<Known, "metrics" | "incidents">): BriefItem[] {
+  const runway = metrics && runwayItem(metrics);
+  const out = items.flatMap((item) => {
+    if (item.kind === "system" && item.ref_id && incidents) {
+      const now = incidents.find((i) => String(i.id) === item.ref_id);
+      if (!now) return []; // the site isn't watched any more
+      return [Boolean(now.resolved_at) === (item.priority === "high") ? incidentItem(now) : item];
+    }
+    if (item.ref_id === "runway" && metrics) return runway ? [runway] : [];
+    return [item];
+  });
+  const told = new Set(out.map((i) => i.ref_id));
+  const down = (incidents ?? []).filter((i) => !i.resolved_at && !told.has(String(i.id))).map(incidentItem);
+  return [...down, ...out, ...(runway && !told.has("runway") ? [runway] : [])];
+}
+
 /** The brief's line about everyone waiting, kept to who is waiting now. The brief itself is only written once a day. */
 function waitingNow(item: BriefItem, waiting: EmailSummary[]): BriefItem | null {
   if (item.kind !== "email" || !/ waiting on a reply$/.test(item.title)) return item;
   if (waiting.length === 0) return null;
-  const names = waiting.map((e) => e.from_name || e.from_email || "Someone");
+  const names = people(waiting);
   const shown = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : list(names);
   return { ...item, title: `${names.length} ${names.length === 1 ? "person is" : "people are"} waiting on a reply`, detail: `${shown}.`, ref_id: waiting[0].id, refs: waiting.map((e) => e.id) };
 }
@@ -166,7 +210,10 @@ export function planDay(
   const decisions: Decision[] = [];
   const rest: BriefItem[] = [];
   let since: BriefItem | null = null;
-  brief.items.forEach((item, i) => {
+  const items = upToNow(brief.items, known);
+  // Only a few urgent emails get a line of their own in the brief. Here they all do, or the first line would leave some out.
+  const told = new Set(items.flatMap((i) => (i.kind === "email" && i.priority === "high" ? [i.ref_id] : [])));
+  items.forEach((item, i) => {
     if (item.priority === "high") {
       const email = item.kind === "email" ? (known.emails?.find((e) => e.id === item.ref_id) ?? null) : null;
       // Answered, snoozed or marked done since the brief was written.
@@ -180,6 +227,8 @@ export function planDay(
         item,
         email,
       });
+    } else if (known.emails && item.kind === "email" && / more urgent emails?$/.test(item.title)) {
+      return;
     } else if (known.emails && item.kind === "email") {
       const still = waitingNow(item, known.emails.filter((e) => e.lane === "reply" && !promised.has(e.id)));
       if (still) rest.push(still);
@@ -187,7 +236,6 @@ export function planDay(
     else rest.push(item);
   });
   // Urgent mail that came in after the brief was written needs the founder just as much.
-  const told = new Set(brief.items.flatMap((i) => (i.kind === "email" ? [i.ref_id, ...(i.refs ?? [])] : [])));
   for (const email of known.emails ?? []) {
     if (email.lane !== "urgent" || told.has(email.id) || promised.has(email.id)) continue;
     decisions.push({

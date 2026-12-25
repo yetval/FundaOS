@@ -695,3 +695,12 @@ async def test_accounts_that_share_a_demo_server_each_get_the_sample_mail(client
             await db.execute(delete(Email).where(Email.user_id == user.id))
             await db.delete(user)
         await db.commit()
+
+
+def test_a_reply_answers_the_emails_before_it_in_the_conversation(client, add):
+    thread = f"t-{uuid4().hex}"
+    old, mid, new = (add(thread_id=thread, received_at=NOW + timedelta(minutes=n)) for n in (0, 1, 2))
+    other = add(received_at=NOW)
+    assert client.post(f"/inbox/{mid}/send", headers=AUTH, json={"body": "On it"}).status_code == 200
+    status = {i: client.get(f"/inbox/{i}", headers=AUTH).json()["status"] for i in (old, mid, new, other)}
+    assert status == {old: "archived", mid: "sent", new: "new", other: "new"}

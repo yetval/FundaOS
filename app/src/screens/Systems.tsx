@@ -49,7 +49,7 @@ export default function Systems() {
     setAddError(null);
     setSaving(true);
     try {
-      await api.addMonitor(name || "Website", url);
+      if ((await api.addMonitor(name, url)).known) throw new Error("You already watch this address.");
       setName("");
       setUrl("");
       setAdding(false);

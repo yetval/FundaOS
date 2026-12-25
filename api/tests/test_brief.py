@@ -166,6 +166,11 @@ def test_ranking():
     assert [i.title for i in out.items] == ["API is down", "Reply to Ann", "4.0 months of runway left", "MRR is down 3.0% this week", "1 meeting today", "1 person is waiting on a reply"]
     assert out.items[1].detail == "Broken. You meet at 2:00 PM."
     assert out.headline == "3 things need you today."
+    # The ones behind "2 more urgent emails" need the founder too, and one person with three emails is one person.
+    many = [{**email, "id": f"u{n}"} for n in range(5)] + [{**email, "lane": "reply", "id": f"r{n}", "from": who} for n, who in enumerate(("Bo", "Bo", "Cy"))]
+    out = brief.fallback_brief(data(emails=many))
+    assert out.headline == "5 things need you today."
+    assert [i.title for i in out.items if i.kind == "email"][3:] == ["2 more urgent emails", "2 people are waiting on a reply"]
 
 
 def test_quiet_day_names_only_what_was_checked():

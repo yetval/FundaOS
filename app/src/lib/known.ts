@@ -9,6 +9,7 @@ export function useKnown(): Known {
   const meetings = useAsync("meetings", () => api.meetingsToday());
   const metrics = useAsync("metrics", () => api.metrics());
   const issues = useAsync("issues", () => api.issues());
+  const systems = useAsync("systems", () => api.systems());
   const customers = useAsync("customers", () => api.waitingCustomers());
   return {
     meetings: meetings.data?.events ?? [],
@@ -16,6 +17,7 @@ export function useKnown(): Known {
     investors: me?.investor_emails ?? [],
     issues: issues.data?.github.issues,
     customers: customers.data?.customers,
+    incidents: systems.data?.incidents,
     now: new Date(),
   };
 }

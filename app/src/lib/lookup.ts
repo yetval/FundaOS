@@ -1,5 +1,5 @@
 import type { api, ChatTurn, Incident, Lead, Metrics } from "./api";
-import { headline, planDay } from "./day.ts";
+import { headline, people, planDay } from "./day.ts";
 import * as cache from "./cache.ts";
 import { CAP_MONTHS, EMPTY_PLAN, forecast, forecastText, monthsInWords, planLabel, planText, runwaySource, startingPoint, untilText, type Plan } from "./runway.ts";
 import { waitingLine } from "./promises.ts";
@@ -72,14 +72,14 @@ export const isWhatIf = (question: string) => {
 };
 
 const attention: Look = async (read, { now, investors, sample }) => {
-  const [{ brief }, { emails }, meetings, metrics, kept] = await Promise.all([
-    read.brief(), read.inbox(), read.meetingsToday().catch(() => null), read.metrics().catch(() => null), read.promises().catch(() => null),
+  const [{ brief }, { emails }, meetings, metrics, kept, systems] = await Promise.all([
+    read.brief(), read.inbox(), read.meetingsToday().catch(() => null), read.metrics().catch(() => null), read.promises().catch(() => null), read.systems().catch(() => null),
   ]);
   const promises = kept?.promises ?? [];
-  const { decisions } = planDay(brief, { emails, meetings: meetings?.events ?? [], metrics, investors, now, promises });
+  const { decisions } = planDay(brief, { emails, meetings: meetings?.events ?? [], metrics, investors, now, promises, incidents: systems?.incidents });
   const open = promises.filter((p) => !p.told_at);
   const mine = new Set(promises.flatMap((p) => p.email_ids));
-  const first = headline(decisions.length, brief.items.filter((i) => i.priority === "high").length, brief, emails.filter((e) => e.lane === "reply" && !mine.has(e.id)).length, open.length ? waitingLine(open) : null);
+  const first = headline(decisions.length, brief.items.filter((i) => i.priority === "high").length, brief, people(emails.filter((e) => e.lane === "reply" && !mine.has(e.id))).length, open.length ? waitingLine(open) : null);
   const what = decisions.map((d) => (d.email ? `${quoted(d.title)} from ${d.from}` : d.title));
   return say(what.length ? `${first}: ${some(what)}.` : `${first}.`, sample ? "the sample morning brief" : "your morning brief", "/", "Open Home");
 };
@@ -87,7 +87,7 @@ const attention: Look = async (read, { now, investors, sample }) => {
 const investorsToChase: Look = async (read, { sample }) => {
   const raise = await read.raise();
   const open = raise.investors.filter((i) => i.stage !== "passed" && i.stage !== "committed").slice(0, 3);
-  if (!open.length) return say(raise.scanned_at ? "No open investor conversations were found in your email." : "Your email hasn't been read for investors yet. The Raise page does that.", null, "/raise", "Open Raise");
+  if (!open.length) return say(raise.scanned_at ? "No open investor conversations were found in your email." : raise.investors.length ? "Everyone on your list has committed or passed. Link Gmail to find more in your email." : "No investors yet. Add one on the Raise page, or link Gmail to find them in your email.", null, "/raise", "Open Raise");
   const who = open.map((i) => `${i.name || i.email}${i.firm ? ` at ${i.firm}` : ""}${i.last?.at ? ` (last wrote ${timeAgo(i.last.at)})` : ""}`);
   return say(`Most likely first: ${list(who)}. That order is by how far along you are with them and how recently they wrote.`, sample ? "sample email" : "your email", "/raise", "Open Raise");
 };

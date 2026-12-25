@@ -105,7 +105,7 @@ export default function Onboarding() {
     },
     Website: async () => {
       if (!siteUrl.trim()) return;
-      await api.addMonitor("Website", siteUrl.trim());
+      await api.addMonitor("", siteUrl.trim());
       setSiteUrl(""); // going back and forth must not add it twice
     },
     Money: () => update({ cash_on_hand: parseAmount(cash, "Cash in the bank"), monthly_expenses: parseAmount(expenses, "Monthly expenses") }),
@@ -291,7 +291,7 @@ export default function Onboarding() {
                 </Field>
               </>
             )}
-            {at === "Money" && <Money sample={demo} cash={cash} setCash={setCash} expenses={expenses} setExpenses={setExpenses} toLink={() => { setPicked((p) => [...new Set([...p, "mercury"])]); setStep(again ? steps.indexOf("Link") : step + 1); }} />}
+            {at === "Money" && <Money sample={demo} cash={cash} setCash={setCash} expenses={expenses} setExpenses={setExpenses} toLink={() => { setError(null); setPicked((p) => [...new Set([...p, "mercury"])]); setStep(again ? steps.indexOf("Link") : step + 1); }} />}
             {at === "Investors" && (
               <>
                 <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">Who gets your investor update?</h1>

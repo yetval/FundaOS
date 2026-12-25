@@ -1,4 +1,5 @@
 import type { InvestorUpdate } from "./api";
+import { problemText } from "./mailErrors.ts";
 import { parseEmails } from "./utils.ts";
 
 /*
@@ -26,6 +27,7 @@ export interface DraftState {
 interface Failure extends Error {
   status?: number;
   code?: string;
+  provider?: string;
 }
 
 interface Deps {
@@ -162,8 +164,9 @@ export function createDrafts({ patch, send: sendNow, onRow, refresh, place, tell
       if (stateOf(key).sending) return;
       set(key, { sending: true, sendError: null });
       const elsewhere = () => !shown.get(key);
-      const stop = (text: string) => {
-        set(key, { sending: false, sendError: new Error(text) });
+      const stop = (text: string, because?: Failure) => {
+        // What it was about stays with it, so the page can offer the way out.
+        set(key, { sending: false, sendError: Object.assign(new Error(text), because && { code: because.code, provider: because.provider }) });
         if (elsewhere()) tell(`update-send-${id}`, { tone: "bad", text });
       };
       if (!(await save(id))) return stop("Your investor update wasn't sent, because the last changes aren't saved yet.");
@@ -173,10 +176,11 @@ export function createDrafts({ patch, send: sendNow, onRow, refresh, place, tell
         forget(key);
         if (elsewhere()) tell(`update-send-${id}`, { tone: "good", text: `Your investor update went to ${row.recipients.length} ${row.recipients.length === 1 ? "investor" : "investors"}` });
       } catch (e) {
-        const { code, message } = e as Failure;
+        const failure = e as Failure;
+        const { code } = failure;
         // No answer isn't a no. Saying "not sent" here would get it sent twice.
         const unsure = code === "timeout" || code === "offline";
-        stop(unsure ? "Your investor update may have been sent: the server didn't answer in time. Look in your sent mail before you send it again." : `Your investor update wasn't sent. ${message}`);
+        stop(unsure ? "Your investor update may have been sent: the server didn't answer in time. Look in your sent mail before you send it again." : `Your investor update wasn't sent. ${problemText(failure)}`, failure);
         refresh();
       }
     },

@@ -254,12 +254,18 @@ def _connect_items(data: dict[str, Any], room: int) -> list[BriefItem]:
 
 
 def _group(lane: str, mail: list[tuple[str, str]]) -> GroupItem:
-    ids, names = [i for i, _ in mail], _names([name for _, name in mail])
+    who = list(dict.fromkeys(name for _, name in mail))
+    ids, names = [i for i, _ in mail], _names(who)
     if lane == "urgent":
         title, detail = f"{_count(len(ids), 'more urgent email')}", f"From {names}."
     else:
-        title, detail = f"{_count(len(ids), 'person is', 'people are')} waiting on a reply", f"{names}."
+        title, detail = f"{_count(len(who), 'person is', 'people are')} waiting on a reply", f"{names}."
     return GroupItem(title=title, detail=detail, kind="email", priority="medium", ref_id=ids[0], refs=ids)
+
+
+def _waiting_on_you(items: list[dict[str, Any]]) -> int:
+    """How many things need the founder, with each email behind "2 more urgent emails" counted."""
+    return sum(1 if i["priority"] == "high" else len(i.get("refs") or []) if i["title"].endswith(("more urgent email", "more urgent emails")) else 0 for i in items)
 
 
 def fallback_brief(data: dict[str, Any]) -> BriefResult:
@@ -328,10 +334,10 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
     items = items[:MAX_ITEMS]
     items += _connect_items(data, min(2, MAX_ITEMS - len(items)) if items else MAX_ITEMS)
 
-    high = [i for i in items if i.priority == "high"]
+    high = _waiting_on_you([i.model_dump() for i in items])
     looked_at = checked(data)
     if high:
-        headline = f"{len(high)} thing{'s need' if len(high) != 1 else ' needs'} you today."
+        headline = f"{high} thing{'s need' if high != 1 else ' needs'} you today."
     elif looked_at:
         headline = f"Nothing urgent in your {_names(looked_at, len(looked_at))} today."
     elif data["failed"]:
@@ -390,7 +396,7 @@ async def _write(db: AsyncSession, user: User, offset: int, ai: bool) -> Brief:
 async def still_open(db: AsyncSession, user: User, b: Brief) -> tuple[str, list[dict[str, Any]]]:
     """The brief as it stands now. It never calls the day quiet while a customer waits to hear about their problem."""
     headline, items = await _still_open(db, user, b)
-    if any(i["priority"] == "high" for i in items):
+    if _waiting_on_you(items):
         return headline, items
     return await promises.waiting_line(db, user) or headline, items
 
@@ -416,7 +422,7 @@ async def _still_open(db: AsyncSession, user: User, b: Brief) -> tuple[str, list
         elif i["kind"] == "email" and i.get("ref_id") in gone:
             continue
         items.append(i)
-    before, high = (sum(i["priority"] == "high" for i in part) for part in (b.items, items))
+    before, high = (_waiting_on_you(part) for part in (b.items, items))
     if high == before:
         return b.headline, items
     return f"{_count(high, 'thing')} still need{'s' if high == 1 else ''} you." if high else "You're through the urgent ones.", items

@@ -33,6 +33,7 @@ const field = "h-8 rounded-md border border-edge bg-transparent px-2 text-sm tex
 
 /** Where a value comes from, so nobody has to trust it blindly. */
 function Origin({ of, reset, noMail }: { of: RaiseData["round"] | RaiseData["target"]; reset: () => void; noMail: boolean }) {
+  if (of.by === "you" && noMail) return <span>Set by you.</span>;
   if (of.by === "you")
     return (
       <span>
@@ -267,7 +268,7 @@ function Lasts({ now, plan, raise, today }: { now: Now; plan: Plan | null; raise
           Open Runway
         </button>
       </p>
-      {!underway(raise) && without.months !== null && (
+      {!underway(raise) && !planned && without.months !== null && (
         <p className="mt-3 text-muted">
           {without.months <= MONTHS_TO_RAISE
             ? "A round often takes six months. Start now, or cut costs first."

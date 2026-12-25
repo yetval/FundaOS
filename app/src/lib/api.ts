@@ -226,7 +226,8 @@ export interface Metrics {
   cash_on_hand: number | null;
   monthly_expenses: number | null;
   cash_source?: "mercury" | "manual";
-  cash_as_of?: string;
+  /** When the bank said so, or when the founder typed it. */
+  cash_as_of?: string | null;
   bank_error?: string;
   /** From the bank: the last full months, and where spending is heading. */
   spending?: Spending;
@@ -359,6 +360,8 @@ export interface Network {
 export interface MediaPage {
   networks: Network[];
   buffer: { state: "linked" | "expired" | "off"; logo: string };
+  /** Whether there is mail to find press in. */
+  mail?: boolean;
   press: { email_id: string; name: string; subject: string | null; at: string | null; answered: boolean }[];
   watch: string | null;
   demo: boolean;
@@ -652,7 +655,7 @@ export const api = {
   tell: (id: number, email_id: string, body: string) => request<EmailFull>("POST", `/promises/${id}/tell`, { email_id, body }),
 
   systems: () => request<{ monitors: Monitor[]; incidents: Incident[] }>("GET", "/systems"),
-  addMonitor: (name: string, url: string) => request<Monitor>("POST", "/systems/monitors", { name, url }),
+  addMonitor: (name: string, url: string) => request<Monitor & { known?: boolean }>("POST", "/systems/monitors", { name, url }),
   deleteMonitor: (id: number) => request<{ ok: boolean }>("DELETE", `/systems/monitors/${id}`),
   checkNow: () => request<{ checked: number }>("POST", "/systems/check"),
   incident: (id: number) => request<Incident>("GET", `/systems/incidents/${id}`),

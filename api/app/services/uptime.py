@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 import socket
 import time
 from datetime import datetime, timedelta, timezone
@@ -40,6 +41,8 @@ def _why(exc: Exception) -> str:
         return f"No answer in {TIMEOUT:.0f} seconds"
     if "SSL" in said or "certificate" in said.lower():
         return f"No secure connection ({said})"
+    if re.search(r"nodename|name or service|getaddrinfo|name resolution", said, re.I):
+        return "The address wasn't found"
     if isinstance(exc, httpx.ConnectError):
         return f"Couldn't connect ({said})" if said else "Couldn't connect"
     return f"{exc.__class__.__name__}: {said}"

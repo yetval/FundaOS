@@ -74,7 +74,7 @@ async def overview(user: User = Depends(current_user), db: AsyncSession = Depend
 
 
 class MonitorIn(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
+    name: str = Field("", max_length=200)  # empty: named after its address
     url: str = Field(max_length=2000)
 
 
@@ -100,7 +100,11 @@ async def add_monitor(body: MonitorIn, user: User = Depends(current_user), db: A
     url = _site_url(body.url)
     if url is None:
         raise HTTPException(status_code=400, detail="Enter a full website address, like https://yourstartup.com")
-    m = Monitor(user_id=user.id, name=body.name.strip() or "Website", url=url)
+    same = lambda u: u.lower().rstrip("/")  # noqa: E731
+    for known in (await db.execute(select(Monitor).where(Monitor.user_id == user.id))).scalars():
+        if same(known.url) == same(url):
+            return {"id": known.id, "name": known.name, "url": known.url, "status": known.last_status, "known": True}
+    m = Monitor(user_id=user.id, name=body.name.strip() or (urlparse(url).hostname or url).removeprefix("www."), url=url)
     db.add(m)
     await db.commit()
     await uptime.check_monitor(db, m)

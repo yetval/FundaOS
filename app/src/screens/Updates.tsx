@@ -1,12 +1,14 @@
 import { CheckCircle2, Plus, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Bone, Button, Card, CardTitle, ErrorNote, fieldClass, PageHeader, Spinner } from "../components/ui";
 import { api, isOffline, type Investor, type InvestorUpdate } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { useGrow } from "../lib/grow";
+import { settingsFor } from "../lib/mailErrors";
+import { settingsLink } from "../lib/settings";
 import { useReconnect } from "../lib/online";
 import type { Plan } from "../lib/runway";
 import { loadPlan } from "../lib/runwayPlan";
@@ -237,6 +239,9 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
     return () => void (page.style.scrollPaddingBottom = "");
   }, []);
 
+  const navigate = useNavigate();
+  const fix = settingsFor(draft.sendError);
+  const [copied, setCopied] = useState(false);
   const problem = draft.sendError?.message ?? (draft.save === "waiting" ? "Not saved yet. It saves when the server answers." : draft.save === "refused" ? `Not saved. ${draft.error?.message}` : null);
   const id = (name: string) => `update-${update.id}-${name}`;
   const label = "mb-1.5 block text-xs font-medium text-subtle";
@@ -306,7 +311,7 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
       />
       {/* Stays in view at the bottom of the window, however long the text is. */}
       <div className="sticky bottom-0 -mx-6 -mb-6 rounded-b-2xl bg-base-2 px-6 pb-6 pt-4">
-        <ErrorNote error={problem} action={draft.sendError ? undefined : { label: "Try now", run: leave }} className="mb-3" />
+        <ErrorNote error={problem} action={fix ? { label: fix.label, run: () => navigate(settingsLink(fix.part)) } : draft.sendError ? undefined : { label: "Try now", run: leave }} className="mb-3" />
         <div className="flex items-center gap-3">
           {!sent && !confirming && !draft.sending && (
             <span role="status" className="order-last text-xs text-subtle">
@@ -334,6 +339,11 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
           ) : (
             <Button ref={sendButton} variant="primary" onClick={() => setConfirming(true)} disabled={!ready}>
               <Send className="h-4 w-4" /> Send update
+            </Button>
+          )}
+          {!draft.sending && !confirming && (
+            <Button variant="ghost" onClick={() => void navigator.clipboard.writeText(`${subject}\n\n${body}`).then(() => setCopied(true))} onBlur={() => setCopied(false)}>
+              {copied ? "Copied" : "Copy"}
             </Button>
           )}
         </div>

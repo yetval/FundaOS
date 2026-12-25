@@ -273,7 +273,11 @@ export default function Runway() {
               <button onClick={() => navigate(settingsLink("mercury"))} className="text-muted underline underline-offset-4 hover:text-fg">
                 Link Mercury
               </button>{" "}
-              to use what you really spend.
+              to use what you really spend, or{" "}
+              <button onClick={() => navigate(settingsLink("company"))} className="text-muted underline underline-offset-4 hover:text-fg">
+                update your numbers
+              </button>
+              .
             </p>
           )}
         </Card>

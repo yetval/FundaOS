@@ -15,7 +15,7 @@ from ..auth import current_user
 from ..config import get_settings
 from ..db import get_db
 from ..integrations import buffer
-from ..integrations.client import ProviderError
+from ..integrations.client import ProviderError, connection_status
 from ..logos import logo
 from ..models import User
 from ..services import media
@@ -30,6 +30,7 @@ async def get_media(user: User = Depends(current_user), db: AsyncSession = Depen
         "networks": media.networks(),
         "buffer": {"state": "linked" if demo else await buffer.state(user.id), "logo": logo("buffer")},
         "press": await media.press(db, user),
+        "mail": (await connection_status(user.id))["gmail"]["connected"],
         "watch": (user.media or {}).get("watch"),
         "demo": demo,
     }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -88,6 +89,10 @@ async def update_me(patch: ProfilePatch, user: User = Depends(current_user), db:
         data["selected_apps"] = [a.id for a in APPS if a.id in data["selected_apps"]]
     if "role" in data:
         open_view(user, data.pop("role") or "ceo")
+    typed = {"cash_on_hand", "monthly_expenses"} & data.keys()
+    # Settings sends the whole form. Saving a new company name doesn't make last month's cash today's.
+    if any(data[k] != getattr(user, k) for k in typed):
+        user.numbers_as_of = datetime.now(timezone.utc) if {**user_out(user), **data}["cash_on_hand"] is not None else None
     for key, value in data.items():
         setattr(user, key, value)
     db.add(user)

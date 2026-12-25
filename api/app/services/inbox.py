@@ -348,7 +348,7 @@ async def _plain_draft(user: User, e: Email, fix: Fix | None, shipped: bool = Fa
             facts.append(f"MRR is {_money(m['mrr'], m.get('currency') or 'usd')}" + (f" ({change:+.1f}% this week)" if change is not None else ""))
         solid = m.get("runway_months") is not None and runway_is_solid(m)
         if solid:
-            facts.append(f"runway is {months_text(m['runway_months'])}")
+            facts.append(f"runway is {months_text(m['runway_months'])} at today's spending")
         if facts:
             sources = (["Stripe"] if m.get("mrr") is not None else []) + (["Mercury"] if solid and m.get("cash_source") == "mercury" else [])
             text = " and ".join(facts)
@@ -505,6 +505,7 @@ async def send(db: AsyncSession, user: User, e: Email, body: str, bug: bool = Fa
         async with promises._locks[user.id]:
             await db.refresh(e)  # typing may have been saved meanwhile, and what was sent has to win
             mark_sent(e, body)
+            await _answer_older(db, e)
             await promises.replied(db, user, e, bug)
             await db.commit()
     finally:
@@ -521,6 +522,15 @@ async def deliver(user: User, e: Email, body: str) -> None:
         thread_id=e.thread_id,
         in_reply_to=e.message_id_header,
     )
+
+
+async def _answer_older(db: AsyncSession, e: Email) -> None:
+    """A reply answers the emails before it in the conversation too. They go to Done, and a newer one keeps waiting."""
+    if not e.thread_id or not e.received_at:
+        return
+    older = select(Email).where(Email.user_id == e.user_id, Email.thread_id == e.thread_id, Email.id != e.id, Email.status.in_(OPEN), Email.received_at <= e.received_at)
+    for o in (await db.execute(older)).scalars():
+        o.status, o.done_at, o.snoozed_until = "archived", datetime.now(timezone.utc), None
 
 
 def mark_sent(e: Email, body: str) -> None:

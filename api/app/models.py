@@ -39,6 +39,7 @@ class User(Base):
     company_name: Mapped[str | None] = mapped_column(String(200))
     cash_on_hand: Mapped[float | None] = mapped_column(Float)
     monthly_expenses: Mapped[float | None] = mapped_column(Float)
+    numbers_as_of: Mapped[datetime | None] = mapped_column(UtcDateTime)  # when those two were last typed in. None is from before this was kept
     voice_notes: Mapped[str | None] = mapped_column(Text)
     investor_emails: Mapped[list[str]] = mapped_column(JSON, default=list)
     github_repos: Mapped[list[str]] = mapped_column(JSON, default=list)
