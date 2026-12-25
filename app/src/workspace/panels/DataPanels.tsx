@@ -20,6 +20,7 @@ import { nameOf, promisedRows } from "../../lib/promises";
 import { useOutgoing } from "../../lib/sending";
 import { settingsLink } from "../../lib/settings";
 import { partsLeft, standing, unfilled } from "../../lib/updates";
+import { stateOf } from "../../lib/whatWent";
 import { downFirst, notCheckedSince, statusNow, uptimeText } from "../../lib/uptime";
 import { useAsync } from "../../lib/useAsync";
 import { clock, cn, modKey, money, openExternal, timeAgo } from "../../lib/utils";
@@ -533,15 +534,17 @@ export function InvestorsPanel() {
   const now = new Date();
   const { draft, sent, last: lastSent } = standing(updates.data.updates, now);
   const left = draft ? unfilled(draft.body).length : 0;
+  // It was given to Gmail, so it is no plain draft any more. Its page says what to do.
+  const onItsWay = draft?.send ? { going: "Sending", not_saved: "Went out, not written down", unknown: "May have gone out", no: null }[stateOf(draft.send)] : null;
   const month = monthName(now);
   const people = lastSent?.recipients.length ?? 0;
   const words = draft ? draft.subject : lastSent ? `Sent ${timeAgo(lastSent.sent_at)} to ${people} ${people === 1 ? "investor" : "investors"}.` : `${month}'s update isn't sent.`;
   return (
     <div className={cn(page, "pb-4")}>
-      {draft && <Fact inset="px-0">{left ? partsLeft(left) : "Draft ready"}</Fact>}
+      {draft && <Fact inset="px-0">{onItsWay ?? (left ? partsLeft(left) : "Draft ready")}</Fact>}
       <div title={words} className={cn("line-clamp-2 text-sm", draft ? "font-medium text-fg" : "text-muted")}>{words}</div>
       <Button size="sm" variant="secondary" className="mt-3" onClick={() => navigate(draft || sent ? `/updates?id=${(draft ?? sent)!.id}` : "/updates?new=1")}>
-        {draft ? (left ? "Finish it" : "Review draft") : sent ? "Read it" : "Draft it"}
+        {onItsWay ? "Open it" : draft ? (left ? "Finish it" : "Review draft") : sent ? "Read it" : "Draft it"}
       </Button>
     </div>
   );

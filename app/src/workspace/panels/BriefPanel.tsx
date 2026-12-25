@@ -194,7 +194,7 @@ export function BriefPanel() {
   const mine = new Set(promises?.flatMap((p) => p.email_ids));
   const replies = people(emails?.filter((e) => e.lane === "reply" && !mine.has(e.id)) ?? []).length;
   const left = promised.filter((r) => !r.promise?.told_at);
-  const line = left.length ? waitingLine(left.map((r) => ({ email: r.email, shipped_at: r.promise?.shipped_at ?? null }))) : null;
+  const line = left.length ? waitingLine(left.map((r) => ({ email: r.email, shipped_at: r.promise?.shipped_at ?? null, send: r.promise?.send }))) : null;
   const top = !day || !today ? null : noPromises && !promises && !open ? today.headline.replace(/\.$/, "") : headline(open, written, today, replies, line);
 
   return (
