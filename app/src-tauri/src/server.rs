@@ -266,6 +266,17 @@ struct Place<'a> {
 }
 
 fn start(at: &Place, mode: Mode, account: Option<Account>) -> Result<Running, Problem> {
+  match start_once(at, mode, account.clone()) {
+    // Nothing in the sample company is anyone's, so a damaged one starts over.
+    Err(problem) if mode == Mode::Demo && problem.kind == "damaged" => {
+      forget_demo(&at.base)?;
+      start_once(at, mode, account)
+    }
+    other => other,
+  }
+}
+
+fn start_once(at: &Place, mode: Mode, account: Option<Account>) -> Result<Running, Problem> {
   let dir = &home(&at.base, mode, account.as_ref())?;
   let mut cmd = (at.command)().ok_or("This build of FundaOS doesn't include the server.")?;
   if let Some(who) = account.as_ref().filter(|_| mode == Mode::Company) {
@@ -774,7 +785,7 @@ echo "start $4 $(cat "$2/keys.env" 2>/dev/null | wc -l | tr -d ' ')" >> "$2/star
 case "$(cat "$2/does" 2>/dev/null)" in
   crash) echo '{"port":1,"token":"t"}'; echo "app.main.BoomError: it broke" >&2; exit 3 ;;
   quiet) exit 3 ;;
-  *) if grep -q damaged "$2/company.db" 2>/dev/null; then echo '{"problem":"damaged","why":"file is not a database"}'; exit 1; fi
+  *) if grep -q damaged "$2/$4.db" 2>/dev/null; then echo '{"problem":"damaged","why":"file is not a database"}'; exit 1; fi
      echo '{"port":4242,"token":"secret"}'; cat > /dev/null; echo stopped >> "$2/starts" ;;
 esac
 "#;
@@ -927,6 +938,16 @@ esac
       desk.run(open_copy).unwrap();
       assert!(desk.held.running.is_some());
       assert_eq!(fs::read_to_string(desk.base.join("company.db")).unwrap(), "good");
+    }
+
+    #[test]
+    fn a_damaged_sample_company_starts_over() {
+      let mut desk = Desk::new("damaged-demo");
+      desk.write("demo.db", "damaged");
+      desk.write("company.db", "damaged too");
+      desk.run(|held, at| choose(held, at, Some(Mode::Demo), false, None, true)).unwrap();
+      assert!(desk.held.running.is_some() && !desk.base.join("demo.db").exists());
+      assert_eq!(fs::read_to_string(desk.base.join("company.db")).unwrap(), "damaged too");
     }
 
     #[test]
