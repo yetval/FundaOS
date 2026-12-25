@@ -11,6 +11,8 @@ import { api, isOffline, type BusinessType, type WorkspacePanel } from "../lib/a
 import { useApp } from "../lib/app";
 import { isTyping, useKeys } from "../lib/keys";
 import { useReconnect } from "../lib/online";
+import { isShortcut } from "../lib/access";
+import { say } from "../lib/say";
 import { cn, modKey } from "../lib/utils";
 import CardGallery, { GALLERY_HEIGHT } from "../workspace/CardGallery";
 import CardMenu from "../workspace/CardMenu";
@@ -419,7 +421,10 @@ export default function Home() {
       return stretched(l, id, to(card), minOf, lowOf, card.x > 0 && card.x + card.w === GRID_COLS);
     });
   const widen = (id: string, w: number) => size(id, (c) => ({ w, h: c.h }));
-  const shift = (id: string, to: Direction) => canMove(board.layout, id, to, minOf) && arrange((l) => whole(moved(l, id, to, minOf), minOf, id));
+  const shift = (id: string, to: Direction) => {
+    const done = canMove(board.layout, id, to, minOf) && arrange((l) => whole(moved(l, id, to, minOf), minOf, id));
+    say(done ? `Moved ${to}` : `Can't move ${to}`);
+  };
 
   // A drag changes the board when it ends. What it looked like before is kept when it really changed.
   const held = useRef<Board | null>(null);
@@ -458,8 +463,13 @@ export default function Home() {
     } else if (to) {
       e.preventDefault();
       const by = to === "right" || to === "down" ? 1 : -1;
+      const sideways = to === "left" || to === "right";
       if (!e.shiftKey) shift(p.id, to);
-      else size(p.id, (c) => (to === "left" || to === "right" ? { w: nextStop(c.w, by, minOf(p.id)), h: c.h } : { w: c.w, h: Math.max(lowOf(p.id), c.h + by) }));
+      else {
+        size(p.id, (c) => (sideways ? { w: nextStop(c.w, by, minOf(p.id)), h: c.h } : { w: c.w, h: Math.max(lowOf(p.id), c.h + by) }));
+        const w = activeBoard(docRef.current).layout.find((l) => l.i === p.id)?.w;
+        say(sideways ? (WIDTHS.find((s) => s.w === w)?.name ?? "") : by > 0 ? "Taller" : "Shorter");
+      }
       // Moving it in the list can drop the focus.
       window.setTimeout(() => {
         const el = document.getElementById(`panel-${p.id}`);
@@ -587,7 +597,7 @@ export default function Home() {
     const onKey = (e: KeyboardEvent) => {
       const z = e.key.toLowerCase() === "z";
       const redo = (z && e.shiftKey) || (e.ctrlKey && e.key.toLowerCase() === "y");
-      if (e.altKey || isTyping(e.target) || !(redo || (z && (e.metaKey || e.ctrlKey)))) return;
+      if (e.altKey || isTyping(e.target) || (!e.metaKey && !e.ctrlKey && !isShortcut(e.key)) || !(redo || (z && (e.metaKey || e.ctrlKey)))) return;
       e.preventDefault();
       e.stopImmediatePropagation(); // or a plain Shift and Z would also be the Z above
       (redo ? redoRef : undoRef).current();
@@ -645,6 +655,8 @@ export default function Home() {
     if (visiting.current) setCustomizing(false);
     visiting.current = false;
     (opener.current?.isConnected ? opener.current : addButton.current)?.focus();
+    // The bar it is in lets go of the top of the window, and may be out of sight.
+    window.setTimeout(() => reveal(document.activeElement as HTMLElement | null), 0);
   }
   function toggle(which: "panels" | "board") {
     if (sheet === which) return closeSheet();

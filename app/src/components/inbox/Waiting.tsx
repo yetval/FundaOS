@@ -1,3 +1,4 @@
+import { useChoice } from "../../lib/access";
 import type { EmailSummary, Lane } from "../../lib/api";
 import { factsFor } from "../../lib/day";
 import type { Place } from "../../lib/inbox";
@@ -6,11 +7,13 @@ import { Button, Kbd } from "../ui";
 
 const SHOWN = 6;
 
-const hint = (
-  <p className="text-sm text-subtle">
-    Press <Kbd className="mx-0.5">?</Kbd> for shortcuts.
-  </p>
-);
+function Hint() {
+  return useChoice("singleKeys") ? (
+    <p className="text-sm text-subtle">
+      Press <Kbd className="mx-0.5">?</Kbd> for shortcuts.
+    </p>
+  ) : null;
+}
 
 /**
  * Beside the list while no email is open: what the list can't show, which is why an email is urgent
@@ -23,7 +26,7 @@ export default function Waiting({ emails, place, onOpen }: { emails: EmailSummar
     urgent || place === "reply"
       ? emails.map((e) => ({ e, facts: factsFor(e, known), why: urgent ? e.reason : null })).filter(({ facts, why }) => facts.length > 0 || why)
       : [];
-  if (people.length === 0) return <div className="px-8 py-7">{hint}</div>;
+  if (people.length === 0) return <div className="px-8 py-7"><Hint /></div>;
   return (
     <div className="max-w-3xl px-8 py-7">
       <h2 className="text-sm font-medium text-muted">{urgent ? (people.length === 1 ? "Why this is urgent" : "Why these are urgent") : "What your other tools know"}</h2>
@@ -48,7 +51,7 @@ export default function Waiting({ emails, place, onOpen }: { emails: EmailSummar
           </li>
         ))}
       </ul>
-      <div className="mt-5">{hint}</div>
+      <div className="mt-5"><Hint /></div>
     </div>
   );
 }

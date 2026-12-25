@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Role } from "../lib/api";
 import { useDialogFocus } from "../lib/dialog";
+import { isShortcut } from "../lib/access";
 import { isTyping } from "../lib/keys";
 import { navFor } from "../lib/nav";
 import { modKey } from "../lib/utils";
@@ -58,7 +59,7 @@ export default function Shortcuts({ role, off }: { role: Role; off: boolean }) {
   useEffect(() => {
     if (open || off) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "?" || e.metaKey || e.ctrlKey || e.defaultPrevented || isTyping(e.target)) return;
+      if (e.key !== "?" || !isShortcut(e.key) || e.metaKey || e.ctrlKey || e.defaultPrevented || isTyping(e.target)) return;
       if (document.querySelector("[role=dialog][aria-modal=true]")) return;
       e.preventDefault();
       setOpen(true);

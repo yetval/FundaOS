@@ -119,7 +119,7 @@ export default function FixButton({ email, menu = false }: { email: Pick<EmailSu
               closeMore();
               click();
             }}
-            className="flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm text-fg hover:bg-base-3 focus:bg-base-3 focus:outline-none"
+            className="flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm text-fg -outline-offset-2 hover:bg-base-3 focus:bg-base-3"
           >
             {icon} Fix with AI
           </button>

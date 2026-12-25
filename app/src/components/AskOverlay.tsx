@@ -113,7 +113,7 @@ export default function AskOverlay() {
                 </div>
               )}
 
-              <div className="space-y-5">
+              <div role="log" className="space-y-5">
                 {chat.map((msg, i) =>
                   msg.role === "user" ? (
                     <div key={i} className="selectable text-base font-medium leading-snug text-fg">
@@ -150,7 +150,7 @@ export default function AskOverlay() {
                   ),
                 )}
                 {asking && (
-                  <div className="space-y-2" aria-live="polite">
+                  <div className="space-y-2">
                     <div className="h-3 w-3/4 animate-pulse rounded bg-base-3" />
                     <div className="h-3 w-1/2 animate-pulse rounded bg-base-3" />
                     <div className="text-xs text-subtle">Checking your tools…</div>

@@ -156,7 +156,7 @@ export default function CardMenu(props: Props) {
                     aria-pressed={tint === t}
                     aria-label={t === "none" ? "No color" : t}
                     title={t === "none" ? "No color" : t[0].toUpperCase() + t.slice(1)}
-                    className={cn("card-swatch h-6 w-6 rounded-full", tint === t && "outline-2 outline-offset-2 outline-[rgb(var(--fg))]")}
+                    className={cn("card-swatch h-6 w-6 rounded-full", tint === t && "outline-2 outline-offset-2 outline-[rgb(var(--fg))] focus-visible:outline-offset-4 focus-visible:outline-[rgb(var(--ring))]")}
                   />
                 ))}
               </div>

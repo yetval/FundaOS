@@ -54,7 +54,7 @@ export default function RewriteBar({
               onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
               maxLength={300}
               placeholder="Or say what to change"
-              className="w-full rounded-md bg-transparent px-2 py-1 text-xs text-fg outline-none placeholder:text-subtle focus:bg-base-3"
+              className="w-full rounded-md bg-transparent px-2 py-1 text-xs text-fg placeholder:text-subtle"
             />
           </form>
         )}

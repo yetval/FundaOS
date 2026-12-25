@@ -2,6 +2,7 @@ import { FolderOpen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
+import { useDialogFocus } from "../../lib/dialog";
 import { cn, openExternal } from "../../lib/utils";
 import { installed, onWindows } from "../../workspace/agents";
 import { chooseAgent, lastAgent, lookAt, pickFolder, repos, type FixPlan, type Place } from "../../workspace/fix";
@@ -78,6 +79,8 @@ export default function FixStart({
   }, [desktop, typed]);
 
   const input = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLFormElement>(null);
+  useDialogFocus(box, true);
   async function browse() {
     setError("");
     try {
@@ -120,6 +123,7 @@ export default function FixStart({
 
   return (
     <form
+      ref={box}
       role="dialog"
       aria-label="Fix with AI"
       onKeyDown={(e) => {
@@ -161,7 +165,7 @@ export default function FixStart({
               placeholder="~/code/app"
               spellCheck={false}
               aria-describedby="fix-folder-note"
-              className={cn(fieldClass, "min-w-0 flex-1 bg-base-4 font-mono")}
+              className={cn(fieldClass, "min-w-0 flex-1 border-subtle bg-base-4 font-mono")}
             />
             <Button type="button" className="bg-base-4" onClick={() => void browse()}>
               <FolderOpen aria-hidden className="h-4 w-4 text-subtle" strokeWidth={1.75} /> Browse

@@ -208,7 +208,7 @@ export default function Market() {
             )}
           </div>
           {found.length === 0 ? (
-            <p className="text-sm text-muted">Nothing matches that.</p>
+            <p role="alert" className="text-sm text-muted">Nothing matches that.</p>
           ) : (
             <div className={rows}>{found.slice(0, shown).map((i) => card(i))}</div>
           )}

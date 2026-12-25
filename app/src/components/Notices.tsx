@@ -1,6 +1,7 @@
 import { CheckCircle2, Send, TriangleAlert, X } from "lucide-react";
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { isShortcut, useChoice } from "../lib/access";
 import { isTyping } from "../lib/keys";
 import { dismiss, undoNext, useNotices, useUndoNext, type Notice } from "../lib/notices";
 import { restoreSends } from "../lib/sending";
@@ -12,6 +13,7 @@ export default function Notices() {
   const navigate = useNavigate();
   const notices = useNotices();
   const next = useUndoNext();
+  const keys = useChoice("singleKeys");
   function undo(n: Notice) {
     dismiss(n.key);
     n.undo!.run();
@@ -21,7 +23,7 @@ export default function Notices() {
   // Before the screen's own Z, which stays for what is newer than this.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key.toLowerCase() !== "z" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || isTyping(e.target)) return;
+      if (e.key.toLowerCase() !== "z" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || !isShortcut(e.key) || isTyping(e.target)) return;
       const n = undoNext();
       if (!n || document.querySelector("[role=dialog][aria-modal=true]")) return;
       e.preventDefault();
@@ -52,7 +54,7 @@ export default function Notices() {
           )}
           {n.undo && (
             <button onClick={() => undo(n)} className="flex shrink-0 items-center gap-2 rounded-md px-2 py-1 font-medium text-fg hover:bg-base-4">
-              Undo {next === n && <Kbd>Z</Kbd>}
+              Undo {keys && next === n && <Kbd>Z</Kbd>}
             </button>
           )}
           {n.tone !== "wait" && (

@@ -68,7 +68,7 @@ export default function CardGallery({
         <h2 className="text-sm font-semibold text-fg">Add a card</h2>
         <label className="flex items-center gap-2 text-sm text-subtle">
           Suggestions for
-          <select value={business} onKeyDown={(e) => e.key === "Escape" && onClose()} onChange={(e) => onBusiness(e.target.value as BusinessType)} className={cn(fieldClass, "w-auto py-1 pl-2")}>
+          <select value={business} onKeyDown={(e) => e.key === "Escape" && onClose()} onChange={(e) => onBusiness(e.target.value as BusinessType)} className={cn(fieldClass, "w-auto border-subtle py-1 pl-2")}>
             {BUSINESS_TYPES.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}

@@ -49,7 +49,7 @@ export default function DemoMenu() {
     ...(localServer().available ? [{ label: "Leave the demo", icon: LogOut, run: leave }] : []),
   ];
   return (
-    <div ref={box} className="relative" onKeyDown={open ? onKey : undefined}>
+    <div ref={box} className="relative" onKeyDown={open ? onKey : undefined} onBlur={(e) => e.relatedTarget && !box.current?.contains(e.relatedTarget) && setOpen(false)}>
       <button
         onClick={() => setOpen(!open)}
         aria-haspopup="menu"
@@ -69,7 +69,7 @@ export default function DemoMenu() {
               tabIndex={-1}
               disabled={busy}
               onClick={() => void run(work)}
-              className={cn("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-fg outline-none hover:bg-base-4 focus:bg-base-4", busy && "opacity-60")}
+              className={cn("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-fg -outline-offset-2 hover:bg-base-4 focus:bg-base-4", busy && "opacity-60")}
             >
               <Icon aria-hidden className="h-4 w-4 text-subtle" strokeWidth={1.75} /> {label}
             </button>

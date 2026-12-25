@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
+import { isShortcut } from "./access";
 
 /** True while the person is typing, when single-letter shortcuts have to stay out of the way. */
 export function isTyping(target: EventTarget | null): boolean {
@@ -13,7 +14,7 @@ export function useKeys(keys: Record<string, () => void>, enabled = true) {
   useLayoutEffect(() => {
     if (!enabled) return;
     function onKey(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || isTyping(e.target)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || !isShortcut(e.key) || isTyping(e.target)) return;
       const action = ref.current[e.key.length === 1 ? e.key.toLowerCase() : e.key];
       if (!action) return;
       e.preventDefault();
