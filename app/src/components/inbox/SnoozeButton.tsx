@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { fieldValue, readField, snoozeOptions, whenLabel } from "../../lib/snooze";
 import { Button } from "../ui";
 
-const item = "flex w-full items-center justify-between gap-6 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm text-fg hover:bg-base-3 focus:bg-base-3 focus:outline-none";
+const item = "flex w-full items-center justify-between gap-6 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm text-fg -outline-offset-2 hover:bg-base-3 focus:bg-base-3";
 
 /** Hides an email until a time the founder picks. `open` lives in the Inbox, so S can open it. */
 export default function SnoozeButton({ open, setOpen, onSnooze }: { open: boolean; setOpen: (open: boolean) => void; onSnooze: (at: Date) => void }) {
@@ -104,7 +104,7 @@ function Menu({ root, onSnooze, close }: { root: React.RefObject<HTMLDivElement 
             }}
             aria-invalid={Boolean(error)}
             aria-describedby="snooze-problem"
-            className="mt-1.5 w-full rounded-lg bg-base px-3 py-2 text-sm text-fg outline-none ring-1 ring-[rgb(var(--border))] focus:ring-[rgb(var(--ring))] dark:[color-scheme:dark]"
+            className="mt-1.5 w-full rounded-lg bg-base px-3 py-2 text-sm text-fg outline-none ring-1 ring-edge focus:ring-[rgb(var(--ring))] dark:[color-scheme:dark]"
           />
           <div id="snooze-problem" role="alert" className="mt-1.5 text-xs text-bad empty:hidden">
             {error}

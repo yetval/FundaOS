@@ -299,7 +299,7 @@ function DraftBox({ network, draft, channels, waitsFor, onChange, onRemove }: { 
   const length = postLength(network.id, draft.text);
   const copy = () => navigator.clipboard.writeText(draft.text).then(() => setCopied(true));
   return (
-    <div className="rounded-xl bg-base p-3">
+    <div className="rounded-xl bg-base p-3 ring-[rgb(var(--ring))] has-[textarea:focus-visible]:ring-1">
       <div className="mb-2 flex items-center gap-2.5">
         <AppMark app={network} className="h-6 w-6 rounded-md" />
         <span className="text-sm font-medium text-fg">{network.name}</span>
