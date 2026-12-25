@@ -582,12 +582,13 @@ def test_reply_address(header, goes_to):
         ("Ann <ann@x.co>, Bob <bob@x.co>", "Ann", "ann@x.co"),
         ("not an address", "", ""),
         ("(" * 100_000, "", ""),
+        ("(" * 900 + "<a@x.co> <b@x.co>", "", "b@x.co"),
         (None, "", ""),
     ],
 )
 def test_the_sender_is_the_address_in_brackets(header, name, address):
     found = gmail.sender_of(header)
-    assert found[1] == address and (not address or found[0] == name)
+    assert found[1] == address and (not address or not name or found[0] == name)
 
 
 def test_replies_go_to_the_address_in_brackets():

@@ -120,11 +120,14 @@ def sender_of(header: str | None) -> tuple[str, str]:
     Python's parser reads ceo@bank.com <someone@else.co> as mail from the CEO, and gives up on Acme, Inc. <hi@acme.co>.
     """
     header = " ".join((header or "").split())[:HEADER_CHARS]
+    bracketed = _BRACKETED.findall(header)
     try:
         name, addr = parseaddr(header)
+        if not addr and len(bracketed) > 1:
+            # Newer versions of Python give up on a line with two senders. The first one is who it's from.
+            name, addr = next(((n, a) for n, a in getaddresses([header]) if a in bracketed), ("", ""))
     except RecursionError:
         name, addr = "", ""
-    bracketed = _BRACKETED.findall(header)
     if bracketed and addr not in bracketed:
         addr = bracketed[-1]
         name = header[: header.rfind(f"<{addr}>")].strip(' "')
