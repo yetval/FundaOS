@@ -60,6 +60,12 @@ function pages(role: Role): Command[] {
 
 type Option = (Command & { kind: "page" | "action" }) | { kind: "mail"; label: string; to: string; icon: LucideIcon } | { kind: "ask"; label: string; icon: LucideIcon };
 
+/**
+ * Twelve lines of 36px, a heading counted as one, so none is cut in half. It keeps that height with one result too, and
+ * nothing moves while someone types. A low window has room for nine.
+ */
+const LIST = "mx-2 mb-2 h-108 overflow-y-auto [@media(max-height:640px)]:h-81";
+
 const HEADING = { page: "Go to", action: "Actions", mail: "Mail", ask: "Ask" };
 
 export default function CommandBar() {
@@ -177,8 +183,8 @@ export default function CommandBar() {
             aria-label="Ask or jump"
             className="fixed left-1/2 top-24 z-50 w-[640px] max-w-[92vw] -translate-x-1/2 overflow-hidden rounded-2xl bg-base-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
           >
-            <div className="flex items-center gap-3 px-5 pb-2 pt-4">
-              <Search className="h-5 w-5 text-subtle" />
+            <div className="flex h-13 items-center gap-3 px-5">
+              <Search className="h-4 w-4 shrink-0 text-subtle" />
               <input
                 ref={inputRef}
                 value={query}
@@ -199,7 +205,7 @@ export default function CommandBar() {
                 {problem}
               </p>
             )}
-            <div ref={listRef} id="command-options" role="listbox" aria-label="Commands" className="max-h-[min(56vh,calc(100vh-12rem))] overflow-y-auto p-2">
+            <div ref={listRef} id="command-options" role="listbox" aria-label="Commands" className={LIST}>
               {options.map((opt, i) => {
                 const Icon = opt.icon;
                 const keys = "keys" in opt ? opt.keys : undefined;
@@ -207,7 +213,7 @@ export default function CommandBar() {
                 return (
                   <div key={`${opt.kind}-${i}`} role="presentation">
                   {heading && (
-                    <div role="presentation" className={cn("px-3 pb-1 text-xs text-subtle", i === 0 ? "pt-1" : "pt-3")}>
+                    <div role="presentation" className="flex h-9 items-end px-3 pb-1.5 text-xs text-subtle">
                       {HEADING[opt.kind]}
                       {opt.kind === "ask" && query && aiOff && !canLookUp(opt.label) && ". Needs an AI model"}
                     </div>

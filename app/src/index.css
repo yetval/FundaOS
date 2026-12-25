@@ -293,7 +293,7 @@ option, optgroup { background-color: rgb(var(--bg-3)); color: rgb(var(--fg)); }
 
 /* A button in a card stops short of the bar above it and the gallery below it, so its focus is never covered. */
 .customizing .react-grid-item button { scroll-margin-top: 56px; }
-.customizing:has(> section) .react-grid-item button { scroll-margin-bottom: calc(min(46vh, 400px) + 1rem); }
+.customizing:has(> section) .react-grid-item button { scroll-margin-bottom: calc(min(46vh, 340px) + 1rem); }
 
 /* A card that was just added or looked for. */
 .react-grid-item[data-lit] > .card::before { content: ""; position: absolute; inset: 0; z-index: 15; pointer-events: none; border-radius: inherit; box-shadow: inset 0 0 0 2px rgb(var(--fg) / 0.7); animation: lit 1300ms ease-out both; }

@@ -14,9 +14,9 @@ export function AppMark({ app, className }: { app: { name: string; logo: string 
 }
 
 /** The 20 apps, low enough to see all of them at once. Picking one only says it should be linked next. */
-export default function AppPicker({ apps, picked, onChange }: { apps: AppInfo[]; picked: string[]; onChange: (ids: string[]) => void }) {
+export default function AppPicker({ apps, picked, onChange, className }: { apps: AppInfo[]; picked: string[]; onChange: (ids: string[]) => void; className?: string }) {
   return (
-    <div className="grid grid-cols-3 gap-2" role="group" aria-label="Apps">
+    <div className={cn("grid grid-cols-3 gap-2", className)} role="group" aria-label="Apps">
       {inOrder(apps).map((a) => {
         const linked = a.state !== "off";
         const on = linked || picked.includes(a.id);

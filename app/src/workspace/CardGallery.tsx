@@ -12,8 +12,8 @@ import { CardKind, OnBoard } from "./onBoard";
 import { COMPONENTS } from "./panels";
 import { CLOSE, OPEN } from "../lib/motion";
 
-/** How high it stands at the bottom of the window. The toast sits on top of it. */
-export const GALLERY_HEIGHT = "min(46vh,400px)";
+/** How high it stands at the bottom of the window. The toast sits on top of it. The second row of cards is cut above its names, which says that there is more. */
+export const GALLERY_HEIGHT = "min(46vh,340px)";
 
 /** Cards to add, each shown with the founder's own data. A click adds one, and a drag puts it where it is dropped. */
 export default function CardGallery({
@@ -65,7 +65,7 @@ export default function CardGallery({
       className="sticky bottom-0 z-20 mt-auto flex shrink-0 flex-col overflow-hidden rounded-t-2xl bg-base-3 shadow-[0_-20px_50px_-24px_rgb(0_0_0/0.3)] dark:shadow-[0_-24px_60px_-20px_rgb(0_0_0/0.7)]"
       aria-label="Add a card"
     >
-      <div className="flex shrink-0 items-center gap-4 px-6 pb-2 pt-3">
+      <div className="flex shrink-0 items-center gap-4 px-6 pb-1 pt-3">
         <h2 className="text-sm font-medium text-fg">Add a card</h2>
         <label className="flex items-center gap-2 text-sm text-subtle">
           Suggestions for
@@ -78,12 +78,12 @@ export default function CardGallery({
           </select>
         </label>
         {full && <span className="text-sm text-muted">{MAX_PANELS} cards is the most.</span>}
-        <button onClick={onClose} title="Close" aria-label="Close" className="press-icon ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-subtle transition-[color,background-color,scale] hover:bg-base-4 hover:text-fg">
+        <button onClick={onClose} title="Close" aria-label="Close" className="press-icon ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-subtle -mr-1.5 transition-[color,background-color,scale] hover:bg-base-4 hover:text-fg">
           <X className="h-4 w-4" />
         </button>
       </div>
       <OnBoard value={new Set(board.panels.map((p) => p.type))}>
-        <ul ref={list} className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(224px,1fr))] content-start gap-x-3 gap-y-4 overflow-y-auto px-6 pb-5 pt-2">
+        <ul ref={list} className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(224px,1fr))] content-start gap-x-3 gap-y-4 overflow-y-scroll pb-5 pl-6 pr-4 pt-2">
           {order.map((type) => {
             const d = PANELS.find((p) => p.type === type)!;
             const added = isAdded(d);
@@ -93,7 +93,7 @@ export default function CardGallery({
                 <div className={cn("transition-opacity duration-150", (added || full) && "opacity-45")}>
                   <Preview def={d} />
                 </div>
-                <div className="mt-2 flex items-center gap-2 px-1 text-sm">
+                <div className="mt-2 flex items-center gap-2 text-sm">
                   <span className="truncate font-medium text-fg">{d.name}</span>
                   {suggested.has(type) && !added && <span className="text-2xs text-subtle">Suggested</span>}
                   <Icon aria-hidden className={cn("ml-auto h-4 w-4 shrink-0 text-subtle", !added && !full && "group-hover/tile:text-fg")} />

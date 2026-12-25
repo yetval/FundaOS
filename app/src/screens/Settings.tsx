@@ -2,16 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import AppPicker from "../components/AppPicker";
 import LinkApps, { useApps } from "../components/LinkApps";
-import { Columns, Page } from "../components/page";
-import { Skeleton } from "../components/rows";
+import { Page } from "../components/page";
+import { LineRow, Skeleton } from "../components/rows";
 import { areaClass, Button, Card, ErrorNote, fieldClass, tabClass } from "../components/ui";
 import YourData from "../components/YourData";
 import { api } from "../lib/api";
-import { formOf, onlyTyped, type Company } from "../lib/companyForm";
+import { formOf, onlyTyped, typedIn, type Company } from "../lib/companyForm";
 import { apiUrl, leave, localServer, openLocal, openRemote, usingLocal, type LocalMode } from "../lib/server";
 import { useApp } from "../lib/app";
-import { useOpenSettingsPart } from "../lib/settings";
+import { SECTIONS, useOpenSettingsPart, useSection, type Section } from "../lib/settings";
 import * as cache from "../lib/cache";
+import { useKeptState } from "../lib/kept";
 import { setDark, useDark } from "../lib/theme";
 import { turn, useChoice } from "../lib/access";
 import { allowReload, mayReload } from "../lib/quit";
@@ -23,29 +24,32 @@ import { devToken, firebaseEnabled, setDevToken, useAuth } from "../lib/auth";
 import { exact } from "../lib/fields";
 import Reading from "../components/Reading";
 
-
-function Section({ id, title, hint, children }: { id?: string; title: string; hint?: string; children: React.ReactNode }) {
+/** A part of a section, under a name of its own. */
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section id={id} tabIndex={id ? -1 : undefined} aria-label={title} className="min-w-0 outline-none">
-      <Card title={title}>
-        {hint && <p className="mb-3 max-w-[65ch] text-xs text-subtle">{hint}</p>}
-        {children}
-      </Card>
+    <section aria-label={title} className="mt-6 first:mt-0">
+      <h3 className="mb-2 text-xs text-subtle">{title}</h3>
+      {children}
     </section>
   );
 }
+
+/** Lines never get longer than 720px. A wide window gets what is under them as a second column instead. */
+const split = "grid gap-x-10 min-[1640px]:grid-cols-[minmax(0,720px)_minmax(0,1fr)]";
+
+const Hint = ({ children }: { children: React.ReactNode }) => <p className="mb-3 max-w-[65ch] text-xs text-subtle">{children}</p>;
 
 // What most companies start with, for someone who never picked.
 const FIRST_APPS = ["gmail", "calendar", "stripe", "mercury", "github"];
 
 /** The apps that are linked or about to be, and the tiles to pick more from. */
-function AppsSection() {
+function AppsSection({ apps: { data, error, load } }: { apps: ReturnType<typeof useApps> }) {
   const { me, setMe, refreshMe } = useApp();
-  const { data, error, load } = useApps();
+  const navigate = useNavigate();
   const [params] = useSearchParams();
   const wanted = params.get("open");
   const { key } = useLocation();
-  const [picking, setPicking] = useState(wanted === "apps");
+  const [picking, setPicking] = useState<boolean | null>(wanted === "apps" ? true : null);
   useEffect(() => {
     if (wanted === "apps") setPicking(true);
   }, [wanted, key]);
@@ -63,18 +67,27 @@ function AppsSection() {
 
   if (!data) return error ? <ErrorNote error={error} action={{ label: "Try again", run: () => void load() }} /> : <Skeleton row="entity" count={5} mark label="Loading your apps" />;
   const shown = data.apps.filter((a) => a.state !== "off" || picked.includes(a.id) || a.id === wanted).map((a) => a.id);
+  const open = picking ?? !shown.length; // with no app here yet, picking one is all there is to do
   return (
-    <div id="settings-apps" tabIndex={-1} className="outline-none">
-      <LinkApps data={data} ids={shown} load={load} onLinked={refreshMe} />
-      <Button className="mt-5" onClick={() => setPicking(!picking)} aria-expanded={picking}>
-        {picking ? "Hide the apps" : "Link more apps"}
-      </Button>
-      {picking && (
-        <div className="mt-4">
-          <AppPicker apps={data.apps} picked={picked} onChange={pick} />
-        </div>
-      )}
-      <ErrorNote error={saveError} className="mt-3" />
+    <div className={split}>
+      <div className="min-w-0 max-w-[720px]">
+        {!data.demo && <Hint>{usingLocal() ? "Keys and sign-ins are saved in files on this computer. Programs you run can open them too." : "Keys and sign-ins are kept on your own server."}</Hint>}
+        <LinkApps data={data} ids={shown} load={load} onLinked={refreshMe} />
+        <ul className="mt-2">
+          <LineRow label="AI models" onOpen={() => navigate("/models")}>
+            {me?.server?.ai_enabled ? "Choose which company does what" : "Off. Mail is sorted and replies are written with simple rules."}
+          </LineRow>
+        </ul>
+        <Button className="mt-4 min-[1640px]:hidden" onClick={() => setPicking(!open)} aria-expanded={open}>
+          {open ? "Hide the apps" : "Link more apps"}
+        </Button>
+      </div>
+      {/* In a wide window the tiles have a column of their own and are always there. */}
+      <div className={cn("mt-4 min-w-0 max-w-[720px] min-[1640px]:mt-0 min-[1640px]:block", !open && "hidden")}>
+        <p className="mb-3 hidden text-sm text-muted min-[1640px]:block">Link more apps</p>
+        <AppPicker apps={data.apps} picked={picked} onChange={pick} className="min-[1640px]:max-[1980px]:grid-cols-2" />
+        <ErrorNote error={saveError} className="mt-3" />
+      </div>
     </div>
   );
 }
@@ -91,57 +104,61 @@ function Switch({ label, on, onChange }: { label: string; on: boolean; onChange:
   );
 }
 
-function AccessSection() {
+function LookSection() {
+  const dark = useDark();
   const singleKeys = useChoice("singleKeys");
   const screenReader = useChoice("screenReader");
   return (
-    <Section title="Keyboard and screen reader">
-      <div className="grid gap-3">
-        <Switch label="Single-key shortcuts" on={singleKeys} onChange={(on) => turn("singleKeys", on)} />
-        <Switch label="Screen reader support in terminals" on={screenReader} onChange={(on) => turn("screenReader", on)} />
-      </div>
-    </Section>
+    <>
+      <Group title="Theme">
+        <div role="group" aria-label="Theme" className="flex gap-2">
+          {[true, false].map((d) => (
+            <button key={String(d)} type="button" aria-pressed={dark === d} onClick={() => setDark(d)} className={tabClass(dark === d)}>
+              {d ? "Dark" : "Light"}
+            </button>
+          ))}
+        </div>
+      </Group>
+      <Group title="Keyboard and screen reader">
+        <div className="grid gap-2">
+          <Switch label="Single-key shortcuts" on={singleKeys} onChange={(on) => turn("singleKeys", on)} />
+          <Switch label="Screen reader support in terminals" on={screenReader} onChange={(on) => turn("screenReader", on)} />
+        </div>
+      </Group>
+    </>
   );
 }
 
 // What was typed and not saved, kept for when the founder looks at another screen and comes back.
 let unsaved: { id: string; form: Company; start: Company } | null = null;
 
-export default function Settings() {
+/** The company's details while they are typed in. Outside the section, because the list says when they aren't saved. */
+function useCompanyForm() {
   const { me, setMe } = useApp();
-  const navigate = useNavigate();
-  const local = usingLocal();
-  const demo = local && localServer().mode === "demo";
-  const { signOut } = useAuth();
-  useOpenSettingsPart();
   const kept = unsaved && unsaved.id === me?.id ? unsaved : null;
   const [form, setForm] = useState<Company>(() => kept?.form ?? formOf(me));
   // What the fields held before anyone typed. Only the ones that differ from it are saved.
   const [start, setStart] = useState<Company>(() => kept?.start ?? formOf(me));
   const [saving, setSaving] = useState(false);
-  const savedTimer = useRef(0);
-  const [typed, setTyped] = useState(kept !== null);
-  const [server, setServer] = useState(local ? "" : apiUrl());
-  const [own, setOwn] = useState(!local);
-  const [switching, setSwitching] = useState(false);
-  const [serverError, setServerError] = useState<Error | null>(null);
-  const [token, setToken] = useState(devToken());
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const dark = useDark();
+  const savedTimer = useRef(0);
+  const changed = typedIn(form, start).length > 0;
+  const id = me?.id;
+  useEffect(() => void (unsaved = id && changed ? { id, form, start } : null), [id, changed, form, start]);
 
   const set = (k: keyof Company) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    const next = { ...form, [k]: e.target.value };
-    unsaved = me ? { id: me.id, form: next, start } : null;
-    setForm(next);
-    setTyped(true);
+    const { value } = e.target;
+    setForm((f) => ({ ...f, [k]: value }));
+    setSaved(false);
   };
 
   /** An amount shows the way it was read as soon as its field is left. */
   const tidy = (k: "cash_on_hand" | "monthly_expenses") => () => setForm((f) => ({ ...f, [k]: tidied(f[k]) }));
 
-  async function save() {
-    if (saving) return;
+  /** True once it is saved. */
+  async function save(): Promise<boolean> {
+    if (saving) return false;
     setSaving(true);
     setError(null);
     try {
@@ -163,34 +180,102 @@ export default function Settings() {
       cache.clear();
       setMe({ ...updated, server: me?.server });
       // What someone typed while it was being saved stays, and the rest shows what the server has now.
-      setStart(formOf(updated));
-      setForm((now) => Object.fromEntries(Object.entries(formOf(updated)).map(([k, v]) => [k, now[k as keyof Company] === form[k as keyof Company] ? v : now[k as keyof Company]])) as Company);
-      unsaved = null;
-      setTyped(false);
+      const now = formOf(updated);
+      setStart(now);
+      setForm((typed) => Object.fromEntries(Object.entries(now).map(([k, v]) => [k, typed[k as keyof Company] === form[k as keyof Company] ? v : typed[k as keyof Company]])) as Company);
+      unsaved = null; // also when the founder went to another screen meanwhile
       setSaved(true);
       say("Saved");
       window.clearTimeout(savedTimer.current);
       savedTimer.current = window.setTimeout(() => setSaved(false), 1500);
+      return true;
     } catch (e) {
       setError(e as Error);
+      return false;
     } finally {
       setSaving(false);
     }
   }
+  return { form, set, tidy, save, saving, saved, changed, error };
+}
 
-  async function switchTo(change: () => Promise<void>) {
-    if (!(await mayReload())) return;
-    setSwitching(true);
-    setServerError(null);
-    try {
-      await change();
-      window.location.reload();
-    } catch (e) {
-      void allowReload(false);
-      setServerError(e as Error);
-      setSwitching(false);
-    }
-  }
+function CompanySection({ company: { form, set, tidy, save, saving, saved, changed, error } }: { company: ReturnType<typeof useCompanyForm> }) {
+  const fields = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      <div ref={fields} tabIndex={-1} className={cn(split, "gap-y-5 outline-none")}>
+        <div className="grid min-w-0 max-w-[720px] grid-cols-2 gap-x-4 gap-y-5">
+          <label className="text-xs text-subtle">
+            Your name
+            <input className={`${fieldClass} mt-1.5`} value={form.name} onChange={set("name")} />
+          </label>
+          <label className="text-xs text-subtle">
+            Company
+            <input className={`${fieldClass} mt-1.5`} value={form.company_name} onChange={set("company_name")} />
+          </label>
+          <label className="text-xs text-subtle">
+            Cash in the bank (USD)
+            <input id="cash_on_hand" className={`${fieldClass} mt-1.5`} value={form.cash_on_hand} onChange={set("cash_on_hand")} onBlur={tidy("cash_on_hand")} inputMode="decimal" />
+            <Reading text={form.cash_on_hand} />
+          </label>
+          <label className="text-xs text-subtle">
+            Monthly expenses (USD)
+            <input className={`${fieldClass} mt-1.5`} value={form.monthly_expenses} onChange={set("monthly_expenses")} onBlur={tidy("monthly_expenses")} inputMode="decimal" />
+            <Reading text={form.monthly_expenses} />
+            <span className="mt-1 block">Used until you link a bank. Without Stripe, take your monthly income off.</span>
+          </label>
+          <label className="col-span-2 text-xs text-subtle">
+            Investor emails
+            <input {...exact} className={`${fieldClass} mt-1.5`} value={form.investor_emails} onChange={set("investor_emails")} placeholder="dana@fund.vc, alex@angel.com" />
+          </label>
+          <label className="col-span-2 text-xs text-subtle">
+            GitHub repos to watch
+            <input {...exact} className={`${fieldClass} mt-1.5`} value={form.github_repos} onChange={set("github_repos")} placeholder="owner/repo, owner/repo" />
+          </label>
+        </div>
+        <label className="flex min-w-0 max-w-[720px] flex-col text-xs text-subtle">
+          How you write
+          <textarea
+            className={`${areaClass} mt-1.5 flex-1`}
+            rows={3}
+            value={form.voice_notes}
+            onChange={set("voice_notes")}
+            placeholder="Short and friendly. First names. No exclamation marks."
+          />
+        </label>
+      </div>
+      {(changed || saving || saved) && (
+        <div className="mt-5 flex h-8 items-center gap-3">
+          {(changed || saving) && (
+            <Button
+              variant="primary"
+              loading={saving}
+              onClick={(e) => {
+                const button = e.currentTarget;
+                // The button goes once everything is saved. The keyboard goes on from the fields.
+                void save().then((done) => done && document.activeElement === button && fields.current?.focus({ preventScroll: true }));
+              }}
+            >
+              Save
+            </Button>
+          )}
+          {saved && !changed ? <span className="text-sm text-good">Saved</span> : <span className="text-xs text-accent">{saving ? "Saving…" : "Not saved yet"}</span>}
+        </div>
+      )}
+      <ErrorNote error={error} className="mt-3" />
+    </>
+  );
+}
+
+function ServerSection() {
+  const local = usingLocal();
+  const demo = local && localServer().mode === "demo";
+  const { signOut } = useAuth();
+  const [server, setServer] = useKeptState("settings:server", local ? "" : apiUrl());
+  const [own, setOwn] = useKeptState("settings:own", !local);
+  const [token, setToken] = useKeptState("settings:token", devToken());
+  const { switching, switchTo, error } = useSwitch();
+  const account = localServer().account;
 
   const open = (mode: LocalMode) =>
     void switchTo(async () => {
@@ -206,172 +291,205 @@ export default function Settings() {
   }
 
   return (
-    <Page title="Settings" showTitle>
-      <Columns
-        side={
-          <>
-            <Section title="AI models" hint={me?.server?.ai_enabled ? undefined : "Off. Mail is sorted and replies are written with simple rules."}>
-              <Button onClick={() => navigate("/models")}>{me?.server?.ai_enabled ? "Choose models" : "Set up AI"}</Button>
-            </Section>
-
-            <Section title="Appearance">
-              <div role="group" aria-label="Theme" className="flex gap-2">
-                {[true, false].map((d) => (
-                  <button key={String(d)} type="button" aria-pressed={dark === d} onClick={() => setDark(d)} className={tabClass(dark === d)}>
-                    {d ? "Dark" : "Light"}
-                  </button>
-                ))}
-              </div>
-            </Section>
-
-            <AccessSection />
-
-            <Section title="Your data">
-              <YourData />
-            </Section>
-
-            <Section title="Setup">
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={() => navigate("/setup")}>Go through setup</Button>
-                {me?.server?.demo_mode && (
-                  <>
-                    <Button onClick={() => void switchTo(() => restartDemo(me, true))} disabled={switching}>
-                      Set up a new company
-                    </Button>
-                    <Button onClick={() => void switchTo(() => restartDemo(me, false))} disabled={switching}>
-                      Start the sample over
-                    </Button>
-                  </>
-                )}
-              </div>
-            </Section>
-
-            <Section id="settings-server" title="Server" hint={local ? "Runs on this computer while the app is open." : undefined}>
-              {localServer().available && (
-                <div className={`flex flex-wrap gap-2 ${own ? "mb-5" : ""}`}>
-                  {(demo || !local) && (
-                    <Button onClick={() => open("company")} disabled={switching}>
-                      {local ? "Open my company" : "Run my company on this computer"}
-                    </Button>
-                  )}
-                  {!demo && (
-                    <Button onClick={() => open("demo")} disabled={switching}>
-                      Open the sample company
-                    </Button>
-                  )}
-                  {!own && (
-                    <Button variant="ghost" onClick={() => setOwn(true)}>
-                      Use another server
-                    </Button>
-                  )}
-                </div>
-              )}
-              {own && (
-                <div className="grid gap-3">
-                  <label className="text-xs text-subtle">
-                    API address
-                    <input {...exact} className={`${fieldClass} mt-1.5`} value={server} onChange={(e) => setServer(e.target.value)} />
-                  </label>
-                  {!firebaseEnabled && (
-                    <label className="text-xs text-subtle">
-                      Access token (DEV_TOKEN on the server)
-                      <input {...exact} className={`${fieldClass} mt-1.5`} type="password" value={token} onChange={(e) => setToken(e.target.value)} />
-                    </label>
-                  )}
-                </div>
-              )}
-              <ErrorNote error={serverError} className="mt-3" />
-              <div className="mt-4 flex gap-2">
-                {own && (
-                  <Button onClick={saveServer} disabled={switching || !server.trim()}>
-                    Save and reconnect
-                  </Button>
-                )}
-                {firebaseEnabled && (
-                  <Button variant="ghost" onClick={() => void signOut()}>
-                    Sign out
-                  </Button>
-                )}
-              </div>
-            </Section>
-          </>
-        }
-      >
-        {local && !demo && (
-          <Section title="Account">
-            <div className="flex items-center gap-4">
-              <div className="min-w-0 flex-1 text-sm">
-                <div className="truncate text-fg">{localServer().account?.name || (localServer().account ? localServer().account?.email : "No account")}</div>
-                {localServer().account?.name && <div className="truncate text-xs text-subtle">{localServer().account?.email}</div>}
-              </div>
-              <Button onClick={() => void switchTo(leave)} disabled={switching}>
-                {localServer().account ? "Sign out" : "Sign in"}
-              </Button>
+    <>
+      {local && !demo && (
+        <Group title="Account">
+          <div className="flex items-center gap-4">
+            <div className="min-w-0 text-sm">
+              <div title={account?.name || account?.email} className="truncate text-fg">{account?.name || (account ? account.email : "No account")}</div>
+              {account?.name && <div title={account.email} className="truncate text-xs text-subtle">{account.email}</div>}
             </div>
-          </Section>
-        )}
-
-        <Section
-          title="Apps"
-          hint={
-            local
-              ? "Keys and sign-ins are saved in files on this computer. Programs you run can open them too."
-              : "Keys and sign-ins are kept on your own server."
-          }
-        >
-          <AppsSection />
-        </Section>
-
-        <Section title="Company">
-          <div className="grid grid-cols-2 gap-x-4 gap-y-5">
-            <label className="text-xs text-subtle">
-              Your name
-              <input className={`${fieldClass} mt-1.5`} value={form.name} onChange={set("name")} />
-            </label>
-            <label className="text-xs text-subtle">
-              Company
-              <input className={`${fieldClass} mt-1.5`} value={form.company_name} onChange={set("company_name")} />
-            </label>
-            <label className="text-xs text-subtle">
-              Cash in the bank (USD)
-              <input id="cash_on_hand" className={`${fieldClass} mt-1.5`} value={form.cash_on_hand} onChange={set("cash_on_hand")} onBlur={tidy("cash_on_hand")} inputMode="decimal" />
-              <Reading text={form.cash_on_hand} />
-            </label>
-            <label className="text-xs text-subtle">
-              Monthly expenses (USD)
-              <input className={`${fieldClass} mt-1.5`} value={form.monthly_expenses} onChange={set("monthly_expenses")} onBlur={tidy("monthly_expenses")} inputMode="decimal" />
-              <Reading text={form.monthly_expenses} />
-              <span className="mt-1 block">Used until you link a bank. Without Stripe, take your monthly income off.</span>
-            </label>
-            <label className="col-span-2 text-xs text-subtle">
-              Investor emails
-              <input {...exact} className={`${fieldClass} mt-1.5`} value={form.investor_emails} onChange={set("investor_emails")} placeholder="dana@fund.vc, alex@angel.com" />
-            </label>
-            <label className="col-span-2 text-xs text-subtle">
-              GitHub repos to watch
-              <input {...exact} className={`${fieldClass} mt-1.5`} value={form.github_repos} onChange={set("github_repos")} placeholder="owner/repo, owner/repo" />
-            </label>
-            <label className="col-span-2 text-xs text-subtle">
-              How you write
-              <textarea
-                className={`${areaClass} mt-1.5 block`}
-                rows={3}
-                value={form.voice_notes}
-                onChange={set("voice_notes")}
-                placeholder="Short and friendly. First names. No exclamation marks."
-              />
-            </label>
-          </div>
-          <div className="mt-4 flex items-center gap-3">
-            <Button variant="primary" onClick={save} loading={saving}>
-              Save
+            <Button onClick={() => void switchTo(leave)} disabled={switching}>
+              {account ? "Sign out" : "Sign in"}
             </Button>
-            {typed && <span className="text-xs text-accent">Not saved yet</span>}
-            {saved && <span className="text-sm text-good">Saved</span>}
           </div>
-          <ErrorNote error={error} className="mt-3" />
-        </Section>
-      </Columns>
+        </Group>
+      )}
+      <Group title={local ? "This computer" : "The server you use"}>
+        {local && <Hint>Your server runs on this computer while the app is open.</Hint>}
+        {localServer().available && (
+          <div className={`flex flex-wrap gap-2 ${own ? "mb-5" : ""}`}>
+            {(demo || !local) && (
+              <Button onClick={() => open("company")} disabled={switching}>
+                {local ? "Open my company" : "Run my company on this computer"}
+              </Button>
+            )}
+            {!demo && (
+              <Button onClick={() => open("demo")} disabled={switching}>
+                Open the sample company
+              </Button>
+            )}
+            {!own && (
+              <Button variant="ghost" onClick={() => setOwn(true)}>
+                Use another server
+              </Button>
+            )}
+          </div>
+        )}
+        {own && (
+          <div className="grid grid-cols-2 gap-x-4 gap-y-5">
+            <label className={cn("text-xs text-subtle", firebaseEnabled && "col-span-2")}>
+              API address
+              <input id="server-address" {...exact} className={`${fieldClass} mt-1.5`} value={server} onChange={(e) => setServer(e.target.value)} />
+            </label>
+            {!firebaseEnabled && (
+              <label className="text-xs text-subtle">
+                Access token (DEV_TOKEN on the server)
+                <input {...exact} className={`${fieldClass} mt-1.5`} type="password" value={token} onChange={(e) => setToken(e.target.value)} />
+              </label>
+            )}
+          </div>
+        )}
+        <ErrorNote error={error} className="mt-3" />
+        {(own || firebaseEnabled) && (
+          <div className="mt-5 flex gap-2">
+            {own && (
+              <Button onClick={saveServer} disabled={switching || !server.trim()}>
+                Save and reconnect
+              </Button>
+            )}
+            {firebaseEnabled && (
+              <Button variant="ghost" onClick={() => void signOut()}>
+                Sign out
+              </Button>
+            )}
+          </div>
+        )}
+      </Group>
+    </>
+  );
+}
+
+/** Goes to another company or server, which ends with a new page. */
+function useSwitch() {
+  const [switching, setSwitching] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  async function switchTo(change: () => Promise<void>) {
+    if (!(await mayReload())) return;
+    setSwitching(true);
+    setError(null);
+    try {
+      await change();
+      window.location.reload();
+    } catch (e) {
+      void allowReload(false);
+      setError(e as Error);
+      setSwitching(false);
+    }
+  }
+  return { switching, switchTo, error };
+}
+
+function DataSection() {
+  const { me } = useApp();
+  const navigate = useNavigate();
+  const { switching, switchTo, error } = useSwitch();
+  return (
+    <>
+      <YourData />
+      <Group title="Setup">
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => navigate("/setup")}>Go through setup</Button>
+          {me?.server?.demo_mode && (
+            <>
+              <Button onClick={() => void switchTo(() => restartDemo(me, true))} disabled={switching}>
+                Set up a new company
+              </Button>
+              <Button onClick={() => void switchTo(() => restartDemo(me, false))} disabled={switching}>
+                Start the sample over
+              </Button>
+            </>
+          )}
+        </div>
+        <ErrorNote error={error} className="mt-3" />
+      </Group>
+    </>
+  );
+}
+
+/** The sections on the left and the open one on the right. One that was opened stays as it was left, with what was typed in it. */
+export default function Settings() {
+  const { me } = useApp();
+  const [section, show] = useSection();
+  useOpenSettingsPart();
+  const dark = useDark();
+  const apps = useApps();
+  const company = useCompanyForm();
+  const [opened, setOpened] = useState<Section[]>([section]);
+  if (!opened.includes(section)) setOpened([...opened, section]);
+  const list = useRef<HTMLDivElement>(null);
+
+  const linked = apps.data?.apps.filter((a) => a.state === "linked").length;
+  /** What there is to say about each, at the end of its line. */
+  const about: Record<Section, string> = {
+    apps: linked === undefined ? "" : linked ? `${linked} linked` : "None linked",
+    company: company.changed ? "Not saved yet" : (me?.company_name ?? ""),
+    look: dark ? "Dark" : "Light",
+    data: me?.server?.demo_mode ? "Made up" : "",
+    server: usingLocal() ? "This computer" : apiUrl().replace(/^https?:\/\//, ""),
+  };
+
+  function open(id: Section) {
+    show(id);
+    list.current?.closest("main")?.scrollTo(0, 0);
+  }
+
+  function onKey(e: React.KeyboardEvent) {
+    const at = SECTIONS.findIndex((s) => s.id === section);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: SECTIONS.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const { id } = SECTIONS[(to + SECTIONS.length) % SECTIONS.length];
+    open(id);
+    document.getElementById(`settings-tab-${id}`)?.focus();
+  }
+
+  const body: Record<Section, React.ReactNode> = {
+    apps: <AppsSection apps={apps} />,
+    company: <CompanySection company={company} />,
+    look: <LookSection />,
+    data: <div className="max-w-[720px]"><DataSection /></div>,
+    server: <div className="max-w-[720px]"><ServerSection /></div>,
+  };
+
+  return (
+    <Page title="Settings" showTitle>
+      {/* The bottom of the pane is 24px from the bottom of the window, so a short section has nothing to scroll. */}
+      <div className="-mb-4 grid grid-cols-[clamp(300px,32.6%,420px)_minmax(0,1fr)] items-start gap-4">
+        <div ref={list} role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={onKey} className="sticky top-2 grid gap-0.5">
+          {SECTIONS.map(({ id, name }) => {
+            const on = id === section;
+            return (
+              <button
+                key={id}
+                id={`settings-tab-${id}`}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                aria-controls={`settings-${id}`}
+                tabIndex={on ? 0 : -1}
+                onClick={() => open(id)}
+                data-row-press=""
+                className={cn("press-fill flex h-9 items-center gap-4 rounded-[10px] px-3 text-left text-sm transition-colors -outline-offset-2", on ? "bg-base-3 text-fg" : "row-hover text-muted")}
+              >
+                <span className="shrink-0 font-medium">{name}</span>
+                <span title={about[id]} className={cn("ml-auto truncate text-xs", id === "company" && company.changed ? "text-accent" : "text-subtle")}>
+                  {about[id]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="min-w-0">
+          {SECTIONS.filter(({ id }) => id === section || opened.includes(id)).map(({ id, name }) => (
+            <section key={id} id={`settings-${id}`} role="tabpanel" tabIndex={-1} aria-labelledby={`settings-tab-${id}`} hidden={id !== section} className="outline-none">
+              <Card title={name} className="min-h-[calc(100vh-120px)]">
+                {body[id]}
+              </Card>
+            </section>
+          ))}
+        </div>
+      </div>
     </Page>
   );
 }

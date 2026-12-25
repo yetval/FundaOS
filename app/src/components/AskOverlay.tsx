@@ -82,12 +82,10 @@ export default function AskOverlay() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8, transition: CLOSE }}
             transition={OPEN}
-            className="fixed left-1/2 top-24 z-50 flex max-h-[calc(100vh-8rem)] w-[640px] max-w-[92vw] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-base-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
+            className="fixed left-1/2 top-24 z-50 flex max-h-[calc(100vh-8rem)] min-h-[min(492px,calc(100vh-8rem))] w-[640px] max-w-[92vw] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-base-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
           >
-            <div className="flex shrink-0 items-center gap-1 pb-1 pl-5 pr-3 pt-3">
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium text-fg">Ask about the business</div>
-              </div>
+            <div className="flex h-13 shrink-0 items-center gap-1 pl-5 pr-3.5">
+              <div className="min-w-0 flex-1 text-sm font-medium text-fg">Ask about the business</div>
               {chat.length > 0 && (
                 <IconButton label="New conversation" onClick={resetChat}>
                   <RotateCcw className="h-4 w-4" />
@@ -98,7 +96,7 @@ export default function AskOverlay() {
               </IconButton>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 pt-2">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
               {chat.length === 0 && (
                 <div>
                   {!aiOn && <p className="mb-3 text-sm text-muted">{needsKey("Other questions")}</p>}
@@ -163,7 +161,7 @@ export default function AskOverlay() {
               <div ref={bottomRef} />
             </div>
 
-            <div className="shrink-0 p-3 pt-0">
+            <div className="shrink-0 px-5 pb-5">
               <div className="flex items-end gap-2 rounded-lg border border-edge px-3 py-2 focus-within:border-[rgb(var(--accent))]">
                 <textarea
                   ref={inputRef}
