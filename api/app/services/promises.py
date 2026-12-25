@@ -97,10 +97,12 @@ async def fix_news(db: AsyncSession, user: User, e: Email, news: str, commits: l
             await db.rollback()
             raise claims.Taken((await claims.holding(db, user_id, [key])).get(key))
         p = await open_for(db, e)
+        mine = delete(FixClaim).where(FixClaim.user_id == user_id, FixClaim.claim_id == claims.id_of(holder or "", e.id))
         if news in ("started", "ready"):
             if p is None:
                 if news == "ready" and (await db.execute(select(Promise.id).where(_about(e)).limit(1))).first():
-                    return await db.commit()  # dropped, or told in another window
+                    await db.execute(mine)  # dropped, or told in another window, so nobody waits for it
+                    return await db.commit()
                 p = await _start(db, user, e)
             p.fix_email_id = e.id
             p.fix_started_at = p.fix_started_at or _now()
@@ -111,8 +113,10 @@ async def fix_news(db: AsyncSession, user: User, e: Email, news: str, commits: l
         same = select(Promise).where(Promise.user_id == user.id, OPEN, Promise.fix_email_id == e.id)
         for each in {x.id or 0: x for x in [*(await db.execute(same)).scalars(), *([p] if p else [])]}.values():
             await _hear(db, each, news, commits, files)
-        if news == "stopped" and holder and not (p and p.commits):
-            await db.execute(delete(FixClaim).where(FixClaim.user_id == user.id, FixClaim.claim_id == claims.id_of(holder, e.id)))
+        if news == "stopped" and not (p and p.commits):
+            await db.execute(mine)
+        elif news == "ready" and p and p.shipped_at:
+            await claims.settle(db, p)
         await db.commit()
 
 

@@ -168,6 +168,17 @@ def test_changes_that_wait_for_an_answer_do_not_lapse(take, news, add, do, sent)
     take(i, B)
 
 
+def test_late_news_about_a_bug_that_is_over_keeps_nothing_claimed(take, news, add, do, sent):  # noqa: F811
+    for over in ({"dropped": True}, {"shipped": True}):
+        i = add()
+        do.reply(i)
+        take(i)
+        news(i, "started")
+        do.change(next(p["id"] for p in do.rows() if p["email"]["id"] == i), **over)
+        news(i, "ready", files=1)  # the agent was still open, and is closed now
+        take(i, B)
+
+
 def test_two_customers_wait_for_one_fix(take, news, add, do, sent):  # noqa: F811
     first, second = add(), add(subject="Export broken", from_name="Ana", from_email="ana@o.app")
     mine = take(first, issue=ISSUE)
