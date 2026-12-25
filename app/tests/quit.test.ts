@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { beforeQuitting, heldBack, keepsMenu, mayReload, running } from "../src/lib/quit.ts";
+import { beforeQuitting, heldBack, keepsMenu, mayReload, onTheWay, running } from "../src/lib/quit.ts";
 
 test("the question before quitting says how many terminals it stops", () => {
   assert.equal(running(1), "A terminal is still working. Quitting stops it.");
@@ -28,7 +28,12 @@ test("the question before quitting names who a held reply is for", () => {
   assert.equal(heldBack(["Priya", "Dana", "Tom"]), "Your replies to Priya, Dana and Tom haven't gone out yet.");
 });
 
+test("a reply that is on its way isn't called one that can be taken back", () => {
+  assert.equal(onTheWay(["Priya"]), "Your reply to Priya is being sent right now.");
+  assert.equal(onTheWay(["Priya", "Dana"]), "Your replies to Priya and Dana are being sent right now.");
+});
+
 test("opening another company asks nothing when no reply is held", async () => {
-  beforeQuitting({ held: () => [], send: async () => true, drop: () => undefined }, () => undefined);
+  beforeQuitting({ held: () => [], going: () => [], send: async () => true, drop: () => true, pause: () => undefined, resume: () => undefined }, () => () => undefined);
   assert.equal(await mayReload(), true);
 });

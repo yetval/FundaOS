@@ -4,7 +4,7 @@ import { sendProblem } from "./drafts";
 import { dropDraft, keepEmail, peekEmail, refreshMail, replaced, setAway, takeOut } from "./inbox";
 import { dismiss, notify } from "./notices";
 import { onBack } from "./online";
-import { createOutbox, type News, type Outgoing } from "./outbox";
+import { createOutbox, type Going, type News, type Outgoing } from "./outbox";
 import { loadPromises } from "./promiseStore";
 import { place } from "./place";
 import { beforeQuitting } from "./quit";
@@ -134,7 +134,11 @@ const outbox = createOutbox({
 });
 
 // Quitting would leave these behind until the app is opened again.
-beforeQuitting({ held: () => outbox.all().map((o) => o.name), send: () => outbox.sendNow(), drop: () => outbox.takeBack() }, outbox.subscribe);
+const names = (going: Going) => outbox.all().filter((o) => o.going === going).map((o) => o.name);
+beforeQuitting(
+  { held: () => names("held"), going: () => names("sending"), send: () => outbox.sendNow(), drop: () => outbox.takeBack(), pause: outbox.pause, resume: outbox.resume },
+  outbox.subscribe,
+);
 
 /** Sends a reply once the time to undo it has passed. False when it is on its way already. */
 export const sendReply = outbox.send;
