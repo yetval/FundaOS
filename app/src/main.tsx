@@ -33,10 +33,6 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./index.css";
 
-if (localStorage.getItem("fundaos.theme") === "light") {
-  document.documentElement.classList.remove("dark");
-}
-
 function Center({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-full items-center justify-center bg-base px-6">
@@ -44,6 +40,15 @@ function Center({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
+/** Says that the app is opening, but only once that takes a while. Most of the time the first screen is there before. */
+const opening = (title: string) => (
+  <Center>
+    <div className="appear" style={{ animationDelay: "400ms" }}>
+      <StatusPanel loading title={title} />
+    </div>
+  </Center>
+);
 
 /** In place of one screen, with the top bar still there, or of the whole window. */
 const broken = (error: Error, retry: () => void) => (
@@ -128,11 +133,7 @@ function Boot() {
   }, [error]);
 
   if (!auth.ready) {
-    return (
-      <Center>
-        <StatusPanel loading title="Starting FundaOS" />
-      </Center>
-    );
+    return opening("Starting FundaOS");
   }
   if (!inside) return <SignIn onDemo={() => setDemo(true)} />;
   if (chosen === false) return <Welcome onReady={() => setAttempt((a) => a + 1)} />;
@@ -214,11 +215,7 @@ function Boot() {
     );
   }
   if (!me) {
-    return (
-      <Center>
-        <StatusPanel loading title="Loading your workspace" />
-      </Center>
-    );
+    return opening("Loading your workspace");
   }
   return (
     <AppProvider initialMe={me}>

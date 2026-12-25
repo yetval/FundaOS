@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-/* Dark or light. Settings and ⌘K both change it, so it is kept in one place. main.tsx sets it when the app opens. */
+/* Dark or light. Settings and ⌘K both change it, so it is kept in one place. public/theme.js sets it when the app opens. */
 
 const listeners = new Set<() => void>();
 
