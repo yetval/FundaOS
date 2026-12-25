@@ -97,7 +97,7 @@ export function LineRow({ label, title, onOpen, children }: { label: ReactNode; 
   const Line = onOpen ? "button" : "div";
   return (
     <li className={measure}>
-      <Line onClick={onOpen} title={title} data-row="line" data-row-press="" className={cn("grid h-8 w-[calc(100%+1.5rem)] grid-cols-[208px_minmax(0,1fr)] items-center text-sm", bleed, onOpen && pressed)}>
+      <Line onClick={onOpen} title={title} data-row="line" data-row-press="" className={cn("grid h-8 w-[calc(100%+1.5rem)] grid-cols-[minmax(0,208px)_minmax(0,1fr)] items-center text-sm", bleed, onOpen && pressed)}>
         <span title={whole(label)} className="truncate pr-3 text-muted">{label}</span>
         <span className="flex min-w-0 items-center gap-1 text-subtle">
           <span title={whole(children)} className="truncate">{children}</span>
@@ -157,25 +157,61 @@ export const Tiles = ({ children }: { children: ReactNode }) => (
  * Something that needs the founder today: what it is, the facts about it, and what to do. The facts that change the
  * decision come first, such as who is on it already. They go on to a second line when they have to, so none is hidden.
  */
-export function DecisionRow({ title, facts, more, onOpen, onHover, children }: { title: ReactNode; facts: string[]; more?: string; onOpen?: () => void; onHover?: () => void; children?: ReactNode }) {
+export function DecisionRow({
+  title,
+  facts,
+  stage,
+  more,
+  shy,
+  onOpen,
+  onHover,
+  children,
+}: {
+  title: ReactNode;
+  facts: string[];
+  /** The one of the facts that says where it stands. A little brighter than the others. */
+  stage?: string;
+  /** Everything about it, for the tooltip. */
+  more?: string;
+  /** An `IconButton` that shows when the pointer or the keyboard is on the row. */
+  shy?: ReactNode;
+  onOpen?: () => void;
+  onHover?: () => void;
+  children?: ReactNode;
+}) {
   const Text = onOpen ? "button" : "div";
   return (
-    <li data-row="decision" onMouseEnter={onHover} className={cn("group/row flex min-h-14 max-w-[904px] items-center gap-4", bleed, onOpen && "row-hover")}>
+    <li data-row="decision" onMouseEnter={onHover} className={cn("group/row relative flex min-h-14 max-w-[904px] items-center gap-4", bleed, (onOpen || shy) && "row-hover")}>
       <Text onClick={onOpen} data-row-press="" className="min-w-0 flex-1 self-stretch py-1.5 text-left -outline-offset-2">
         <span title={whole(title)} className="block truncate text-base font-medium text-fg">
           {title}
         </span>
         <span className="tabular block text-xs text-subtle" title={more}>
-          {facts.join(" · ")}
+          {/* A line breaks between two facts, not in the middle of one. */}
+          {facts.map((fact, i) => (
+            <span key={i} className={cn("inline-block max-w-full whitespace-pre-wrap [overflow-wrap:anywhere]", fact === stage && "text-muted")}>
+              {fact}
+              {i < facts.length - 1 && " · "}
+            </span>
+          ))}
         </span>
       </Text>
-      {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
+      {(children || shy) && (
+        <div className="relative flex shrink-0 items-center gap-2">
+          {shy && (
+            <span data-shy="" className="absolute right-full top-1/2 mr-1 -translate-y-1/2 rounded-lg bg-base-2 opacity-0 focus-within:opacity-100 group-hover/row:opacity-100">
+              {shy}
+            </span>
+          )}
+          {children}
+        </div>
+      )}
     </li>
   );
 }
 
-/** An email in a list. `extra` is a line under it, for what is going on with it. */
-export function MailRow({ name, time, subject, preview, extra, on, onOpen, onHover }: { name: string; time: ReactNode; subject: string; preview: ReactNode; extra?: ReactNode; on: boolean; onOpen: () => void; onHover?: () => void }) {
+/** An email in a list. `mine` is for what the founder wrote. `extra` is a line under it, for what is going on with it. */
+export function MailRow({ name, time, subject, preview, mine = false, extra, on, onOpen, onHover }: { name: string; time: ReactNode; subject: string; preview: string; mine?: boolean; extra?: ReactNode; on: boolean; onOpen: () => void; onHover?: () => void }) {
   return (
     <button
       type="button"
@@ -186,7 +222,7 @@ export function MailRow({ name, time, subject, preview, extra, on, onOpen, onHov
       className={cn("press-fill block min-h-[76px] w-full rounded-[10px] px-3 py-[9px] text-left -outline-offset-2 transition-colors", on ? "bg-base-3" : "row-hover")}
     >
       <span className="flex items-center gap-2 text-sm">
-        <span dir="auto" className="min-w-0 flex-1 truncate font-medium text-fg">
+        <span dir="auto" title={name} className="min-w-0 flex-1 truncate font-medium text-fg">
           {name}
         </span>
         <span className="shrink-0 text-2xs text-subtle">{time}</span>
@@ -194,8 +230,14 @@ export function MailRow({ name, time, subject, preview, extra, on, onOpen, onHov
       <span dir="auto" title={subject} className="block truncate text-sm text-muted">
         {subject}
       </span>
-      <span title={whole(preview)} className="block truncate text-xs text-subtle">
-        {preview}
+      <span dir={mine ? undefined : "auto"} title={preview} className="block truncate text-xs text-subtle">
+        {mine ? (
+          <>
+            You: <bdi>{preview}</bdi>
+          </>
+        ) : (
+          preview
+        )}
       </span>
       {extra && <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted">{extra}</span>}
     </button>
@@ -239,10 +281,22 @@ export function Skeleton({ row, count = 3, mark = false, label = "Loading" }: { 
           {text(100)}
         </div>
       );
-    if (row === "decision" || row === "mail")
+    if (row === "decision")
       return (
-        <div key={i} className={cn("flex items-center", row === "mail" ? "h-[76px]" : "h-14")}>
+        <div key={i} className="flex h-14 items-center">
           {text(80)}
+        </div>
+      );
+    // Its three lines, with the time at the end of the first.
+    if (row === "mail")
+      return (
+        <div key={i} className="space-y-[9px] px-3 py-[13px]">
+          <div className="flex h-3 items-center justify-between">
+            <Bone className="h-2.5" style={{ width: `${a / 2}%` }} />
+            <Bone className="h-2.5 w-10" />
+          </div>
+          <Bone className="h-2.5" style={{ width: `${a}%` }} />
+          <Bone className="h-2.5" style={{ width: `${b + 25}%` }} />
         </div>
       );
     if (row === "figure")

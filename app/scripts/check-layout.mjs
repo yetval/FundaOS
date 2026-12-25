@@ -6,6 +6,8 @@
  *
  * Run it by hand against the sample company. It uses the Chrome that is installed, without a window and with an empty
  * profile of its own. Set CHROME to the program when it isn't found. It switches between the three views and puts yours back.
+ * For the fix beside an email the page takes this for the desktop app. Nothing is started on the computer, and the fix is
+ * closed again with nothing changed.
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -24,12 +26,52 @@ const only = option("only").split(",").filter(Boolean);
 const shots = option("shots");
 const HEIGHTS = { 1024: 680, 1360: 860, 1728: 1000 };
 
-/** A screen, the view it is seen in, and the parts that aren't built on the shared components yet. */
+/** Presses the first button with these words, or fits this selector, once it is there. */
+const press = (what) => `(async () => {
+  for (let i = 0; i < 100; i++) {
+    const found = ${JSON.stringify(what)}.startsWith("[") ? document.querySelector(${JSON.stringify(what)}) : [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(what)}));
+    if (found && !found.disabled && !found.ariaDisabled) return found.click(), new Promise((done) => setTimeout(() => done(true), 900));
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  throw new Error("Nothing to press: " + ${JSON.stringify(what)});
+})()`;
+const FIRST_EMAIL = press("[id^=email-] button");
+const FOLDER = `(() => { const f = document.getElementById("fix-folder"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(f, "~/sample"); f.dispatchEvent(new Event("input", { bubbles: true })); return new Promise((done) => setTimeout(done, 900)); })()`;
+
+/** Runs in the page before it loads. It answers like the desktop app would, and nothing runs on the computer. */
+function desktop() {
+  let n = 0;
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+    transformCallback: (run) => ((window[`_${++n}`] = run), n),
+    unregisterCallback: (id) => delete window[`_${id}`],
+    convertFileSrc: (path) => path,
+    invoke: async (command, args) =>
+      ({
+        tools_installed: { programs: ["claude", "codex"], skills: [], shared: [] },
+        repo_look: { path: args?.cwd, kind: "ready" },
+        repo_head: "abc123",
+        repo_work: { commits: [], open: [] },
+        repo_changes: { commits: [], files: [], diff: "" },
+        repo_picked: { commits: [], files: [], diff: "" },
+        pty_spawn: 7,
+        "plugin:event|listen": 1,
+      })[command] ?? null,
+  };
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+}
+
+/**
+ * A screen, the view it is seen in, and the parts that aren't built on the shared components yet. `steps` are done there
+ * before it is measured, and `after` puts things back.
+ */
 const SCREENS = [
   { name: "home", path: "", role: "ceo" },
   { name: "home-engineer", path: "", role: "engineer" },
   { name: "home-gtm", path: "", role: "gtm" },
-  { name: "inbox", path: "inbox", later: ["controls", "titles", "tooltips"] },
+  { name: "inbox", path: "inbox" },
+  { name: "inbox-email", path: "inbox", steps: [FIRST_EMAIL] },
+  { name: "inbox-fix", path: "inbox", desktop: true, steps: [FIRST_EMAIL, press("Fix with AI"), FOLDER, press("Start")], after: [press("[aria-label='Close the fix']"), press("Stop")] },
   { name: "runway", path: "runway" },
   { name: "investors", path: "raise" },
   { name: "update", path: "updates?new=1" }, // writes a draft, which the next one replaces
@@ -130,8 +172,12 @@ function measure() {
     const cutOff = (s.textOverflow === "ellipsis" && e.scrollWidth > e.clientWidth + 1) || (s.webkitLineClamp !== "none" && e.scrollHeight > e.clientHeight + 2);
     return cutOff && !e.closest("[title]") && !e.matches("select, input, option");
   }).map(name);
+  // The reply is in view as one piece, from its first line to Send.
+  const reply = document.querySelector("[data-reply-card]");
+  const pane = reply && box(reply.closest("[data-pane]"));
+  const halfReply = Boolean(reply) && (box(reply).top < pane.top + 44 || box(reply).bottom > pane.bottom);
   const wide = main.scrollWidth > main.clientWidth + 1 ? main.scrollWidth - main.clientWidth : 0;
-  return { first: Math.round(first * 10) / 10, left: Math.round(left * 10) / 10, right: Math.round(right * 10) / 10, heights, small, titles, holes, lists, alone, cut, silent, wide, h1: document.querySelectorAll("main h1").length };
+  return { first: Math.round(first * 10) / 10, left: Math.round(left * 10) / 10, right: Math.round(right * 10) / 10, heights, small, titles, holes, lists, alone, cut, silent, halfReply, wide, h1: document.querySelectorAll("main h1").length };
 }
 
 /** Runs in the page after measure(). Puts a very long name and subject in every row and title, and looks at what gives. */
@@ -254,10 +300,12 @@ try {
     const edges = [Math.max(32, (width - 8 - 1760) / 2), 0];
     edges[1] = width - 8 - edges[0];
     console.log(`\n${width} wide. Edges should be ${edges.join(" and ")}.`);
-    for (const { name, path, role, later = [] } of SCREENS) {
+    for (const { name, path, role, later = [], desktop: app, steps = [], after = [] } of SCREENS) {
+      const boot = app && (await send("Page.addScriptToEvaluateOnNewDocument", { source: `(${desktop})()` })).result.identifier;
       await open(path);
       await view(role ?? before);
       if (path) await open(path);
+      for (const step of steps) await run(step);
       const m = await run(`(${measure})()`);
       const long = await run(`(${stretch})()`);
       const odd = Object.entries(m.heights).filter(([h]) => !CONTROLS.includes(Number(h)));
@@ -275,6 +323,7 @@ try {
         m.alone.length && `alone on a line: ${m.alone.join(", ")}`,
         m.silent.length && !later.includes("tooltips") && `cut without a tooltip: ${[...new Set(m.silent)].join(", ")}`,
         long.length && `with long text, ${long.join(", ")}`,
+        m.halfReply && "the reply is cut",
         m.wide && `${m.wide} too wide`,
         m.h1 !== 1 && `${m.h1} main headings`,
       ].filter(Boolean);
@@ -288,6 +337,8 @@ try {
         const { result } = await send("Page.captureScreenshot", { format: "png" });
         writeFileSync(join(shots, `${name}-${width}.png`), Buffer.from(result.data, "base64"));
       }
+      for (const step of after) await run(step);
+      if (boot) await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: boot });
     }
   }
 } finally {
