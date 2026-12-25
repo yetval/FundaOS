@@ -4,6 +4,8 @@ mod quit;
 mod repo;
 mod server;
 mod tools;
+#[cfg(target_os = "macos")]
+mod zoom;
 
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, Url, Wry};
@@ -101,6 +103,7 @@ pub fn run() {
     });
   #[cfg(target_os = "macos")]
   let builder = builder.menu(quit::menu).on_menu_event(|app, event| {
+    zoom::chosen(app, event.id().as_ref());
     if event.id() == "quit" && quit::may_quit(app) {
       app.exit(0);
     }

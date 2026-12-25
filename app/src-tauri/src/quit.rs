@@ -69,6 +69,7 @@ pub fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     let name = &app.package_info().name;
     own.append(&MenuItem::with_id(app, "quit", format!("Quit {name}"), true, Some("CmdOrCtrl+Q"))?)?;
   }
+  crate::zoom::add_to(app, &menu)?;
   Ok(menu)
 }
 
