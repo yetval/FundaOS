@@ -56,12 +56,11 @@ export default function Models() {
             </div>
           </Card>
         }
-        extraUnder="main"
-        extra={companies}
       >
         <Card title="Who does what" note="They get text from your mail and accounts.">
           <ModelPicker state={state} change={change} />
         </Card>
+        {companies}
       </Columns>
     </Page>
   );

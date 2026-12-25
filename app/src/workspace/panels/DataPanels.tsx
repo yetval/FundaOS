@@ -159,7 +159,7 @@ export function RunwayPanel() {
       <button
         onClick={() => navigate("/runway", { state: { hires, cost } })}
         title="Open Runway"
-        className="press-fill -my-0.5 -ml-1.5 flex h-7 w-fit items-center gap-0.5 rounded-lg px-1.5 text-sm text-muted transition-colors hover:bg-base-3 hover:text-fg"
+        className="press-fill -my-0.5 -ml-1.5 flex min-h-7 w-fit items-center gap-0.5 rounded-lg px-1.5 text-left text-sm text-muted transition-colors hover:bg-base-3 hover:text-fg"
       >
         {untilText(tried, today)}
         <ChevronRight className="h-3.5 w-3.5" aria-hidden />

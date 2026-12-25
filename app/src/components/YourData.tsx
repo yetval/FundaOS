@@ -5,7 +5,8 @@ import * as cache from "../lib/cache";
 import { useAsync } from "../lib/useAsync";
 import { apiUrl, deskKey, localServer, saveKeys, usingLocal, type ServerKey } from "../lib/server";
 import { saver } from "../workspace/saver";
-import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
+import { Skeleton } from "./rows";
+import { Button, ErrorNote, fieldClass } from "./ui";
 
 const KEY_OF: Record<ServerKey, string> = {
   ANTHROPIC_API_KEY: "Anthropic",
@@ -43,7 +44,7 @@ export default function YourData() {
     void linked.reload();
   }, [lost]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!d) return stored.error ? <ErrorNote error={stored.error} action={{ label: "Try again", run: () => void stored.reload() }} /> : <Spinner />;
+  if (!d) return stored.error ? <ErrorNote error={stored.error} action={{ label: "Try again", run: () => void stored.reload() }} /> : <Skeleton row="line" label="Loading what is stored" />;
 
   const keysHere = local ? localServer().keys : [];
   const access = [...new Set([...d.access, ...keysHere.map((k) => KEY_OF[k])])].sort();

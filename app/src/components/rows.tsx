@@ -20,7 +20,7 @@ const pressed = "press-fill row-hover text-left -outline-offset-2";
 /**
  * Someone or something, what is known about it, and one thing to do: an investor, an app, an AI company, a post.
  * `name` is a column of its own, or takes the middle too with `nameWidth="fill"`. Give every row of a list the same
- * columns: `value={null}` keeps an empty one.
+ * columns: `value={null}` keeps an empty one. With a name column and a control it needs the wide column of a screen.
  */
 export function EntityRow({
   mark,
@@ -60,7 +60,7 @@ export function EntityRow({
   className?: string;
 }) {
   const fill = nameWidth === "fill";
-  const columns = [fill ? "minmax(0,1fr)" : `minmax(${nameWidth + (mark ? 44 : 0)}px,25%) minmax(0,1fr)`, value !== undefined && "88px", control !== undefined && `${controlWidth}px`].filter(Boolean).join(" ");
+  const columns = [fill ? "minmax(0,1fr)" : `${nameWidth + (mark ? 44 : 0)}px minmax(0,1fr)`, value !== undefined && "88px", control !== undefined && `${controlWidth}px`].filter(Boolean).join(" ");
   const extra = shy && (
     <span data-shy="" className="absolute right-0 top-1/2 -translate-y-1/2 rounded-lg bg-base-2 opacity-0 focus-within:opacity-100 group-hover/entity:opacity-100">
       {shy}

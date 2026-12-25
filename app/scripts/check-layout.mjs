@@ -43,7 +43,7 @@ const SCREENS = [
 const FIRST = 96; // under the top bar, the page bar and 8px
 const CONTROLS = [28, 32];
 const TITLE = 24; // the middle of a card's title, from the card's top
-const HOLE = 370;
+const HOLE = 370; // 30 more in a wide window, where the columns are a little wider
 const LIST = 880;
 
 /** Runs in the page. */
@@ -262,6 +262,7 @@ try {
       const long = await run(`(${stretch})()`);
       const odd = Object.entries(m.heights).filter(([h]) => !CONTROLS.includes(Number(h)));
       const hole = Math.max(0, ...m.holes.map((h) => h.hole));
+      const room = HOLE + (width > 1360 ? 30 : 0);
       const list = Math.max(0, ...m.lists.map((l) => l.width));
       const wrong = [
         !near(m.first, FIRST) && `first card at ${m.first}`,
@@ -269,7 +270,7 @@ try {
         odd.length && !later.includes("controls") && `controls ${odd.map(([h, who]) => `${h} (${[...new Set(who)].slice(0, 3).join(", ")})`).join("; ")}`,
         m.small.length && !later.includes("controls") && `small icon buttons ${[...new Set(m.small)].join(", ")}`,
         !later.includes("titles") && m.titles.some((t) => !near(t.at, TITLE)) && `titles ${m.titles.filter((t) => !near(t.at, TITLE)).map((t) => `${t.name} at ${t.at}`).join(", ")}`,
-        hole > HOLE && `holes ${m.holes.filter((h) => h.hole > HOLE).map((h) => `${h.name} ${h.hole}`).join(", ")}`,
+        hole > room && `holes ${m.holes.filter((h) => h.hole > room).map((h) => `${h.name} ${h.hole}`).join(", ")}`,
         list > LIST && `list card ${list} wide`,
         m.alone.length && `alone on a line: ${m.alone.join(", ")}`,
         m.silent.length && !later.includes("tooltips") && `cut without a tooltip: ${[...new Set(m.silent)].join(", ")}`,

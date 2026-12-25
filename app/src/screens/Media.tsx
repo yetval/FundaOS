@@ -459,7 +459,7 @@ function AccountsCard({ page, accounts, error, reload }: { page: MediaPage; acco
       <Card title="Your accounts">
         <div className="mb-4 flex flex-wrap gap-1.5">
           {page.networks.map((n) => (
-            <AppMark key={n.id} app={n} />
+            <AppMark key={n.id} app={n} className="h-7 w-7" />
           ))}
         </div>
         <p className="mb-4 text-sm leading-relaxed text-muted">
