@@ -235,9 +235,9 @@ async def save_workspace(ws: Workspace, user: User = Depends(current_user), db: 
         if _chars(p.config) > MAX_PANEL_CONFIG_CHARS:
             raise HTTPException(status_code=422, detail=f'The card "{p.title or p.type}" is too long to save. Shorten it.')
     if ws.role and ws.role != (user.role or "ceo"):
-        raise HTTPException(status_code=409, detail="Another view is open now, so these boards weren't saved. Reload the app.")
+        raise HTTPException(status_code=409, detail="Another view was opened in another window, so this change isn't saved yet.")
     if ws.known and (user.workspace or {}).get("rev") not in ws.known:
-        raise HTTPException(status_code=409, detail="These boards were changed in another window, so this change wasn't saved. Reload to see them.")
+        raise HTTPException(status_code=409, detail="These boards were changed in another window, so this change isn't saved yet.")
     data = ws.model_dump(exclude={"role", "known"})
     for board in (data, *data["boards"]):
         known = {p["id"] for p in board["panels"]}

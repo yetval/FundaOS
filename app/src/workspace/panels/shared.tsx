@@ -75,7 +75,8 @@ const briefChanged = (fn: () => void) => cache.subscribe("brief", fn);
 export function SetUp({ to, action, children }: { to: string; action: string; children: ReactNode }) {
   const navigate = useNavigate();
   const withBrief = useOnBoard().has("brief");
-  const asked = useSyncExternalStore(briefChanged, () => Boolean(cache.peek<Brief>("brief")?.items.some((i) => i.kind === "connect" && settingsLink(i.ref_id as SettingsPart) === to)));
+  // While the brief is on its way too, or a button would show for a moment.
+  const asked = useSyncExternalStore(briefChanged, () => cache.peek<Brief>("brief")?.items.some((i) => i.kind === "connect" && settingsLink(i.ref_id as SettingsPart) === to) ?? true);
   if (withBrief && asked)
     return (
       <button type="button" onClick={() => navigate(to)} className="hit mx-6 block text-left text-sm text-subtle hover:text-fg">
