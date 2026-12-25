@@ -6,6 +6,7 @@ import json
 import secrets as random
 import socket
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import replace
@@ -480,6 +481,7 @@ def test_slack_and_hubspot_are_asked_the_way_their_docs_say(client, company, mon
         client.delete(f"/apps/{name}", headers=AUTH)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the app only offers this sign-in on a Mac or Linux, where there is a sh")
 @pytest.mark.parametrize("before", ["work\n", None, "fundaos"])
 def test_the_claude_sign_in_leaves_other_claude_tools_alone(tmp_path, before):
     """`ant auth login --profile` makes that profile the one every Claude tool on the computer uses."""
