@@ -45,8 +45,10 @@ async def _inbox_and_brief_loop() -> None:
         await asyncio.to_thread(backup.make)  # the app can stay open for weeks
         try:
             async with SessionLocal() as db:
-                users = (await db.execute(select(User))).scalars().all()
-                for user in users:
+                for id in (await db.execute(select(User.id))).scalars().all():
+                    user = await db.get(User, id, populate_existing=True)
+                    if user is None:  # deleted meanwhile
+                        continue
                     await setup.use(db, user)
                     status = await connection_status(user.id)
                     if status["gmail"]["connected"]:
@@ -60,6 +62,7 @@ async def _inbox_and_brief_loop() -> None:
                         except Exception as exc:
                             print(f"[worker] inbox sync failed for a user: {exc.__class__.__name__}")
                             await db.rollback()
+                            await db.refresh(user)  # forgotten with the rollback, and the brief needs it
                     if user.onboarded and _brief_is_due(user, settings.brief_hour_utc):
                         try:
                             await brief.today(db, user, user.tz_offset or 0)
