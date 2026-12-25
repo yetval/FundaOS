@@ -163,7 +163,7 @@ export function RunwayPanel() {
         {untilText(tried, today)}
         <ChevronRight className="h-3.5 w-3.5" aria-hidden />
       </button>
-      <div className="tabular mb-4 text-xs text-subtle">{planned && `${planLabel(plan, today)}: ${forecastText(planned)}`}</div>
+      <div className="tabular mb-4 text-xs text-subtle">{planned && `${planLabel(plan, today, now)}: ${forecastText(planned)}`}</div>
       <CashLine base={forecast(now, EMPTY_PLAN, today)} tried={extra > 0 ? tried : null} today={today} low={low} />
       <div className="tabular mt-4 truncate text-sm text-muted" title={`${money(cash)} cash, ${money(burn + extra)} net burn a month`}>
         {money(cash)} cash · {burn + extra > 0 ? <><Roll value={burn + extra} format={(n) => money(n)} /> net burn / mo</> : "not burning cash"}

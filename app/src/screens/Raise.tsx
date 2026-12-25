@@ -7,7 +7,7 @@ import { useReconnect } from "../lib/online";
 import { api, isOffline, type Investor, type Raise as RaiseData, type Round, type Stage } from "../lib/api";
 import { useApp } from "../lib/app";
 import { useKeys } from "../lib/keys";
-import { dateAfter, EMPTY_PLAN, forecast, forecastText, monthKey, monthsAhead, planText, raiseAhead, roundTarget, startingPoint, underway, type Now, type Plan } from "../lib/runway";
+import { dateAfter, EMPTY_PLAN, forecast, forecastText, monthKey, monthsAhead, planText, raiseAhead, raiseTooLate, roundTarget, startingPoint, underway, type Now, type Plan } from "../lib/runway";
 import { loadPlan } from "../lib/runwayPlan";
 import { settingsLink } from "../lib/settings";
 import { useAsync } from "../lib/useAsync";
@@ -260,7 +260,7 @@ function Lasts({ now, plan, raise, today }: { now: Now; plan: Plan | null; raise
       <h3 className="mb-1 text-xs text-subtle">Cash lasts</h3>
       <dl className="space-y-1">
         {line(arriving ? "Without the round" : without.months !== null ? `Until ${day(dateAfter(without.months, today))}` : "With the cash you have", forecastText(without))}
-        {after && line(`With ${money(arriving!.amount)} ${when}`, forecastText(after))}
+        {after && line(`${planned && raiseTooLate(now, { ...rest, raise: planned }, today) ? "Before" : "With"} ${money(arriving!.amount)} ${when}`, forecastText(after))}
       </dl>
       <p className="mt-2 text-xs text-subtle">
         {counted ? `Counts your plan: ${counted}. ` : plan ? "At today's spending. " : "Without your plan, which didn't load. "}

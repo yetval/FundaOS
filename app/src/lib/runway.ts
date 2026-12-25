@@ -122,9 +122,18 @@ export function planText(plan: Plan, now: Now, today: Date): string {
 
 export const raiseAhead = (plan: Plan, today: Date) => (plan.raise?.amount && monthsAhead(plan.raise.month, today) >= 0 ? plan.raise : null);
 
-/** What a number with the plan is called. A raise in it isn't in the bank, so the name says so. */
-export const planLabel = (plan: Plan, today: Date): string => {
+/** Whether the cash is gone before the plan's raise comes in, so the raise changes nothing. */
+export function raiseTooLate(now: Now, plan: Plan, today: Date): boolean {
   const raise = raiseAhead(plan, today);
+  const ahead = raise ? monthsAhead(raise.month, today) : 0;
+  const { months } = forecast(now, { ...plan, raise: null }, today);
+  return ahead > 0 && months !== null && startsAt(ahead, today) >= months;
+}
+
+/** What a number with the plan is called. A raise in it isn't in the bank, so the name says so. */
+export const planLabel = (plan: Plan, today: Date, now?: Now): string => {
+  const raise = raiseAhead(plan, today);
+  if (raise && now && raiseTooLate(now, plan, today)) return `With your plan, before the ${money(raise.amount)} arrives`;
   return raise ? `With your plan, once ${money(raise.amount)} arrives` : "With your plan";
 };
 

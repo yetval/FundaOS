@@ -78,13 +78,18 @@ class AskRequest(BaseModel):
     history: list[Turn] = Field(default_factory=list, max_length=20)
 
 
+# The app's own forecast answers the what-ifs it can read (app/src/lib/whatIf.ts). The rest come here, where nothing can work them out.
+NO_FORECASTS = """How long the cash lasts today is in the bank's numbers. No tool works out how long it would last after a change, such as people joining or leaving, a cut, a raise or a lost customer.
+So never give a number of months for one, not even roughly. Say which fact is missing, if one is, and that the Runway page works it out from the founder's plan."""
+
+
 @router.post("/ask")
 async def ask(req: AskRequest, user: User = Depends(current_user)):
     if not llm.available():
         raise HTTPException(status_code=503, detail="AI is off. Add a key in Settings, under AI models")
     messages = [{"role": t.role, "content": t.content} for t in req.history]
     messages.append({"role": "user", "content": req.question})
-    result = await run_agent(user, messages, effort="medium", team=True)
+    result = await run_agent(user, messages, extra_system=NO_FORECASTS, effort="medium", team=True)
     return {"answer": result.text, "sources": result.sources, "team": result.team}
 
 

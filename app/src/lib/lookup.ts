@@ -45,7 +45,7 @@ const runway: Look = async (read, { now, sample }) => {
   const [m, plan] = await Promise.all([read.metrics(), planOf(read)]);
   const at = startingPoint(m);
   if (!at) return noNumbers(m);
-  const planned = !plan ? " Your saved plan didn't load, so it isn't counted." : planText(plan, at, now) ? ` ${planLabel(plan, now)}: ${forecastText(forecast(at, plan, now)).replace(/ mo$/, " months")}.` : "";
+  const planned = !plan ? " Your saved plan didn't load, so it isn't counted." : planText(plan, at, now) ? ` ${planLabel(plan, now, at)}: ${forecastText(forecast(at, plan, now)).replace(/ mo$/, " months")}.` : "";
   const until = untilText(forecast(at, EMPTY_PLAN, now), now);
   const from = `${money(at.cash)} in cash${at.burn > 0 ? ` and ${money(at.burn)} net burn a month` : ", and money in covers money out"}`;
   // Past ten years the sentence after it says all there is to say.
