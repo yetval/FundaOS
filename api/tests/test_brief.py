@@ -187,7 +187,7 @@ def test_a_brief_with_nothing_linked_says_nothing_was_checked():
 
 
 def test_a_shop_is_asked_for_mail_and_cash_before_stripe_and_never_for_github():
-    out = brief.fallback_brief(data(business="ecommerce", metrics={"mrr": None}, missing=["gmail", "calendar", "stripe", "company", "github"]))
+    out = brief.fallback_brief(data(business="ecommerce", metrics={"mrr": None}, missing=["stripe", "gmail", "calendar", "company", "github"]))
     assert [i.ref_id for i in out.items if i.kind == "connect"] == ["gmail", "calendar", "company", "stripe"]
 
 
