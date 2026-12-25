@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import datetime, timezone
 from email.utils import getaddresses
 from typing import Annotated, Literal
@@ -11,8 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..agent import llm
 from ..auth import current_user
+from ..config import get_settings
 from ..db import get_db
-from ..integrations import gmail
+from ..integrations import gmail, signin
 from ..models import Email, FixClaim, Promise, User
 from ..services import claims, inbox, older_mail, promises, sending
 from ..trouble import Body
@@ -20,13 +22,22 @@ from ..trouble import Body
 router = APIRouter(prefix="/inbox", tags=["inbox"])
 
 
-def copied(e: Email, me: str | None) -> list[str]:
+async def own_addresses(user: User | None) -> list[str | None]:
+    """The founder's, by which they can be in To or Cc: the account's, and that of the Gmail that is linked."""
+    settings = get_settings()
+    if user is None or settings.demo_mode:
+        return [user and user.email]
+    linked = (await signin.status(user.id, signin.SERVICE_OF["gmail"])).account
+    return [user.email, linked, settings.gmail_address if settings.auth_mode == "dev" else None]
+
+
+def copied(e: Email, own: Collection[str | None]) -> list[str]:
     """Who else got it. A reply only goes to the sender, so the app says who it leaves out."""
     if not e.cc:
         return []
-    known = {(a or "").lower() for a in (e.from_email, e.reply_to, me)}
+    known = {gmail.mailbox(a) for a in (e.from_email, e.reply_to, *own)}
     try:
-        return [name or address for name, address in getaddresses([e.cc[:gmail.HEADER_CHARS]]) if "@" in address and address.lower() not in known][:20]
+        return [name or address for name, address in getaddresses([e.cc[:gmail.HEADER_CHARS]]) if "@" in address and gmail.mailbox(address) not in known][:20]
     except RecursionError:
         return []
 
@@ -83,11 +94,10 @@ async def email_full(db: AsyncSession, e: Email) -> dict:
     mail = await promises.mail_of(db, p) if p else []
     mine = p if p and mail and mail[0].id == e.id else None
     claim = (await claims.holding(db, e.user_id, [claims.mail_key(e)])).get(claims.mail_key(e)) if mine else None
-    user = await db.get(User, e.user_id)
     send = sending.out(e)
     return {
         **email_out(e, full=True),
-        "cc": copied(e, user and user.email),
+        "cc": copied(e, await own_addresses(await db.get(User, e.user_id)) if e.cc else ()),
         "send": send,
         # For apps from before `send`. They wait while it is true, and then say that nobody knows.
         "sending": send is not None or bool(p and sending.state(p)),

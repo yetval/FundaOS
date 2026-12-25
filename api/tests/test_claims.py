@@ -326,3 +326,16 @@ def test_who_else_got_the_email_is_said(add, do, me):  # noqa: F811
     i = add(cc=f'"Ortiz, Tom" <tom@b.io>, legal@b.io, {mine}, PRIYA@b.io')
     assert do("GET", f"/inbox/{i}")["cc"] == ["Ortiz, Tom", "legal@b.io"]
     assert do("GET", f"/inbox/{add()}")["cc"] == []
+
+
+def test_the_founder_is_never_listed_as_left_out(add, do, monkeypatch):  # noqa: F811
+    from app.integrations import signin
+
+    async def status(user_id, service):
+        return signin.Status(on=True, account="ada.work@lumen.dev")
+
+    monkeypatch.setattr(signin, "status", status)
+    monkeypatch.setattr(get_settings(), "demo_mode", False)
+    monkeypatch.setattr(get_settings(), "gmail_address", "ada@gmail.com")
+    i = add(cc="Ada <A.da+lists@googlemail.com>, ada.work@lumen.dev, a.d.a@lumen.dev, adam@gmail.com")
+    assert do("GET", f"/inbox/{i}")["cc"] == ["a.d.a@lumen.dev", "adam@gmail.com"]

@@ -147,6 +147,14 @@ def reply_address(header: str | None, sender: str) -> str | None:
     return found[0] if len(found) == 1 and len(found[0]) <= 320 and found[0].lower() != sender.lower() else None
 
 
+def mailbox(address: str | None) -> str:
+    """An address the way Gmail tells mailboxes apart, so a.da+x@googlemail.com is ada@gmail.com. Only for comparing."""
+    name, _, domain = (address or "").strip().lower().rpartition("@")
+    if domain not in ("gmail.com", "googlemail.com"):
+        return f"{name}@{domain}" if name else ""
+    return f"{name.partition('+')[0].replace('.', '')}@gmail.com"
+
+
 def parse_message(msg: dict[str, Any]) -> RawEmail:
     payload = msg.get("payload") or {}
     headers = {h["name"].lower(): h["value"] for h in payload.get("headers", [])}
