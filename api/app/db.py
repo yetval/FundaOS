@@ -47,7 +47,8 @@ async def init_db() -> None:
 
     async with engine.connect() as conn:
         changes = await conn.run_sync(_will_change)
-    await asyncio.to_thread(backup.make, now=changes)
+    if changes:  # the daily one is made once the app is open (worker.py), because a big database takes a while
+        await asyncio.to_thread(backup.make, now=True)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_add_missing_columns)

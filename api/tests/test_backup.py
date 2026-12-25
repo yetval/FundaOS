@@ -113,11 +113,11 @@ def test_deleting_covers_the_copies_and_the_free_space(tmp_path, path, left):
     with closing(sqlite3.connect(tmp_path / "company.db")) as conn:
         conn.executemany("INSERT INTO emails (id, user_id, body, draft_sources, status) VALUES (?, 'founder', ?, '[]', 'new')", [(str(n), "very private words " * 50) for n in range(50)])
         conn.commit()
-    for made in (tmp_path / "backups").glob("*"):
-        made.unlink()
+    (tmp_path / "backups").mkdir()
+    (tmp_path / "backups" / "company-20261224T080000.db").write_bytes((tmp_path / "company.db").read_bytes())
     process, http = start(tmp_path, "company")
     holds = lambda: [f.name for f in tmp_path.rglob("*") if f.is_file() and b"very private words" in f.read_bytes()]  # noqa: E731
-    assert len(holds()) == 2  # the database, and the copy made when it opened
+    assert len(holds()) == 2
     (tmp_path / "backups" / "damaged-1.db").write_bytes(b"very private words")
     assert http.request("DELETE", path, json={"keys_too": True}).status_code == 200
     assert holds() == [] and len(list((tmp_path / "backups").glob("*"))) == left
