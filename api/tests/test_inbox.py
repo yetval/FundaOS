@@ -646,6 +646,16 @@ def test_an_issue_that_only_sounds_alike_is_left_out(subject, title):
     assert github.matching_issues(subject, [issue(1, title)]) == []
 
 
+def test_looking_for_an_issue_in_hostile_mail_is_quick():
+    import time
+
+    issues = [issue(n, "CSV export times out for workspaces over 50k rows") for n in range(100)]
+    began = time.process_time()  # not the clock, or a busy computer fails it
+    for body in ("never " * 4000, "takes " * 4000, "not " * 5000, "a" * 20000, "sign " * 4000, "\n" * 20000):
+        github.matching_issues(body, issues, body=body)
+    assert time.process_time() - began < 1
+
+
 def test_an_issue_someone_is_on_comes_first():
     title = "CSV export times out"
     found = github.matching_issues(title, [issue(1, title), issue(2, title), issue(3, title, "sam"), issue(4, title)])

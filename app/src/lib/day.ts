@@ -140,10 +140,11 @@ function shared(a: About, b: About): number {
 }
 
 const SENTENCES = 8;
+const READ = 4000; // characters. What is broken is said near the top
 
 /** The open issue that looks like what an email is about, the one someone is on if there are more. It would rather miss one than name the wrong one. */
 export function issueLike<T extends Pick<Issue, "title" | "assignee">>(subject: string | null, issues: T[], body: string | null = null): T | null {
-  const reports = [subject, ...((body ?? "").match(/[^.!?\n]+/g) ?? []).slice(0, SENTENCES)].map(about);
+  const reports = [subject, ...((body ?? "").slice(0, READ).match(/[^.!?\n]+/g) ?? []).slice(0, SENTENCES)].map(about);
   let best: { issue: T; score: number } | null = null;
   for (const issue of issues) {
     const theirs = about(issue.title);

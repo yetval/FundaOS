@@ -258,13 +258,13 @@ def _same(a: tuple[set[str], set[str], str | None], b: tuple[set[str], set[str],
 
 
 SENTENCES = 8
+READ = 4000  # characters. What is broken is said near the top
 
 
 def matching(subject: str | None, body: str | None, titles: list[str | None]) -> dict[int, int]:
     """Which titles look like what an email is about, by their place in the list, with how much they share."""
-    texts = [subject, *re.findall(r"[^.!?\n]+", body or "")[:SENTENCES]]
-    reports = [_about(t) for t in texts]
-    scores = {n: max(_same(r, _about(title)) for r in reports) for n, title in enumerate(titles)}
+    reports = [_about(t) for t in [subject, *re.findall(r"[^.!?\n]+", (body or "")[:READ])[:SENTENCES]]]
+    scores = {n: max(_same(r, theirs) for r in reports) for n, theirs in enumerate(map(_about, titles))}
     return {n: score for n, score in scores.items() if score}
 
 
