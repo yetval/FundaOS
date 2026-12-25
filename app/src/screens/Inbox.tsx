@@ -104,8 +104,9 @@ export default function Inbox() {
     void sync();
   }, [sync, setError]);
 
-  // Snoozed mail leaves its list as it comes back to a lane, so the two are read together.
-  useEffect(() => void loadMail("snoozed", true).catch(() => undefined), [emails]);
+  // Snoozed mail that came back to a lane is still in the older list of snoozed mail.
+  const cameBack = Boolean(emails?.some((e) => snoozed?.some((s) => s.id === e.id)));
+  useEffect(() => void loadMail("snoozed", true).catch(() => undefined), [cameBack]);
   const loadSide = useCallback(() => {
     if (side) void loadMail(side, true).catch((e) => setError(e as Error));
   }, [side, setError]);

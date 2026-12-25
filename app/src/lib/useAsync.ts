@@ -3,14 +3,14 @@ import { ApiError, isOffline } from "./api";
 import * as cache from "./cache";
 import { useReconnect } from "./online";
 
-/** Loads data under a cache key: what was there last time shows at once, then it refreshes. */
-export function useAsync<T>(key: string, fn: () => Promise<T>) {
+/** Loads data under a cache key: what was there last time shows at once, then it refreshes, unless it is younger than `freshFor`. */
+export function useAsync<T>(key: string, fn: () => Promise<T>, freshFor = 0) {
   const data = useSyncExternalStore(
     useCallback((notify) => cache.subscribe(key, notify), [key]),
     () => cache.peek<T>(key),
   );
   const [error, setError] = useState<Error | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cache.isFresh(key, freshFor));
   const fnRef = useRef(fn);
   fnRef.current = fn;
 
@@ -40,8 +40,8 @@ export function useAsync<T>(key: string, fn: () => Promise<T>) {
   );
 
   useEffect(() => {
-    void run(false);
-  }, [run]);
+    if (!cache.isFresh(key, freshFor)) void run(false);
+  }, [run, key, freshFor]);
 
   useReconnect(() => void run(true));
 
