@@ -11,7 +11,8 @@ import * as terminals from "../terminals";
 import { allow, mayRun, plainly } from "../trust";
 import type { PanelProps } from "./types";
 
-export function TerminalPanel({ panel, setConfig }: PanelProps) {
+/** `ended`: the agent is gone and only its shell is left, when whoever shows this knows. */
+export function TerminalPanel({ panel, setConfig, ended = false }: PanelProps & { ended?: boolean }) {
   const navigate = useNavigate();
   const host = useRef<HTMLDivElement>(null);
   const cfg = panel.config as { preset?: string; command?: string; cwd?: string; autostart?: boolean; once?: boolean };
@@ -88,9 +89,9 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
       }}
     >
       <div ref={bar} className="flex items-center gap-2 px-6 pb-1.5 text-xs text-subtle">
-        <span className={cn("h-1.5 w-1.5 rounded-full", running ? "bg-good" : "bg-base-3")} />
+        <span className={cn("h-1.5 w-1.5 rounded-full", running && !ended ? "bg-good" : "bg-base-3")} />
         <span className="flex-1 truncate">
-          {running ? (label ?? (cfg.command || "Shell")) : status === "exited" ? "Stopped" : "Not running"}
+          {running ? (ended ? "Shell" : (label ?? (cfg.command || "Shell"))) : status === "exited" ? "Stopped" : "Not running"}
           {cfg.cwd ? ` · ${cfg.cwd}` : ""}
         </span>
         {inside && <span className="shrink-0">⇧Esc to leave</span>}

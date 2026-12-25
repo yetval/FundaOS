@@ -29,7 +29,7 @@ export async function sayItIsFixed(emailId: string, promise: CustomerPromise): P
  * Whether it is fixed, before a customer reads that it is. The app only sees that files changed. When more happened in
  * the repo than this one thing, the founder picks what is this customer's, and only that goes into the reply.
  */
-export default function FixedCheck({ emailId, promise, name, yes, onYes, onNo }: { emailId: string; promise: CustomerPromise | null; name: string; yes: string; onYes: () => void; onNo: () => void }) {
+export default function FixedCheck({ emailId, promise, name, forReply, onYes, onNo }: { emailId: string; promise: CustomerPromise | null; name: string; /** The answer goes into a reply, so something has to be there to tell. */ forReply: boolean; onYes: () => void; onNo: () => void }) {
   const [found, setFound] = useState<{ parts: Part[]; clear: boolean } | null>(null);
   const [on, setOn] = useState<ReadonlySet<string | null>>(new Set());
   const [error, setError] = useState("");
@@ -51,6 +51,7 @@ export default function FixedCheck({ emailId, promise, name, yes, onYes, onNo }:
   if (!found && !error) return null;
   const parts = found?.parts ?? [];
   const nothing = !error && !parts.length;
+  const where = `Nothing has changed in ${fixFor(emailId)?.cwd ?? "the repo"} yet.`;
   async function answer() {
     setBusy(true);
     await say(emailId, promise, found?.clear ? null : parts.filter((p) => on.has(p.id))).catch((e: Error) => setError(e.message));
@@ -59,7 +60,7 @@ export default function FixedCheck({ emailId, promise, name, yes, onYes, onNo }:
   }
   return (
     <div role="group" aria-label="Is it fixed?" className="mt-3 rounded-xl bg-base-3 px-4 py-3 text-sm">
-      <p className="text-fg">{nothing ? `Nothing has changed in ${fixFor(emailId)?.cwd ?? "the repo"} yet. Finish the fix in the terminal first.` : `Is it fixed for ${name}?${found?.clear ? "" : " Tick what is part of it."}`}</p>
+      <p className="text-fg">{nothing ? (forReply ? `${where} Finish the fix in the terminal first.` : `${where} Is it fixed for ${name} anyway?`) : `Is it fixed for ${name}?${parts.length && !found?.clear ? " Tick what is part of it." : ""}`}</p>
       {error && <p className="mt-1 text-xs text-bad">{error}</p>}
       {!found?.clear && parts.length > 0 && (
         <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto">
@@ -86,13 +87,13 @@ export default function FixedCheck({ emailId, promise, name, yes, onYes, onNo }:
         </ul>
       )}
       <div className="mt-3 flex gap-1.5">
-        {!nothing && (
-          <Button className="bg-base-4 px-2.5 py-1 text-xs" onClick={() => void answer()} loading={busy} disabled={!found?.clear && !error && !on.size}>
-            {yes}
+        {!(nothing && forReply) && (
+          <Button className="bg-base-4 px-2.5 py-1 text-xs" onClick={() => void answer()} loading={busy} disabled={parts.length > 0 && !found?.clear && !on.size}>
+            {forReply ? "Yes, write the reply" : "Yes, it's fixed"}
           </Button>
         )}
         <Button variant="ghost" className="px-2.5 py-1 text-xs" onClick={onNo}>
-          {nothing ? "Close" : "Not yet"}
+          {nothing && forReply ? "Close" : "Not yet"}
         </Button>
       </div>
     </div>

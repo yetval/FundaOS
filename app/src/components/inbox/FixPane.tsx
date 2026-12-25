@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { changeFix, closeFix, fixTerminal, isRunning, type OpenFix } from "../../workspace/fixes";
+import { changeFix, closeFix, fixTerminal, isRunning, useFixRunning, type OpenFix } from "../../workspace/fixes";
 import { TerminalPanel } from "../../workspace/panels/TerminalPanel";
 import { cardTitle } from "../ui";
 import FixEnd from "./FixEnd";
@@ -9,6 +9,7 @@ import FixEnd from "./FixEnd";
 export default function FixPane({ emailId, fix }: { emailId: string; fix: OpenFix }) {
   const [leaving, setLeaving] = useState(false);
   useEffect(() => setLeaving(false), [emailId]);
+  const running = useFixRunning(emailId);
   const close = () => void closeFix(emailId);
   return (
     <section aria-label="Fix with AI" className="appear flex min-w-0 flex-1 flex-col rounded-2xl bg-base-2 pt-5">
@@ -39,6 +40,7 @@ export default function FixPane({ emailId, fix }: { emailId: string; fix: OpenFi
           panel={{ id: fixTerminal(emailId), type: "terminal", config: fix.config }}
           setConfig={(patch) => changeFix(emailId, patch)}
           offerUndo={() => undefined}
+          ended={!running}
         />
       </div>
     </section>

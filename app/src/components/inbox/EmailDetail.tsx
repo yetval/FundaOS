@@ -9,7 +9,7 @@ import { dropDraft, fetchEmail, isFollowUp, keepEmail, peekEmail, replaced, repl
 import { isTyping } from "../../lib/keys";
 import { useReconnect } from "../../lib/online";
 import { firstName } from "../../lib/promises";
-import { dismissDecision } from "../../lib/promiseStore";
+import { dismissDecision, stillFixed } from "../../lib/promiseStore";
 import { sendReply, useOutgoing } from "../../lib/sending";
 import { whenLabel } from "../../lib/snooze";
 import { cn, modKey, openExternal, timeAgo } from "../../lib/utils";
@@ -162,6 +162,8 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
       // Only what the founder said is the fix. A follow-up goes without, when the repo can't tell any more.
       const changes = (withFix || followUp) && isDesktop() ? ((await theFix(repo).catch((e) => (followUp ? null : Promise.reject(e)))) ?? undefined) : undefined;
       if (withFix && !changes) return askFixed({ emailId: repo, then: "reply" });
+      // They wait for a fix that was said to be done for another customer.
+      if (withFix && promise && !promise.fixed_at) void stillFixed(promise).catch(() => undefined);
       const before = typed.current;
       // Before the server has a new draft, or leaving now would lose this one.
       if (before.trim()) replaced.set(key, { text: before, undone: false });
@@ -440,7 +442,7 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
           emailId={repo}
           promise={promise}
           name={firstName(email) === "them" ? "this customer" : firstName(email)}
-          yes={asking.then === "reply" ? "Yes, write the reply" : "Yes, it's fixed"}
+          forReply={asking.then === "reply"}
           onYes={() => (askFixed(null), asking.then === "reply" && ask(true))}
           onNo={() => askFixed(null)}
         />
