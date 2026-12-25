@@ -237,7 +237,7 @@ export function AiUsagePanel() {
     );
   return (
     <div className={cn(page, "pl-0 pr-0 [&>div]:pr-4")}>
-      <Fact>
+      <Fact inset="px-6">
         <span title={UNCOUNTED}>FundaOS only</span>
       </Fact>
       <TokenUsage
@@ -345,7 +345,7 @@ export function RaisePanel() {
   const amount = Boolean(data.target.value || data.committed);
   return (
     <div className={page}>
-      {amount && data.round.value && <Fact>{data.round.value}</Fact>}
+      {amount && data.round.value && <Fact inset="px-0">{data.round.value}</Fact>}
       <button onClick={() => navigate("/raise")} title="Open Investors" className="press-fill row-hover -mx-3 flex w-[calc(100%+1.5rem)] flex-wrap items-baseline gap-x-2 rounded-[10px] px-3 text-left transition-colors">
         <span className="tabular text-2xl font-medium tracking-[-0.03em] text-fg">{amount ? money(data.committed) : data.round.value ?? "No round yet"}</span>
         {(amount || data.round.value) && <span className="tabular text-sm text-muted">{data.target.value ? `of ${money(data.target.value)}` : amount ? "committed" : "No target yet"}</span>}

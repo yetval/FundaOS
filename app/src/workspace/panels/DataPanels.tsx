@@ -101,7 +101,7 @@ export function MetricsPanel() {
         </div>
       ) : (
         <>
-          {!runwayShown && moved && <Fact>{moved}</Fact>}
+          {!runwayShown && moved && <Fact inset="px-0">{moved}</Fact>}
           <div className={cn(big, "text-fg")}>
             {money(m.mrr, m.currency)}
             <Unit>MRR</Unit>
@@ -163,7 +163,7 @@ export function RunwayPanel() {
   const step = "press-icon flex h-7 w-7 items-center justify-center rounded-lg bg-base-3 text-fg transition-[background-color,opacity,scale] hover:bg-base-4 disabled:pointer-events-none disabled:opacity-40";
   return (
     <div className={cn(page, "flex flex-col *:shrink-0")}>
-      {plain && <Fact>{source}</Fact>}
+      {plain && <Fact inset="px-0">{source}</Fact>}
       <div className="flex items-baseline gap-2.5 whitespace-nowrap" aria-live="polite" aria-label={`Runway ${extra > 0 ? forecastText(tried) : runwayLabel(shown)}`}>
         <span className={cn("tabular text-3xl font-medium tracking-[-0.03em] text-fg transition-colors duration-300", low && "text-bad")}>
           {months !== null && months >= 0 && months <= CAP_MONTHS ? <><Roll value={months} format={tenths} /> <span className="text-lg tracking-normal">{months === 1 ? "month" : "months"}</span></> : extra > 0 ? forecastText(tried) : runwayLabel(shown)}
@@ -538,7 +538,7 @@ export function InvestorsPanel() {
   const words = draft ? draft.subject : lastSent ? `Sent ${timeAgo(lastSent.sent_at)} to ${people} ${people === 1 ? "investor" : "investors"}.` : `${month}'s update isn't sent.`;
   return (
     <div className={cn(page, "pb-4")}>
-      {draft && <Fact>{left ? partsLeft(left) : "Draft ready"}</Fact>}
+      {draft && <Fact inset="px-0">{left ? partsLeft(left) : "Draft ready"}</Fact>}
       <div title={words} className={cn("line-clamp-2 text-sm", draft ? "font-medium text-fg" : "text-muted")}>{words}</div>
       <Button size="sm" variant="secondary" className="mt-3" onClick={() => navigate(draft || sent ? `/updates?id=${(draft ?? sent)!.id}` : "/updates?new=1")}>
         {draft ? (left ? "Finish it" : "Review draft") : sent ? "Read it" : "Draft it"}
@@ -557,7 +557,7 @@ export function AskPanel() {
   return (
     <div className={cn(page, "pt-1")}>
       {aiOff && (
-        <Fact>
+        <Fact inset="px-0">
           <TextButton quiet title="Other answers need an AI model" onClick={() => navigate(settingsLink("ai"))}>
             Set up AI
           </TextButton>

@@ -68,7 +68,7 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
   return (
     <div className="flex h-full flex-col">
       {done > 0 && (
-        <Fact>
+        <Fact inset="px-6">
           <TextButton quiet onClick={() => remove((t) => t.done, done === 1 ? "1 done to-do cleared" : `${done} done to-dos cleared`)}>
             Clear done
           </TextButton>

@@ -76,14 +76,14 @@ export function NumbersPanel({ panel, setConfig, offerUndo }: PanelProps) {
       }}
       tabIndex={-1} className={cn(page, "pb-3 outline-none")}>
       {numbers.length < MAX_NUMBERS && !adding && (
-        <Fact>
+        <Fact inset="px-0">
           <Button size="sm" variant="ghost" autoFocus={fresh === "add"} onClick={() => setAdding(true)} title="Add a number">
             <Plus className="h-3.5 w-3.5" /> Add
           </Button>
         </Fact>
       )}
       {/* The same columns as Revenue has with as many of them. */}
-      <div className="grid gap-4" style={{ gridTemplateColumns: `repeat(${columns(numbers.length, width - 40, height)}, minmax(0, 1fr))` }}>
+      <div className={cn("grid gap-4", adding && "hidden")} style={{ gridTemplateColumns: `repeat(${columns(numbers.length, width - 40, height)}, minmax(0, 1fr))` }}>
         {numbers.map((n) => (
           <NumberTile
             key={n.id}
@@ -95,9 +95,7 @@ export function NumbersPanel({ panel, setConfig, offerUndo }: PanelProps) {
         ))}
       </div>
       {adding && (
-        <div className="mt-4 max-w-sm">
-          <SettingsForm submit="Add number" onSubmit={add} onCancel={() => (setAdding(false), setFresh("add"))} />
-        </div>
+        <SettingsForm submit="Add number" onSubmit={add} onCancel={() => (setAdding(false), setFresh("add"))} />
       )}
     </div>
   );
@@ -153,7 +151,7 @@ function NumberTile({
           <Pencil className="h-3 w-3" />
         </button>
       </div>
-      <div className="mt-1 flex h-8 flex-wrap items-center gap-x-3 overflow-hidden">
+      <div className={cn("mt-1 flex h-8 flex-wrap items-center gap-x-3 overflow-hidden", mode === "value" && "hidden")}>
         <span className={cn("tabular shrink-0 text-2xl font-medium tracking-[-0.03em]", last ? "text-fg" : "text-subtle")}>
           {last ? format(last[1], n.unit) : "—"}
         </span>
@@ -162,6 +160,7 @@ function NumberTile({
       {mode === "value" ? (
         <ValueForm
           name={n.name}
+          was={last && format(last[1], n.unit)}
           points={n.points}
           onSave={(date, value) => {
             onChange({ points: addPoint(n.points, date, value) });
@@ -213,12 +212,15 @@ const size = (text: string) => text.replace(/^\s*[-−–]|[€£%]/g, "");
 
 function ValueForm({
   name,
+  was,
   points,
   onSave,
   onRemove,
   onCancel,
 }: {
   name: string;
+  /** The last value, in the field until something is typed. */
+  was?: string;
   points: Point[];
   onSave: (date: string, value: number) => void;
   onRemove: (date: string) => void;
@@ -233,7 +235,7 @@ function ValueForm({
     <form
       ref={reveal}
       noValidate
-      className="mt-2 scroll-mb-3"
+      className="mt-1 scroll-mb-3"
       onKeyDown={(e) => e.key === "Escape" && onCancel()}
       onSubmit={(e) => {
         e.preventDefault();
@@ -247,7 +249,8 @@ function ValueForm({
         }
       }}
     >
-      <div className="flex flex-wrap gap-1.5">
+      {/* Two lines, so the form fits the lowest card with the number's name still above it. */}
+      <div className="flex gap-1.5">
         <input
           autoFocus
           value={text}
@@ -258,9 +261,14 @@ function ValueForm({
           inputMode="decimal"
           maxLength={24}
           aria-label={`Value for ${name}`}
-          placeholder="Value"
-          className={cn(smallFieldClass, "min-w-0", "tabular w-0 min-w-20 flex-1")}
+          placeholder={was ?? "Value"}
+          className={cn(smallFieldClass, "min-w-0", "tabular w-0 min-w-0 flex-1")}
         />
+        <button type="submit" className={solid}>
+          Save
+        </button>
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-x-1 gap-y-1.5">
         <input
           type="date"
           value={date}
@@ -269,11 +277,6 @@ function ValueForm({
           aria-label={`Date for ${name}`}
           className={cn(smallFieldClass, "min-w-0", "tabular w-[116px] grow text-xs text-muted dark:[color-scheme:dark]")}
         />
-      </div>
-      <div className="mt-1.5 flex items-center gap-1">
-        <button type="submit" className={solid}>
-          Save
-        </button>
         <button type="button" onClick={onCancel} className={quiet}>
           Cancel
         </button>
@@ -332,8 +335,10 @@ function SettingsForm({
           setError((err as Error).message);
         }
       }}
-      className="max-w-sm scroll-mb-3 space-y-1.5"
+      className="max-w-md scroll-mb-3 space-y-1.5 pt-px"
     >
+      {/* On one line where there is room, or the buttons would be out of sight in a low card. */}
+      <div className="flex flex-wrap gap-1.5">
       <input
         autoFocus={Boolean(onCancel)}
         value={name}
@@ -344,9 +349,9 @@ function SettingsForm({
         }}
         aria-label="Name"
         placeholder="Name, like Orders"
-        className={cn(smallFieldClass, "min-w-0", "w-full")}
+        className={cn(smallFieldClass, "min-w-0", "w-auto flex-[1_1_170px]")}
       />
-      <div className="flex gap-1.5">
+      <div className="flex flex-[1_1_170px] gap-1.5">
         <select value={unit} onChange={(e) => setUnit(e.target.value as Unit)} aria-label="Unit" className={cn(smallFieldClass, "min-w-0", "w-20 px-1")}>
           {UNITS.map((u) => (
             <option key={u} value={u}>
@@ -366,6 +371,7 @@ function SettingsForm({
           placeholder="Goal (optional)"
           className={cn(smallFieldClass, "min-w-0", "tabular w-0 flex-1")}
         />
+      </div>
       </div>
       <Reading text={size(goal)} sign="" />
       {error && (

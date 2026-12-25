@@ -11,10 +11,13 @@ import { useCardKind, useOnBoard } from "../onBoard";
 /** The end of the card's title row, while it shows its title. */
 export const FactPlace = createContext<HTMLElement | null>(null);
 
-/** One quiet fact or one thing to do, at the end of the title row like on every other card. Without a title it is the card's first line. */
-export function Fact({ children }: { children: ReactNode }) {
+/**
+ * One quiet fact or one thing to do, at the end of the title row like on every other card. Without a title it is the
+ * card's first line, and `inset` is what is missing there to stand under the other words: 12px in a list.
+ */
+export function Fact({ children, inset = "px-3" }: { children: ReactNode; inset?: "px-0" | "px-3" | "px-6" }) {
   const place = useContext(FactPlace);
-  return place ? createPortal(children, place) : <div className="mb-1 flex min-h-5 items-center px-6 text-xs text-subtle [&>[data-ghost=sm]]:-ml-2.5">{children}</div>;
+  return place ? createPortal(children, place) : <div className={cn("mb-1 flex min-h-5 items-center text-xs text-subtle [&>[data-ghost=sm]]:-ml-2.5", inset)}>{children}</div>;
 }
 
 /** How big something is, before it is first painted. */
