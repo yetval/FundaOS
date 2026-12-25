@@ -2,7 +2,7 @@
  * Measures the layout of every screen in a running FundaOS: where the first card starts, both edges of the page,
  * how high the controls are, where card titles sit, and how much nothing is inside one row.
  *
- *   node scripts/check-layout.mjs http://localhost:1420 [--widths 1360,1728] [--only raise,models] [--shots <folder>] [--light]
+ *   node scripts/check-layout.mjs http://localhost:1420 [--widths 1360,1728] [--only investors,models] [--shots <folder>] [--light]
  *
  * Run it by hand against the sample company. It uses the Chrome that is installed, without a window and with an empty
  * profile of its own. Set CHROME to the program when it isn't found. It switches between the three views and puts yours back.
@@ -31,8 +31,8 @@ const SCREENS = [
   { name: "home-gtm", path: "", role: "gtm" },
   { name: "inbox", path: "inbox", later: ["controls", "titles", "tooltips"] },
   { name: "runway", path: "runway" },
-  { name: "raise", path: "raise" },
-  { name: "updates", path: "updates" },
+  { name: "investors", path: "raise" },
+  { name: "update", path: "updates?new=1" }, // writes a draft, which the next one replaces
   { name: "media", path: "media" },
   { name: "market", path: "market" },
   { name: "models", path: "models" },

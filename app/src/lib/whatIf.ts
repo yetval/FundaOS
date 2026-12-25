@@ -154,7 +154,7 @@ function changeOf(phrase: string, today: Date): Change {
     return { kind: "growth", percent };
   }
 
-  // A raise. "Our round" is the one on the Raise tab.
+  // A raise. "Our round" is the one on the Investors page.
   m = re(`(?:(?:raise|raising|raised|close|closing|closed|get|do) )?(an? |another |our |the )?(?:${MONEY})?(?: ?${SERIES})?(?: ?(round|raise))?(?: of ${MONEY})?`).exec(rest);
   if (m && (m[2] || m[4] || m[3]) && (/^(rais|clos)/.test(rest) || m[3] || m[4])) {
     const sum = m[2] ?? m[5];
@@ -320,11 +320,11 @@ export function answerWhatIf(changes: Change[], m: Metrics, saved: Plan | null, 
       counted.push(`${money(now.mrr, m.currency)} MRR ${c.percent < 0 ? "shrinking" : "growing"} ${Math.abs(c.percent)}% a month`);
     } else if (c.kind === "raise") {
       const same = (a: string, b: string) => a.toLowerCase().replace(/[^a-z]/g, "") === b.toLowerCase().replace(/[^a-z]/g, "");
-      if (c.amount === null && c.round && raise?.round.value && !same(c.round, raise.round.value)) return `The round on the Raise tab is ${raise.round.value}. Say the amount, like “raise $2M”.`;
-      // "Our round" is the one in the plan, or else the target on the Raise tab.
+      if (c.amount === null && c.round && raise?.round.value && !same(c.round, raise.round.value)) return `The round on the Investors page is ${raise.round.value}. Say the amount, like “raise $2M”.`;
+      // "Our round" is the one in the plan, or else the target on the Investors page.
       const ours = c.amount === null && saved ? raiseAhead(saved, today) : null;
       const amount = c.amount ?? ours?.amount ?? (raise && roundTarget(raise));
-      if (!amount) return "The Raise tab has no target yet. Say the amount, like “raise $2M”.";
+      if (!amount) return "The Investors page has no target yet. Say the amount, like “raise $2M”.";
       const from = c.from ?? (ours ? monthsAhead(ours.month, today) : null);
       plan.raise = { amount, month: at(from) };
       if (from === null) assumed.push("the money is there now");

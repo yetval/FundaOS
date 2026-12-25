@@ -1,10 +1,10 @@
-import { CheckCircle2, Plus, Send } from "lucide-react";
+import { CheckCircle2, ChevronLeft, Plus, Send } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Columns, Page } from "../components/page";
-import { EntityRow, Pair, Pairs, Skeleton } from "../components/rows";
-import { areaClass, Button, Card, ErrorNote, fieldClass, pickFieldClass, Working } from "../components/ui";
+import { Pair, Pairs, Skeleton } from "../components/rows";
+import { areaClass, Button, Card, ErrorNote, fieldClass, pickFieldClass, tabClass, Working } from "../components/ui";
 import { api, isOffline, type Investor, type InvestorUpdate } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
@@ -20,8 +20,6 @@ import { blank, cashLines, hasCash, nextPart, numbersMissing, numbersUsed, parts
 import { useAsync } from "../lib/useAsync";
 import { cn, parseEmails } from "../lib/utils";
 import { useRaise } from "../workspace/panels/RolePanels";
-import SubTabs from "../components/SubTabs";
-import { MONEY } from "../lib/nav";
 import { exact } from "../lib/fields";
 import { monthName, when } from "../lib/format";
 
@@ -51,7 +49,7 @@ export default function Updates() {
   // The card on Home shows the same list.
   const { data, error: loadError, reload } = useAsync("updates", () => api.updates());
   const updates = data?.updates ?? null;
-  const [picked, setPicked] = useState<number | null>(null);
+  const [picked, setPicked] = useState<number | null>(() => Number(params.get("id")) || null);
   // Always the row in the list, never a copy of it: one that was sent meanwhile must not look like a draft.
   const current = updates && (updates.find((u) => u.id === picked) ?? newest(updates));
   const [generating, setGenerating] = useState(false);
@@ -109,7 +107,11 @@ export default function Updates() {
   );
   const bar = {
     title: "Investor update",
-    left: <SubTabs of={MONEY} />,
+    left: (
+      <Link to="/raise" className={cn(tabClass(false), "gap-1 pl-1.5")}>
+        <ChevronLeft aria-hidden className="h-4 w-4" /> Investors
+      </Link>
+    ),
     actions: current && (
       <>
         {versions}
@@ -132,38 +134,22 @@ export default function Updates() {
         <Editor key={current.id} update={current} fresh={current.id === fresh} investors={investors} plan={plan} demo={Boolean(me?.server?.demo_mode)} failed={failed} />
       </Page>
     );
-  const reading = !updates && !loadError;
+  // Without one there is nothing to edit. The card on Investors says what a new one starts with.
+  if (updates && !current && !generating && !wanted && !error) return <Navigate to="/raise" replace state={{ update: true }} />;
   return (
     <Page {...bar}>
-      <Columns
-        side={
-          <Card title="Who you talk to">
-            {investors.length > 0 ? (
-              <ul>
-                {investors.slice(0, 6).map((i) => (
-                  <EntityRow key={i.email} nameWidth="fill" name={i.name || i.email} sub={[i.firm, i.likelihood].filter(Boolean).join(" · ")} quiet={i.stage === "passed"} />
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-subtle">Investors found in your email show up here. You choose who gets the update.</p>
-            )}
-          </Card>
-        }
-      >
+      <Columns keep side={!error && !loadError && <Card title="Numbers used"><Skeleton row="pair" count={4} label="Loading the numbers" /></Card>}>
         <Card title={`${month} update`}>
           {failed}
-          {generating ? (
+          {generating || wanted ? (
             <Working className="min-h-8 text-sm text-muted">Reading your numbers and what shipped…</Working>
-          ) : reading ? (
-            <Skeleton row="line" count={2} label="Loading your updates" />
+          ) : !updates && !loadError ? (
+            <Skeleton row="line" count={6} label="Loading your update" />
           ) : (
-            updates && (
-              <>
-                <p className="mb-4 max-w-[60ch] text-sm text-fg">Starts with {me?.server?.demo_mode ? "the sample company's" : "your"} numbers and what shipped. You add the wins, lowlights and asks.</p>
-                <Button variant="primary" onClick={generate}>
-                  Draft this month's update
-                </Button>
-              </>
+            error && (
+              <Button variant="primary" onClick={generate}>
+                Draft the update
+              </Button>
             )
           )}
         </Card>
@@ -336,7 +322,7 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
         onChange={(e) => type({ subject: e.target.value })}
         onBlur={leave}
         disabled={sent || draft.sending}
-        className={cn(fieldClass, "font-medium")}
+        className={cn(fieldClass, "text-lg font-medium")}
       />
       <label htmlFor={id("to")} className={cn(label, "mt-5")}>
         To, each in Bcc
@@ -357,7 +343,7 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
       )}
       {offers.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-subtle">
-          From your raise
+          From your investors
           {offers.map((o) => (
             <Button key={o.email} onClick={() => add(o.email)} disabled={draft.sending} title={o.email} size="sm" className="gap-1.5 text-xs">
               <Plus className="h-3 w-3" /> {o.name}
@@ -386,16 +372,23 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
         aria-describedby={left.length ? id("keys") : undefined}
         disabled={sent || draft.sending}
         rows={18}
-        className={cn(areaClass, "min-h-48 resize-none py-3 text-base leading-[26px] [field-sizing:content]")}
+        // The box is as wide as the card, and a line in it is never longer than 720px.
+        className={cn(areaClass, "min-h-48 resize-none py-3 pr-[max(12px,calc(100%-732px))] text-base leading-[26px] [field-sizing:content]")}
       />
       {/* Stays in view at the bottom of the window, however long the text is. */}
       <div className="sticky bottom-0 -mx-6 -mb-5 rounded-b-2xl bg-base-2 px-6 pb-5 pt-4">
         <ErrorNote error={deleting instanceof Error ? deleting : null} className="mb-3" />
         <ErrorNote error={problem} action={fix ? { label: fix.label, run: () => navigate(settingsLink(fix.part)) } : draft.sendError ? undefined : draft.conflict ? { label: "Keep mine", run: () => void drafts.save(update.id, true) } : { label: "Try now", run: leave }} className="mb-3" />
+        {/* Everyone it goes to, however many there are, and the buttons stay in the window. */}
+        {confirming && (
+          <p className="selectable mb-3 max-h-24 max-w-[720px] overflow-y-auto text-sm text-muted [overflow-wrap:anywhere]">
+            Send “{subject.trim()}” to {list.join(", ")}?
+          </p>
+        )}
         <div className="flex items-center gap-3">
           {!sent && !confirming && !draft.sending && (
             <span role="status" className="order-last text-xs text-subtle">
-              {draft.save === "saving" ? "Saving…" : empty ? empty : left.length ? `${partsLeft(left.length)}.` : draft.save === "saved" ? "Saved" : ""}
+              {draft.save === "saving" ? "Saving…" : empty ? empty : left.length ? `${partsLeft(left.length)}.` : !list.length && !invalid.length ? "Choose who gets it." : draft.save === "saved" ? "Saved" : ""}
             </span>
           )}
           {sent ? (
@@ -408,9 +401,6 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
             </Button>
           ) : confirming ? (
             <>
-              <span className="text-sm text-muted">
-                Send “{subject.trim()}” to {list.join(", ")}?
-              </span>
               <Button autoFocus onClick={cancel} onKeyDown={(e) => e.key === "Escape" && cancel()}>Cancel</Button>
               <Button variant="primary" onClick={() => (setConfirming(false), void drafts.send(update.id, demo))} onKeyDown={(e) => e.key === "Escape" && cancel()} disabled={!ready}>
                 <Send className="h-4 w-4" /> Yes, send

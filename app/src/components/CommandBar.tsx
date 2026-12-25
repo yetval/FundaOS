@@ -53,7 +53,7 @@ function pages(role: Role): Command[] {
   const rank = (p: Page) => (placeOf(p) < 0 ? 99 : placeOf(p)) * 2 + (nav[placeOf(p)]?.to === p.to ? 0 : 1);
   const all = [...PAGES].sort((a, b) => rank(a) - rank(b)).map((p) => {
     const at = nav.findIndex((n) => n.to === p.to);
-    return { label: p.label, find: `Go to ${p.label} ${nav[placeOf(p)]?.label ?? ""}`, to: p.to, icon: ICONS[p.to], keys: at < 0 ? undefined : String(at + 1) };
+    return { label: p.label, find: `Go to ${p.label} ${nav[placeOf(p)]?.label ?? ""} ${p.also ?? ""}`, to: p.to, icon: ICONS[p.to], keys: at < 0 ? undefined : String(at + 1) };
   });
   return [...all, { label: "Settings", find: "Go to open Settings", to: "/settings", icon: Settings, keys: "," }];
 }

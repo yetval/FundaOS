@@ -87,18 +87,18 @@ const attention: Look = async (read, { now, investors, sample }) => {
 const investorsToChase: Look = async (read, { sample }) => {
   const raise = await read.raise();
   const open = raise.investors.filter((i) => i.stage !== "passed" && i.stage !== "committed").slice(0, 3);
-  if (!open.length) return say(raise.scanned_at ? "No open investor conversations were found in your email." : raise.investors.length ? "Everyone on your list has committed or passed. Link Gmail to find more in your email." : "No investors yet. Add one on the Raise page, or link Gmail to find them in your email.", null, "/raise", "Open Raise");
+  if (!open.length) return say(raise.scanned_at ? "No open investor conversations were found in your email." : raise.investors.length ? "Everyone on your list has committed or passed. Link Gmail to find more in your email." : "No investors yet. Add one on the Investors page, or link Gmail to find them in your email.", null, "/raise", "Open Investors");
   const who = open.map((i) => `${i.name || i.email}${i.firm ? ` at ${i.firm}` : ""}${i.last?.at ? ` (last wrote ${timeAgo(i.last.at)})` : ""}`);
-  return say(`Most likely first: ${list(who)}. That order is by how far along you are with them and how recently they wrote.`, sample ? "sample email" : "your email", "/raise", "Open Raise");
+  return say(`Most likely first: ${list(who)}. That order is by how far along you are with them and how recently they wrote.`, sample ? "sample email" : "your email", "/raise", "Open Investors");
 };
 
 const raiseStands: Look = async (read, { sample }) => {
   const raise = await read.raise();
   const open = raise.investors.filter((i) => i.stage !== "passed").length;
-  if (!raise.round.value && !raise.target.value && !open) return say("No round has been found or filled in yet.", null, "/raise", "Open Raise");
+  if (!raise.round.value && !raise.target.value && !open) return say("No round has been found or filled in yet.", null, "/raise", "Open Investors");
   const committed = raise.target.value ? `${money(raise.committed)} of ${money(raise.target.value)} is committed` : `${money(raise.committed)} is committed`;
   const unsaid = raise.investors.filter((i) => i.stage === "committed" && !i.amount).length;
-  return say(`${raise.round.value ? `${raise.round.value}: ` : ""}${committed}${unsaid ? `, and ${count(unsaid, "investor")} said yes without an amount` : ""}. ${count(open, "investor")} ${open === 1 ? "hasn't" : "haven't"} passed.`, sample ? "sample email" : "your email and what you filled in", "/raise", "Open Raise");
+  return say(`${raise.round.value ? `${raise.round.value}: ` : ""}${committed}${unsaid ? `, and ${count(unsaid, "investor")} said yes without an amount` : ""}. ${count(open, "investor")} ${open === 1 ? "hasn't" : "haven't"} passed.`, sample ? "sample email" : "your email and what you filled in", "/raise", "Open Investors");
 };
 
 const issues: Look = async (read, { sample }) => {

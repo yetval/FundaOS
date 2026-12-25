@@ -38,7 +38,7 @@ const NUMBERS: [string, RegExp][] = [
   ["what if we hire 2 people in 0 months", /^12\.3 months\./],
   ["what if we hire 2 people in 200 months", /^15\.5 months\. .*from August 2043/],
   ["how long does our cash last if we raise our round", /^58\.2 months\. .*your \$4,000,000 target/],
-  ["what if we raise our series a", /^The round on the Raise tab is Seed\./],
+  ["what if we raise our series a", /^The round on the Investors page is Seed\./],
   ["How long does our cash last if we hire 2 people at $10k a month in march and spend $50k once in april?", /^12\.7 months\./],
   ["if we hire 2 people how long does our cash last", /^12\.3 months\./],
   ["runway if we raise $2m in december", /^36\.9 months\. .*arriving now/],

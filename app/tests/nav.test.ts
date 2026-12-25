@@ -21,6 +21,11 @@ test("the bar stays short, starts at Home and only holds real screens", () => {
   }
 });
 
+test("an investor update is under Investors, with no tab of its own", () => {
+  assert.deepEqual(MONEY.pages.filter((p) => !p.within).map((p) => p.label), ["Runway", "Investors"]);
+  assert.equal(PAGES.find((p) => p.to === "/updates")!.within, PAGES.find((p) => p.label === "Investors")!.to);
+});
+
 test("a group is lit on each of its screens, and on no other", () => {
   for (const [role, group] of [["ceo", MONEY], ["gtm", MONEY], ["ceo", AI], ["engineer", AI]] as const) {
     const place = navFor(role).find((p) => p.label === group.label)!;

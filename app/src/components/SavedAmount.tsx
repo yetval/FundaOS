@@ -1,17 +1,41 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { editableMoney, parseAmount } from "../lib/amount";
 import { composing, selectAll } from "../lib/fields";
 import { cn } from "../lib/utils";
-import Reading from "./Reading";
+import Reading, { readAs } from "./Reading";
 import { smallFieldClass } from "./ui";
 
 /**
  * An amount in dollars that saves when the field is left, not on every key. What can't be read stays, with what is wrong
  * with it, and so does what couldn't be saved (`onSave` answers false).
  */
-export default function SavedAmount({ id, value, label, max, onSave, className }: { id?: string; value: number | null; label: string; max: number; onSave: (n: number | null) => Promise<boolean>; className?: string }) {
+export default function SavedAmount({
+  id,
+  value,
+  label,
+  max,
+  onSave,
+  onError,
+  onReading,
+  className,
+}: {
+  id?: string;
+  value: number | null;
+  label: string;
+  max: number;
+  onSave: (n: number | null) => Promise<boolean>;
+  /** What is wrong with it. The screen says so, where there is room for a sentence. */
+  onError: (message: string | null) => void;
+  /** Where "Read as $980,000" shows while it is typed. In a row it fits under the field. */
+  onReading?: (says: string | null) => void;
+  className?: string;
+}) {
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const says = error ? null : readAs(text);
+  useEffect(() => onReading?.(says), [says]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onError(error), [error]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function read() {
     if (text === null) return;
@@ -53,7 +77,7 @@ export default function SavedAmount({ id, value, label, max, onSave, className }
         onBlur={() => void read()}
         className={cn(smallFieldClass, "tabular [text-align:inherit]", error && "ring-1 ring-[rgb(var(--bad))]")}
       />
-      <Reading floating text={text} error={error} />
+      {!onReading && <Reading place="tucked" text={error ? null : text} />}
     </span>
   );
 }

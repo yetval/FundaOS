@@ -19,7 +19,7 @@ import { loadPromises, usePromises } from "../../lib/promiseStore";
 import { nameOf, promisedRows } from "../../lib/promises";
 import { useOutgoing } from "../../lib/sending";
 import { settingsLink } from "../../lib/settings";
-import { partsLeft, unfilled } from "../../lib/updates";
+import { partsLeft, standing, unfilled } from "../../lib/updates";
 import { downFirst, notCheckedSince, statusNow, uptimeText } from "../../lib/uptime";
 import { useAsync } from "../../lib/useAsync";
 import { clock, cn, modKey, money, openExternal, timeAgo } from "../../lib/utils";
@@ -512,13 +512,10 @@ export function InvestorsPanel() {
   const updates = useAsync("updates", () => api.updates());
   if (updates.error) return <CardError error={updates.error} retry={() => void updates.reload()} />;
   if (!updates.data) return <Loading />;
-  const latest = updates.data.updates[0];
-  const lastSent = updates.data.updates.find((u) => u.status === "sent");
-  const draft = latest?.status === "draft" ? latest : null;
-  const left = draft ? unfilled(draft.body).length : 0;
   const now = new Date();
+  const { draft, sent, last: lastSent } = standing(updates.data.updates, now);
+  const left = draft ? unfilled(draft.body).length : 0;
   const month = monthName(now);
-  const sentThisMonth = !draft && !!lastSent?.sent_at && new Date(lastSent.sent_at).getMonth() === now.getMonth() && new Date(lastSent.sent_at).getFullYear() === now.getFullYear();
   return (
     <div className="flex h-full flex-col overflow-y-auto px-6 pb-5">
       <div className="text-sm text-muted">
@@ -539,9 +536,9 @@ export function InvestorsPanel() {
       <Button
         variant="secondary"
         className="mt-3 self-start"
-        onClick={() => navigate(draft || sentThisMonth ? "/updates" : "/updates?new=1")}
+        onClick={() => navigate(draft || sent ? `/updates?id=${(draft ?? sent)!.id}` : "/updates?new=1")}
       >
-        {draft ? (left ? "Finish it" : "Review draft") : sentThisMonth ? "Read it" : "Draft it"}
+        {draft ? (left ? "Finish it" : "Review draft") : sent ? "Read it" : "Draft it"}
       </Button>
     </div>
   );
