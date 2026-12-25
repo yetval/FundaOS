@@ -1,6 +1,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { isOn, onChange } from "../lib/access";
 import { agentsFor, onWindows } from "./agents";
 import { isDesktop } from "./catalog";
 
@@ -48,6 +49,7 @@ interface Session {
 }
 
 const sessions = new Map<string, Session>();
+onChange(() => sessions.forEach((s) => (s.term.options.screenReaderMode = isOn("screenReader"))));
 
 function cssColor(name: string, alpha = 1): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -86,6 +88,7 @@ function session(panelId: string): Session {
     cursorBlink: true,
     allowProposedApi: false,
     scrollback: 5000,
+    screenReaderMode: isOn("screenReader"),
     theme: theme(),
   });
   const fit = new FitAddon();

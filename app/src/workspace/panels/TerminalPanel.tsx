@@ -26,6 +26,8 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
   const [custom, setCustom] = useState(cfg.preset === "custom" ? cfg.command ?? "" : "");
   const [cwd, setCwd] = useState(cfg.cwd ?? "");
   const [leaving, setLeaving] = useState(false);
+  const [inside, setInside] = useState(false);
+  const bar = useRef<HTMLDivElement>(null);
   const desktop = isDesktop();
   // Until the stack is known, or when the server is away, the usual ones are enough.
   const market = useAsync("market", () => api.market());
@@ -78,13 +80,20 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
   }
 
   return (
-    <div className="relative flex h-full flex-col">
-      <div className="flex items-center gap-2 px-6 pb-1.5 text-xs text-subtle">
+    <div
+      className="relative flex h-full flex-col"
+      onBlur={(e) => {
+        const typed = host.current?.querySelector("textarea");
+        if (typed && !e.currentTarget.contains(e.relatedTarget)) typed.tabIndex = 0;
+      }}
+    >
+      <div ref={bar} className="flex items-center gap-2 px-6 pb-1.5 text-xs text-subtle">
         <span className={cn("h-1.5 w-1.5 rounded-full", running ? "bg-good" : "bg-base-3")} />
         <span className="flex-1 truncate">
           {running ? (label ?? (cfg.command || "Shell")) : status === "exited" ? "Stopped" : "Not running"}
           {cfg.cwd ? ` · ${cfg.cwd}` : ""}
         </span>
+        {inside && <span className="shrink-0">⇧Esc to leave</span>}
         {leaving ? (
           <>
             <span>Stop it and go back?</span>
@@ -122,18 +131,21 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
         )}
       </div>
       <div className="relative min-h-0 flex-1 overflow-hidden px-4 pb-3">
-        {/* Tab belongs to the program in here. Shift and Escape is the way back to the board. */}
+        {/* Tab belongs to the program in here. Shift and Escape is the way out, and Tab then goes past it. */}
         <div
           ref={host}
           role="group"
           aria-label="Terminal. Press Shift and Escape to leave it."
           className="h-full w-full overflow-hidden rounded-xl bg-base p-3"
           onMouseDown={() => terminals.focus(panel.id)}
+          onFocus={() => setInside(true)}
+          onBlur={() => setInside(false)}
           onKeyDownCapture={(e) => {
             if (e.key !== "Escape" || !e.shiftKey) return;
             e.preventDefault();
             e.stopPropagation();
-            document.getElementById(`panel-${panel.id}`)?.focus();
+            (e.target as HTMLElement).tabIndex = -1;
+            bar.current?.querySelector("button")?.focus();
           }}
         />
         {showLauncher && (

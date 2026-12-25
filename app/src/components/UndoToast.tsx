@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect } from "react";
+import { useChoice } from "../lib/access";
 import { screenOffers, useUndoNext } from "../lib/notices";
 import { cn } from "../lib/utils";
 import { Kbd } from "./ui";
@@ -11,6 +12,7 @@ export default function UndoToast({ label, onUndo, z = true, className }: { labe
     return () => screenOffers(null);
   }, [label]);
   const newer = useUndoNext() !== null;
+  const keys = useChoice("singleKeys");
   return (
     <AnimatePresence>
       {label !== null && (
@@ -25,7 +27,7 @@ export default function UndoToast({ label, onUndo, z = true, className }: { labe
         >
           <span className="truncate">{label}</span>
           <button onClick={onUndo} className="flex shrink-0 items-center gap-2 rounded-md px-2 py-1 text-muted hover:bg-base-4 hover:text-fg">
-            Undo {z && !newer && <Kbd>Z</Kbd>}
+            Undo {keys && z && !newer && <Kbd>Z</Kbd>}
           </button>
         </motion.div>
       )}

@@ -10,6 +10,8 @@ import { useApp } from "../lib/app";
 import { useOpenSettingsPart } from "../lib/settings";
 import * as cache from "../lib/cache";
 import { setDark, useDark } from "../lib/theme";
+import { turn, useChoice } from "../lib/access";
+import { say } from "../lib/say";
 import { cn, parseAmount, parseEmails } from "../lib/utils";
 import { restartDemo } from "../lib/demo";
 import { devToken, firebaseEnabled, setDevToken, useAuth } from "../lib/auth";
@@ -69,6 +71,31 @@ function AppsSection() {
       )}
       <ErrorNote error={saveError} className="mt-3" />
     </div>
+  );
+}
+
+/** On or off, saved at once. */
+function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} className="flex w-fit items-center gap-3 rounded-lg text-sm text-fg">
+      <span aria-hidden className={cn("flex h-5 w-9 rounded-full p-0.5 transition-colors duration-150", on ? "justify-end bg-fg" : "bg-[rgb(var(--edge))]")}>
+        <span className="h-4 w-4 rounded-full bg-bg" />
+      </span>
+      {label}
+    </button>
+  );
+}
+
+function AccessSection() {
+  const singleKeys = useChoice("singleKeys");
+  const screenReader = useChoice("screenReader");
+  return (
+    <Section title="Keyboard and screen reader">
+      <div className="grid gap-3">
+        <Switch label="Single-key shortcuts" on={singleKeys} onChange={(on) => turn("singleKeys", on)} />
+        <Switch label="Screen reader support in terminals" on={screenReader} onChange={(on) => turn("screenReader", on)} />
+      </div>
+    </Section>
   );
 }
 
@@ -133,6 +160,7 @@ export default function Settings() {
       unsaved = null;
       setTyped(false);
       setSaved(true);
+      say("Saved");
       setTimeout(() => setSaved(false), 1500);
     } catch (e) {
       setError(e as Error);
@@ -252,6 +280,8 @@ export default function Settings() {
             ))}
           </div>
         </Section>
+
+        <AccessSection />
 
         <Section title="Your data">
           <YourData />

@@ -10,23 +10,27 @@ interface Fake {
   answer: (cmd: string, args: { onEvent: { onmessage: Send } }) => Promise<unknown>;
   type: ((data: string) => void) | null;
   resize: ((size: { cols: number; rows: number }) => void) | null;
+  options: { screenReaderMode?: boolean };
 }
-const fake: Fake = { answer: async () => 1, type: null, resize: null };
+const kept = new Map<string, string>();
+const fake: Fake = { answer: async () => 1, type: null, resize: null, options: {} };
+Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } });
 Object.assign(globalThis, { fake, window: { __TAURI_INTERNALS__: {} }, document: { documentElement: {}, createElement: () => ({ isConnected: false, remove() {} }) }, getComputedStyle: () => ({ getPropertyValue: () => "" }) });
 
 const made = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
 const FAKES: Record<string, string> = {
   "@xterm/addon-fit": made("export class FitAddon { fit() {} }"),
-  "@xterm/xterm": made("export class Terminal { options = {}; cols = 80; rows = 24; loadAddon() {} open() {} onData(f) { fake.type = f } onResize(f) { fake.resize = f } write() {} reset() {} focus() {} dispose() {} }"),
+  "@xterm/xterm": made("export class Terminal { constructor(o) { this.options = fake.options = o } cols = 80; rows = 24; loadAddon() {} open() {} onData(f) { fake.type = f } onResize(f) { fake.resize = f } write() {} reset() {} focus() {} dispose() {} }"),
   "@xterm/xterm/css/xterm.css": made(""),
   "@tauri-apps/api/core": made("export class Channel {} export const invoke = (cmd, args) => fake.answer(cmd, args)"),
   "./catalog": made("export const isDesktop = () => true"),
 };
 registerHooks({
-  resolve: (name, context, next) => (FAKES[name] ? { url: FAKES[name], shortCircuit: true } : next(name === "./agents" ? "./agents.ts" : name, context)),
+  resolve: (name, context, next) => (FAKES[name] ? { url: FAKES[name], shortCircuit: true } : next(name === "./agents" || name === "../lib/access" ? `${name}.ts` : name, context)),
 });
 const settle = () => new Promise((done) => setTimeout(done, 50));
 const terminals = await import("../src/workspace/terminals.ts");
+const { turn } = await import("../src/lib/access.ts");
 
 test("a program that ends before its number arrives isn't shown as running", async () => {
   const killed: unknown[] = [];
@@ -70,4 +74,16 @@ test("what a founder typed never runs by itself when the app opens again", () =>
   assert.ok(terminals.startsAgain({ preset: "claude", autostart: true }) && terminals.startsAgain({ preset: "shell", autostart: true }));
   assert.ok(!terminals.startsAgain({ preset: "custom", autostart: true }));
   assert.ok(!terminals.startsAgain({ preset: "claude", autostart: false }) && !terminals.startsAgain({}));
+});
+
+test("screen reader support reaches a terminal that is already open, and the next one", async () => {
+  fake.answer = async () => 11;
+  await terminals.start("open", {});
+  const open = fake.options;
+  assert.equal(open.screenReaderMode, false);
+  turn("screenReader", true);
+  assert.equal(open.screenReaderMode, true);
+  await terminals.start("later", {});
+  assert.equal(fake.options.screenReaderMode, true);
+  turn("screenReader", false);
 });
