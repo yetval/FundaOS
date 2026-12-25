@@ -11,7 +11,9 @@ import { settingsLink } from "../../lib/settings";
 import { useAsync } from "../../lib/useAsync";
 import CardError from "./CardError";
 import { Loading, SetUp } from "./shared";
-import { cn, money, openExternal, parseAmount, timeAgo } from "../../lib/utils";
+import { editable, LIMITS, parseAmount } from "../../lib/amount";
+import { cn, money, openExternal, timeAgo } from "../../lib/utils";
+import Reading from "../../components/Reading";
 
 /* The panels that belong to a role: issues and AI tokens for the engineer, leads and the raise for go-to-market. */
 
@@ -119,7 +121,7 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
     e.preventDefault();
     setError(null);
     try {
-      const budget = parseAmount(text, "The budget");
+      const budget = parseAmount(text, "The budget", LIMITS.tokens);
       if (budget !== null && budget < 1000) throw new Error("The budget should be at least 1,000 tokens.");
       await change(() => api.changeAi({ monthly_budget: budget }));
       setEditing(false);
@@ -168,7 +170,7 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
       ) : (
         <button
           onClick={() => {
-            setText(usage.budget ? String(usage.budget) : "");
+            setText(editable(usage.budget));
             setEditing(true);
           }}
           className="hit mt-2 text-xs text-muted underline underline-offset-4 hover:text-fg"
@@ -176,6 +178,7 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
           {usage.budget === null ? "Set a monthly budget" : "Change the budget"}
         </button>
       )}
+      {editing && <Reading text={text} sign="" />}
       <ErrorNote error={error} className="mt-2" />
       {usage.by_model.length > 0 && (
         <ul className="mt-5 space-y-3">

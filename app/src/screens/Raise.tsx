@@ -11,11 +11,14 @@ import { dateAfter, EMPTY_PLAN, forecast, forecastText, monthKey, monthsAhead, p
 import { loadPlan } from "../lib/runwayPlan";
 import { settingsLink } from "../lib/settings";
 import { useAsync } from "../lib/useAsync";
-import { cn, money, parseAmount, timeAgo } from "../lib/utils";
+import { cn, money, timeAgo } from "../lib/utils";
 import { openInvestors, useRaise } from "../workspace/panels/RolePanels";
 import { LONG_UNDO_MS } from "../workspace/undo";
 import SubTabs from "../components/SubTabs";
 import { MONEY } from "../lib/nav";
+import { LIMITS } from "../lib/amount";
+import { exact } from "../lib/fields";
+import SavedAmount from "../components/SavedAmount";
 
 const ROUNDS: Round[] = ["Pre-seed", "Seed", "Series A", "Series B", "Series C", "Bridge"];
 const STAGES: { id: Stage; name: string }[] = [
@@ -52,38 +55,6 @@ const withoutAmount = (r: RaiseData) => {
   const n = r.investors.filter((i) => i.stage === "committed" && !i.amount).length;
   return n ? `, and ${n} without an amount` : "";
 };
-
-/** An amount that saves when the field is left, not on every key. */
-function Amount({ value, label, onSave, className }: { value: number | null; label: string; onSave: (n: number | null) => void; className?: string }) {
-  const shown = value ? money(value) : "";
-  const [text, setText] = useState<string | null>(null);
-  const [wrong, setWrong] = useState(false);
-  return (
-    <input
-      value={text ?? shown}
-      aria-label={label}
-      aria-invalid={wrong}
-      placeholder="$0"
-      onFocus={(e) => e.target.select()}
-      onChange={(e) => {
-        setText(e.target.value);
-        setWrong(false);
-      }}
-      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      onBlur={() => {
-        if (text === null) return;
-        try {
-          const next = parseAmount(text, label);
-          setText(null);
-          if (next !== value) onSave(next);
-        } catch {
-          setWrong(true);
-        }
-      }}
-      className={cn(field, "tabular", wrong && "ring-1 ring-[rgb(var(--bad))]", className)}
-    />
-  );
-}
 
 export default function Raise() {
   const navigate = useNavigate();
@@ -176,7 +147,7 @@ export default function Raise() {
             {open.length === 0 && <p className="px-6 pt-3 text-sm text-subtle">{scanning ? "Looking through your email…" : "No investors yet."}</p>}
             <ul className="mt-2 px-3">
               {open.map((i) => (
-                <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
+                <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => save(() => api.changeInvestor({ email: i.email, ...patch }))} />
               ))}
             </ul>
             {open.length > 0 && <p className="px-6 pt-3 text-xs text-subtle">Ranked by stage and how recently they wrote. Not a forecast.</p>}
@@ -188,7 +159,7 @@ export default function Raise() {
               </div>
               <ul className="mt-2 px-3">
                 {passed.map((i) => (
-                  <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
+                  <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => save(() => api.changeInvestor({ email: i.email, ...patch }))} />
                 ))}
               </ul>
             </Card>
@@ -211,7 +182,7 @@ export default function Raise() {
           </p>
           <div className="mt-4 text-xs text-subtle">
             Target
-            <Amount value={data.target.value} label="Target" onSave={(target) => void save(() => api.changeRaise({ target }))} className="mt-1 block w-full" />
+            <SavedAmount value={data.target.value} label="The target" max={LIMITS.raise} onSave={(target) => save(() => api.changeRaise({ target }))} className="mt-1 block w-full" />
           </div>
           <p className="mt-1 text-xs text-subtle">
             <Origin noMail={noMail} of={data.target} reset={() => void save(() => api.changeRaise({ target: null }))} />
@@ -281,7 +252,7 @@ function Lasts({ now, plan, raise, today }: { now: Now; plan: Plan | null; raise
 
 type Patch = Omit<Parameters<typeof api.changeInvestor>[0], "email">;
 
-function InvestorRow({ investor: i, onChange, onRemove }: { investor: Investor; onChange: (patch: Patch) => void; onRemove: () => void }) {
+function InvestorRow({ investor: i, onChange, onRemove }: { investor: Investor; onChange: (patch: Patch) => Promise<boolean>; onRemove: () => void }) {
   const navigate = useNavigate();
   const who = i.name || i.email;
   return (
@@ -311,11 +282,11 @@ function InvestorRow({ investor: i, onChange, onRemove }: { investor: Investor; 
         <X className="h-3.5 w-3.5" />
       </button>
       {i.stage === "committed" ? (
-        <Amount value={i.amount ?? null} label={`Amount from ${who}`} onSave={(amount) => onChange({ amount: amount ?? 0 })} className="w-28 text-right" />
+        <SavedAmount value={i.amount ?? null} label={`Amount from ${who}`} max={LIMITS.raise} onSave={(amount) => onChange({ amount: amount ?? 0 })} className="w-28 text-right" />
       ) : (
         <span className="w-28 px-2 text-right text-xs text-muted">{i.stage === "passed" ? "" : i.likelihood}</span>
       )}
-      <select value={i.stage} onChange={(e) => onChange({ stage: e.target.value as Stage })} aria-label={`Stage of ${who}`} className={cn(field, "w-36")}>
+      <select value={i.stage} onChange={(e) => void onChange({ stage: e.target.value as Stage })} aria-label={`Stage of ${who}`} className={cn(field, "w-36")}>
         {STAGES.map((s) => (
           <option key={s.id} value={s.id}>
             {s.name}
@@ -340,7 +311,7 @@ function AddInvestor({ onAdd, onClose }: { onAdd: (patch: { email: string; name:
       }}
     >
       <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" aria-label="Name" maxLength={200} className={cn(field, "w-40")} />
-      <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Email" maxLength={320} className={cn(field, "w-52")} />
+      <input {...exact} required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Email" maxLength={320} className={cn(field, "w-52")} />
       <input value={firm} onChange={(e) => setFirm(e.target.value)} placeholder="Fund" aria-label="Fund" maxLength={200} className={cn(field, "w-36")} />
       <Button type="submit">Add</Button>
     </form>

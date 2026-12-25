@@ -21,6 +21,8 @@ import {
   type Unit,
 } from "../numbers";
 import type { PanelProps } from "./types";
+import Reading from "../../components/Reading";
+import { editable } from "../../lib/amount";
 
 const field =
   "h-7 min-w-0 rounded-md border border-edge bg-transparent px-2 text-sm text-fg outline-none placeholder:text-subtle focus:ring-1 focus:ring-[rgb(var(--ring))]";
@@ -203,6 +205,9 @@ function Goal({ value, goal, unit }: { value: number; goal: number; unit: Unit }
   );
 }
 
+/** What is typed without its sign or unit, for saying what it is read as. */
+const size = (text: string) => text.replace(/^\s*[-−–]|[€£%]/g, "");
+
 function ValueForm({
   name,
   points,
@@ -270,6 +275,7 @@ function ValueForm({
           Cancel
         </button>
       </div>
+      <Reading text={size(text)} sign="" />
       {error ? (
         <p role="alert" className="mt-1 text-xs text-bad">
           {error}
@@ -307,7 +313,7 @@ function SettingsForm({
 }) {
   const [name, setName] = useState(start?.name ?? "");
   const [unit, setUnit] = useState<Unit>(start?.unit ?? "");
-  const [goal, setGoal] = useState(start?.goal?.toString() ?? "");
+  const [goal, setGoal] = useState(start?.goal == null ? "" : `${start.goal < 0 ? "-" : ""}${editable(Math.abs(start.goal)) || "0"}`);
   const [error, setError] = useState<string | null>(null);
 
   return (
@@ -358,6 +364,7 @@ function SettingsForm({
           className={cn(field, "tabular w-0 flex-1")}
         />
       </div>
+      <Reading text={size(goal)} sign="" />
       {error && (
         <p role="alert" className="text-xs text-bad">
           {error}

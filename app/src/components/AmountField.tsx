@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { cn, money, readAmount } from "../lib/utils";
-
-const shown = (n: number) => (n ? `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}` : "");
+import { editableMoney, readAmount } from "../lib/amount";
+import { composing, selectAll } from "../lib/fields";
+import { cn, money } from "../lib/utils";
+import Reading from "./Reading";
 
 /**
  * A money field. What is typed stays as it is until the field is left or Enter is pressed, and is read then, so "1.5M" and
@@ -53,33 +54,39 @@ export default function AmountField({
   leave.current = read;
   useEffect(() => () => leave.current(), []);
 
-  const content = text ?? shown(value);
+  const content = text ?? editableMoney(value);
   return (
     <>
-      <input
-        value={content}
-        onFocus={() => {
-          if (text === null) before.current = value;
-        }}
-        onChange={(e) => {
-          setText(e.target.value);
-          if (error) say(null);
-          if (!live) return;
-          try {
-            onChange(readAmount(e.target.value, label, max));
-          } catch {
-            // Half an amount, or a wrong one. It's read again when the field is left.
-          }
-        }}
-        onBlur={read}
-        onKeyDown={(e) => e.key === "Enter" && read()}
-        placeholder="$0"
-        aria-label={label}
-        aria-invalid={error !== null}
-        aria-describedby={error && !onError ? errorId : undefined}
-        style={{ width: `calc(${content.length}ch + 1.375rem)` }}
-        className={cn("tabular h-8 max-w-full shrink-0 rounded-md border border-edge bg-transparent px-2 text-right text-sm text-fg placeholder:text-subtle", error && "text-bad", className)}
-      />
+      <span className="relative inline-flex min-w-0 max-w-full shrink-0">
+        <input
+          {...selectAll}
+          value={content}
+          inputMode="decimal"
+          onFocus={(e) => {
+            if (text === null) before.current = value;
+            selectAll.onFocus(e);
+          }}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (error) say(null);
+            if (!live) return;
+            try {
+              onChange(readAmount(e.target.value, label, max));
+            } catch {
+              // Half an amount, or a wrong one. It's read again when the field is left.
+            }
+          }}
+          onBlur={read}
+          onKeyDown={(e) => e.key === "Enter" && !composing(e) && read()}
+          placeholder="$0"
+          aria-label={label}
+          aria-invalid={error !== null}
+          aria-describedby={error && !onError ? errorId : undefined}
+          style={{ width: `calc(${content.length}ch + 1.375rem)` }}
+          className={cn("tabular h-8 max-w-full shrink-0 rounded-md border border-edge bg-transparent px-2 text-right text-sm text-fg placeholder:text-subtle", error && "text-bad", className)}
+        />
+        <Reading floating text={error ? null : text} />
+      </span>
       {error && !onError && (
         <p id={errorId} role="alert" className="order-last basis-full text-xs text-bad">
           {error}
