@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { editableMoney, readAmount } from "../lib/amount";
 import { composing, selectAll } from "../lib/fields";
 import { cn, money } from "../lib/utils";
-import Reading from "./Reading";
+import Reading, { readAs } from "./Reading";
 import { smallFieldClass } from "./ui";
 
 /**
@@ -16,6 +16,7 @@ export default function AmountField({
   max,
   live = false,
   onError,
+  onReading,
   className,
 }: {
   value: number;
@@ -26,6 +27,8 @@ export default function AmountField({
   live?: boolean;
   /** Where the error shows, when that isn't in the row under the field. */
   onError?: (message: string | null) => void;
+  /** Where "Read as $980,000" shows while it is typed, when there is something over the field that it would cover. */
+  onReading?: (says: string | null) => void;
   className?: string;
 }) {
   const [text, setText] = useState<string | null>(null);
@@ -49,6 +52,9 @@ export default function AmountField({
       say(`${(e as Error).message} Still counting ${money(before.current)}.`);
     }
   }
+
+  const says = error ? null : readAs(text);
+  useEffect(() => onReading?.(says), [says]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A shortcut leaves the page without leaving the field first.
   const leave = useRef(read);
@@ -86,7 +92,7 @@ export default function AmountField({
           style={{ width: `calc(${content.length}ch + 1.625rem)` }}
           className={cn(smallFieldClass, "tabular max-w-full shrink-0 text-right", error && "text-bad", className)}
         />
-        <Reading floating text={error ? null : text} />
+        {!onReading && <Reading place="floating" text={error ? null : text} />}
       </span>
       {error && !onError && (
         <p id={errorId} role="alert" className="order-last basis-full text-xs text-bad">

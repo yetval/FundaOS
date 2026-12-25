@@ -14,7 +14,7 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | Command bar (⌘K) | Ask anything about the business; the agent calls tools and cites sources | Everything |
 | Revenue card | MRR and weekly change, new customers, churn, runway | Stripe + your cash number |
 | Automated runway | Cash across your Mercury accounts, what you spend in an average month, and where that is heading over the next six. The runway page plans hires, growth, one-off costs and a raise month by month | Mercury |
-| Raise | Which round you're on, its target, who is likely to invest and where each conversation stands, read from your email. Correct anything, and it stays corrected | Gmail |
+| Investors | Which round you're on, its target, who is likely to invest and where each conversation stands, read from your email. Correct anything, and it stays corrected. This month's update to them stands beside it | Gmail |
 | Issues, leads and AI tokens | Sites that are down, bugs customers reported and open GitHub issues for the engineer. People asking about price or a demo for go-to-market. Tokens left of a monthly budget | Gmail, GitHub, Stripe |
 | AI from several companies | Pick a model for the orchestrator, the agents and the subagents, from Anthropic, OpenAI, Google, xAI or OpenRouter, in any mix. Sign in with ChatGPT, Claude or OpenRouter, or paste a key | Your AI accounts |
 | Media | Write one note and get a post for Instagram, TikTok, X, LinkedIn, Threads, Bluesky, Facebook and Mastodon. Post or schedule them in one click, see what is planned and what went out, who names you on Hacker News, and which press wrote to you | Buffer, Gmail |
@@ -24,7 +24,7 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | Email to fix | On a bug report, "Fix with AI" opens a coding agent beside the email, in the folder you pick, with the report, the customer, and related PRs and issues as context. It asks which open issue it is, says who is assigned and which pull requests are open, and stops you when someone else is already fixing it. Works with Claude Code, Codex, GitHub Copilot CLI, Gemini CLI, Qwen Code and Mistral Vibe, each started in the mode that asks you before it changes something. When you say it is fixed, "Reply with the fix" drafts the answer to the customer from what changed | Gmail, Stripe, GitHub, your computer |
 | Promises kept | Whoever reported a bug stays on Home after your first reply, with one next step: the fix, "Is it fixed?", "Shipped?", then "Tell Priya", which drafts the news in the same thread. The app sees that files changed, or that a pull request was merged. Whether it works and whether it is live is for you to say | Gmail, Stripe, GitHub, your computer |
 | Systems | Uptime checks every minute, incidents explained in plain English | Your website URL |
-| Investor update | Drafts the monthly update from real data and sends it to your list | Stripe, GitHub, Gmail |
+| Investor update | Opens from Investors. Drafts the monthly update from real data and sends it to your list | Stripe, GitHub, Gmail |
 
 Trust rule: nothing leaves the app (an email, an update, a post) without one human click.
 

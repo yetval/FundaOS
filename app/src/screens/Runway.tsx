@@ -157,6 +157,8 @@ export default function Runway() {
   const { plan, loaded, loadError, reload, change, state, error: saveError, save } = usePlan();
   const round = useRaise();
   const today = useMemo(() => new Date(), []);
+  // What the cost being typed is read as, and whose it is. It takes the line under that hire.
+  const [reading, setReading] = useState<{ of: string; says: string } | null>(null);
 
   // Hires tried out on Home come along, unless a plan is already saved.
   const [offer, setOffer] = useState<Plan["hires"] | null>(null);
@@ -332,10 +334,10 @@ export default function Runway() {
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted">
                       <Month value={h.start} onChange={(start) => set({ start })} label={`Start month for ${who}`} today={today} />
-                      <AmountField value={h.monthly} onChange={(monthly) => set({ monthly })} label={`Monthly cost of ${who}`} max={MAX_MONTHLY} className="min-w-24" />
+                      <AmountField value={h.monthly} onChange={(monthly) => set({ monthly })} label={`Monthly cost of ${who}`} max={MAX_MONTHLY} onReading={(says) => setReading(says ? { of: h.id, says } : null)} className="min-w-24" />
                       / mo
                     </div>
-                    <Effect text={effect({ hire: h.id })} />
+                    <Effect text={reading?.of === h.id ? reading.says : effect({ hire: h.id })} />
                   </div>
                 );
               })}

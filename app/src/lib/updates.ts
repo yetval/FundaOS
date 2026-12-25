@@ -1,4 +1,4 @@
-import type { Investor, Metrics, Stage } from "./api";
+import type { Investor, InvestorUpdate, Metrics, Stage } from "./api";
 import { CAP_MONTHS, EMPTY_PLAN, forecast, monthsText, planText, round1, startingPoint, type Plan } from "./runway.ts";
 import { money } from "./utils.ts";
 import { count, shortDay } from "./format.ts";
@@ -21,6 +21,15 @@ export const unfilled = (body: string): string[] => PROMPTS.filter((p) => body.i
 export const blank = (subject: string, body: string): string | null => (!subject.trim() ? "Add a subject." : !body.trim() ? "There's nothing in it yet." : null);
 
 export const partsLeft = (n: number) => `${n} ${n === 1 ? "part" : "parts"} to fill in`;
+
+/** Where the update stands this month: the newest draft, the one that went out this month, or neither. `last` is the last one that went out at all. */
+export function standing(updates: InvestorUpdate[], now: Date): { draft: InvestorUpdate | null; sent: InvestorUpdate | null; last: InvestorUpdate | null } {
+  const draft = updates[0]?.status === "draft" ? updates[0] : null;
+  const last = updates.filter((u) => u.status === "sent" && u.sent_at).sort((a, b) => Date.parse(b.sent_at!) - Date.parse(a.sent_at!))[0] ?? null;
+  const at = last && new Date(last.sent_at!);
+  const thisMonth = !draft && at && at.getMonth() === now.getMonth() && at.getFullYear() === now.getFullYear();
+  return { draft, sent: thisMonth ? last : null, last };
+}
 
 interface Span {
   start: number;

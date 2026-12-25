@@ -80,10 +80,10 @@ test("the saved plan is never mixed in without saying so", () => {
   assert.match(answer("how long does our cash last with our plan"), /nothing in your plan yet/);
 });
 
-test("our round is the one in the plan, or the target on the Raise tab, and never made up", () => {
+test("our round is the one in the plan, or the target on the Investors page, and never made up", () => {
   assert.match(answer("what if we close our round"), /Counts your \$4,000,000 target\. Assumes the money is there now\.$/);
   assert.match(answer("what if we close our round", plan({ raise: { amount: 3e6, month: "2027-06" } })), /Counts your \$3,000,000 raise arriving in June 2027\./);
-  assert.match(answer("what if we close our series a"), /The round on the Raise tab is Seed/);
+  assert.match(answer("what if we close our series a"), /The round on the Investors page is Seed/);
   const none = { round: { value: null }, target: { value: null } } as typeof round;
   assert.match(answerWhatIf(changes("what if we close our round"), m, EMPTY_PLAN, none, today), /no target yet/);
 });
