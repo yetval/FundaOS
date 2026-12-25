@@ -9,6 +9,7 @@ import { Button, cardTitle, ErrorNote, pickClass } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { api, isOffline, type BusinessType, type WorkspacePanel } from "../lib/api";
 import { useApp } from "../lib/app";
+import { useToday } from "../lib/fresh";
 import { isTyping, useKeys } from "../lib/keys";
 import { useReconnect } from "../lib/online";
 import { isShortcut } from "../lib/access";
@@ -252,6 +253,7 @@ export default function Home() {
   const [doc, setDoc] = useState<Boards>(() => toBoards((me && saver.current(me)) ?? buildWorkspace(me?.business_type, roleOf(me))));
   const [business, setBusiness] = useState<BusinessType>(me?.business_type ?? "other");
   const role = roleOf(me);
+  useToday(); // the date at the top
   const [sheet, setSheet] = useState<"panels" | "board" | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const { width, containerRef, mounted } = useContainerWidth();

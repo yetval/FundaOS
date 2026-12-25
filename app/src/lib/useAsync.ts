@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError, isOffline } from "./api";
 import * as cache from "./cache";
+import { useFresh } from "./fresh";
 import { useReconnect } from "./online";
 
 /** Loads data under a cache key: what was there last time shows at once, then it refreshes. */
@@ -44,6 +45,8 @@ export function useAsync<T>(key: string, fn: () => Promise<T>) {
   }, [run]);
 
   useReconnect(() => void run(true));
+
+  useFresh(key, run, fnRef);
 
   // A server that stumbled is asked again by itself, a little later each time.
   const tries = useRef(0);

@@ -7,6 +7,8 @@ import { issueLike } from "../../lib/day";
 import { api, ApiError, type AiState, type Raise } from "../../lib/api";
 import { useApp } from "../../lib/app";
 import * as cache from "../../lib/cache";
+import { downFrom, useSystemsNow } from "../../lib/down";
+import { useMailRead } from "../../lib/mailRead";
 import { settingsLink } from "../../lib/settings";
 import { useAsync } from "../../lib/useAsync";
 import CardError from "./CardError";
@@ -23,11 +25,13 @@ const heading = "px-3 pb-1 pt-3 text-xs text-subtle first:pt-0";
 export function IssuesPanel() {
   const navigate = useNavigate();
   const issues = useAsync("issues", () => api.issues());
+  const systems = useSystemsNow();
   const d = issues.data;
   if (issues.error) return <CardError error={issues.error} retry={() => void issues.reload()} />;
   if (!d) return <Loading />;
   const { github } = d;
-  if (!github.connected && !d.down.length && !d.reports.length)
+  const down = downFrom(systems) ?? d.down;
+  if (!github.connected && !down.length && !d.reports.length)
     return (
       <SetUp to={settingsLink("github")} action="Link GitHub">
         GitHub issues, sites that are down and bugs customers report.
@@ -35,7 +39,7 @@ export function IssuesPanel() {
     );
   return (
     <div className="h-full overflow-y-auto px-3 pb-4">
-      {d.down.map((i) => (
+      {down.map((i) => (
         <button key={i.id} onClick={() => navigate(`/systems?incident=${i.id}`)} className={row}>
           <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-bad" />
           <span className="min-w-0 flex-1">
@@ -237,6 +241,7 @@ export function AiUsagePanel() {
 export function LeadsPanel() {
   const navigate = useNavigate();
   const leads = useAsync("leads", () => api.leads());
+  const mailRead = useMailRead();
   if (leads.error) return <CardError error={leads.error} retry={() => void leads.reload()} />;
   if (!leads.data) return <Loading />;
   const list = leads.data.leads;
@@ -246,6 +251,7 @@ export function LeadsPanel() {
         People who ask about price, a demo or a trial.
       </SetUp>
     );
+  if (!list.length && !mailRead) return <Loading />;
   if (!list.length)
     return <p className="px-6 text-sm leading-relaxed text-subtle">Nobody has asked about price, a demo or a trial in the last 45 days.</p>;
   const waiting = list.filter((l) => l.waiting).length;
