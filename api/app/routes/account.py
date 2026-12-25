@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request
@@ -12,12 +13,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import current_user
 from ..config import get_settings
 from ..db import get_db
-from ..integrations import account, signin
+from ..integrations import account, demo, signin
 from ..models import User
 from ..services import stored
 from .apps import EXPIRED, _page, base_of
 
-router = APIRouter(tags=["account"])
+
+@asynccontextmanager
+async def _lifespan(_: Any):
+    await demo.load()  # what was linked in the demo, before the first screen asks for it
+    yield
+
+
+router = APIRouter(tags=["account"], lifespan=_lifespan)
 COOKIE = "fundaos_account"
 
 

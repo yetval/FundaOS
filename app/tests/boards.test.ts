@@ -150,6 +150,20 @@ test("every starting layout is one the server accepts, and SaaS stays as the dem
   assert.deepEqual(buildWorkspace("saas").panels.map((p) => p.type), ["brief", "runway", "metrics", "inbox", "meetings", "systems", "github", "investors", "todo"]);
 });
 
+test("a first board opens on what needs the founder, wide enough to read, and never on an empty terminal", () => {
+  for (const { id } of BUSINESS_TYPES) {
+    const { panels, layout } = buildWorkspace(id, "ceo");
+    assert.equal(panels[0].type, "brief", id);
+    assert.ok(layout[0].w >= 8, id);
+    for (const role of ["engineer", "gtm"] as const) {
+      const board = buildWorkspace(id, role);
+      const brief = board.panels.findIndex((p) => p.type === "brief");
+      assert.ok(board.layout[brief].w >= 7, `${id} ${role}`);
+      assert.ok(!board.panels.slice(0, brief).some((p) => p.type === "terminal"), `${id} ${role}`);
+    }
+  }
+});
+
 test("no starting board has a hole between its cards, and its list is in the order it is read", () => {
   for (const { id } of BUSINESS_TYPES)
     for (const role of ["ceo", "engineer", "gtm"] as const) {

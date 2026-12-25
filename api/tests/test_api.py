@@ -8,6 +8,7 @@ import pytest
 from app.agent import llm
 from app.config import get_settings
 from app.db import SessionLocal
+from app.integrations.demo import SAMPLE_DRAFT
 from app.models import Check, Email, Incident, Monitor, User
 from app.services import inbox as inbox_service
 from app.services import uptime
@@ -323,7 +324,7 @@ def test_investor_draft_has_real_numbers_without_ai(client):
     client.post("/inbox/sync", headers=AUTH)
     out = client.post("/inbox/demo-2/draft", headers=AUTH).json()
     assert "$18,420" in out["draft"] and "15.5 months" in out["draft"]
-    assert out["draft_sources"] == ["Stripe", "Mercury"]
+    assert out["draft_sources"] == ["Stripe", "Mercury", SAMPLE_DRAFT]
 
 
 # ---- rough handling: bad input, and an AI that fails
@@ -395,7 +396,7 @@ def test_demo_draft_never_waits_on_the_ai(client, broken_ai, monkeypatch, kind):
 
         monkeypatch.setattr(inbox_service, "run_agent", hang)
     out = client.post("/inbox/demo-2/draft", headers=AUTH).json()
-    assert "$18,420" in out["draft"] and out["draft_sources"] == ["Stripe", "Mercury", inbox_service.NO_AI_SOURCE]
+    assert "$18,420" in out["draft"] and out["draft_sources"] == ["Stripe", "Mercury", SAMPLE_DRAFT, inbox_service.NO_AI_SOURCE]
 
 
 def test_sent_mail_cannot_come_back(client):

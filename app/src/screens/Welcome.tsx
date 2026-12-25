@@ -76,6 +76,7 @@ export default function Welcome({ onReady }: { onReady: () => void }) {
       <main className="m-auto w-full max-w-[22rem] py-10">
         <Brand className="mb-9 h-9" />
         <h1 className="text-3xl font-medium tracking-[-0.03em] text-fg">Know what needs you today.</h1>
+        <p className="mt-2.5 text-base text-muted">Your mail, money and bugs in one place.</p>
         <div className="mt-8 grid gap-2.5">
           {waiting ? (
             <div role="status" className="flex items-center gap-2.5 rounded-lg bg-base-2 px-3.5 py-2.5 text-sm text-muted">

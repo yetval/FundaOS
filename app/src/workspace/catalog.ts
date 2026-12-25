@@ -79,6 +79,8 @@ const NUMBERS = (names: [name: string, unit?: OwnNumber["unit"]][]) => ({
  * A row is 36px and a gap 16, so a card is 52h - 16 high. Each card is as high as what it usually holds: five rows for
  * three meetings, seven for four emails. Cards are listed in reading order and packed to the left and up, which makes
  * columns that can end at different heights. A full-width card goes where the ones above it end level.
+ * The CEO's boards open on the brief, two thirds wide, so its lines are whole at the smallest window. Cards that are
+ * empty on the first day, such as a terminal or numbers to type in, come after it.
  */
 export const BUSINESS_TYPES: BusinessDef[] = [
   {
@@ -113,14 +115,15 @@ export const BUSINESS_TYPES: BusinessDef[] = [
   {
     id: "ai",
     name: "AI product",
-    blurb: "Terminal first, then the numbers.",
+    blurb: "What needs you, your cash and a terminal.",
     panels: [
-      { type: "terminal", w: 7, h: 9 },
-      { type: "brief", w: 5, h: 8 },
-      { type: "systems", w: 5, h: 3 },
-      { type: "metrics", w: 7, h: 3 },
-      { type: "github", w: 5, h: 7 },
-      { type: "inbox", w: 7, h: 7 },
+      { type: "brief", w: 8, h: 8 },
+      { type: "runway", w: 4, h: 8 },
+      { type: "metrics", w: 12, h: 3 },
+      { type: "inbox", w: 4, h: 7 },
+      { type: "terminal", w: 8, h: 8 },
+      { type: "github", w: 4, h: 7 },
+      { type: "systems", w: 8, h: 3 },
     ],
   },
   {
@@ -128,13 +131,13 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     name: "Marketplace",
     blurb: "Inbox and revenue first.",
     panels: [
+      { type: "brief", w: 8, h: 8 },
+      { type: "inbox", w: 4, h: 8 },
       { type: "metrics", w: 12, h: 3 },
       { type: "numbers", w: 12, h: 4, config: NUMBERS([["New buyers"], ["New sellers"], ["Orders"]]) },
-      { type: "brief", w: 8, h: 8 },
-      { type: "inbox", w: 4, h: 7 },
       { type: "meetings", w: 4, h: 5 },
       { type: "notes", w: 4, h: 5, title: "Supply / demand notes" },
-      { type: "links", w: 4, h: 5, config: LINKS([["Stripe", "https://dashboard.stripe.com"], ["Analytics", "https://analytics.google.com"]]) },
+      { type: "links", w: 4, h: 4, config: LINKS([["Stripe", "https://dashboard.stripe.com"], ["Analytics", "https://analytics.google.com"]]) },
       { type: "investors", w: 4, h: 4 },
     ],
   },
@@ -143,9 +146,9 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     name: "E-commerce / DTC",
     blurb: "Orders, customers and cash.",
     panels: [
-      { type: "numbers", w: 12, h: 4, config: NUMBERS([["Orders"], ["Sales", "$"], ["Returns"], ["Average order", "$"]]) },
       { type: "brief", w: 8, h: 8 },
       { type: "runway", w: 4, h: 8 },
+      { type: "numbers", w: 12, h: 4, config: NUMBERS([["Orders"], ["Sales", "$"], ["Returns"], ["Average order", "$"]]) },
       { type: "inbox", w: 8, h: 7 },
       { type: "systems", w: 4, h: 3, title: "Storefront" },
       { type: "links", w: 4, h: 4, config: LINKS([["Shopify", "https://admin.shopify.com"], ["Stripe", "https://dashboard.stripe.com"]]) },
@@ -172,10 +175,10 @@ export const BUSINESS_TYPES: BusinessDef[] = [
     name: "Agency / services",
     blurb: "Clients and cash flow.",
     panels: [
-      { type: "numbers", w: 8, h: 4, config: NUMBERS([["Open quotes"], ["Unpaid invoices", "$"], ["Billable hours"]]) },
-      { type: "todo", w: 4, h: 4 },
       { type: "brief", w: 8, h: 8 },
       { type: "runway", w: 4, h: 8 },
+      { type: "numbers", w: 8, h: 4, config: NUMBERS([["Open quotes"], ["Unpaid invoices", "$"], ["Billable hours"]]) },
+      { type: "todo", w: 4, h: 4 },
       { type: "inbox", w: 4, h: 7 },
       { type: "notes", w: 4, h: 6, title: "Client notes" },
       { type: "meetings", w: 4, h: 5 },
@@ -201,21 +204,21 @@ const ROLE_PANELS: Record<Exclude<Role, "ceo">, Seed[]> = {
   engineer: [
     { type: "issues", w: 7, h: 9 },
     { type: "ai_usage", w: 5, h: 10 },
-    { type: "terminal", w: 7, h: 8 },
+    { type: "brief", w: 7, h: 8 },
     { type: "systems", w: 5, h: 3 },
-    { type: "brief", w: 5, h: 8 },
-    { type: "inbox", w: 7, h: 7 },
     { type: "github", w: 5, h: 6 },
+    { type: "terminal", w: 7, h: 8 },
+    { type: "inbox", w: 5, h: 7 },
   ],
   gtm: [
     { type: "leads", w: 7, h: 5 },
     { type: "raise", w: 5, h: 7 },
     { type: "numbers", w: 7, h: 4, title: "Marketing", config: NUMBERS([["Site visitors"], ["Signups"], ["Demos booked"], ["Ad spend", "$"]]) },
-    { type: "brief", w: 5, h: 8 },
-    { type: "metrics", w: 7, h: 3 },
-    { type: "todo", w: 7, h: 4, title: "Campaigns" },
     { type: "investors", w: 5, h: 4 },
-    { type: "inbox", w: 7, h: 7 },
+    { type: "brief", w: 7, h: 8 },
+    { type: "inbox", w: 5, h: 7 },
+    { type: "metrics", w: 7, h: 3 },
+    { type: "todo", w: 5, h: 4, title: "Campaigns" },
   ],
 };
 

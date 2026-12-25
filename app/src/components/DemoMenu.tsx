@@ -1,13 +1,14 @@
 import { LogOut, RotateCcw, Sparkle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../lib/app";
-import { restartDemo } from "../lib/demo";
+import { ownName, restartDemo } from "../lib/demo";
 import { leave, localServer } from "../lib/server";
 import { cn } from "../lib/utils";
 
-/** Says that this is the sample company, and starts it over, any number of times. */
+/** Says that this is the demo, and starts it over, any number of times. */
 export default function DemoMenu() {
   const { me } = useApp();
+  const name = ownName(me);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -54,12 +55,13 @@ export default function DemoMenu() {
         aria-haspopup="menu"
         aria-expanded={open}
         title="Made-up data. Nothing is sent."
-        className="mr-1 whitespace-nowrap rounded-lg bg-base-3 px-2 py-1 text-xs font-medium text-muted transition-colors duration-150 hover:bg-base-4 hover:text-fg"
+        className="mr-1 flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-base-3 px-2 py-1 text-xs font-medium text-muted transition-colors duration-150 hover:bg-base-4 hover:text-fg"
       >
+        {name && <span className="max-w-36 truncate text-fg">{name}</span>}
         Demo
       </button>
       {open && (
-        <div role="menu" aria-label="Demo" className="appear absolute right-0 top-full z-30 mt-2 w-56 rounded-xl bg-base-3 p-1.5 shadow-[0_18px_50px_-12px_rgb(0_0_0/0.6)]">
+        <div role="menu" aria-label="Demo" aria-describedby="demo-clears" className="appear absolute right-0 top-full z-30 mt-2 w-60 rounded-xl bg-base-3 p-1.5 shadow-[0_18px_50px_-12px_rgb(0_0_0/0.6)]">
           {items.map(({ label, icon: Icon, run: work }) => (
             <button
               key={label}
@@ -72,6 +74,9 @@ export default function DemoMenu() {
               <Icon aria-hidden className="h-4 w-4 text-subtle" strokeWidth={1.75} /> {label}
             </button>
           ))}
+          <p id="demo-clears" className="px-2.5 pb-1.5 pt-2 text-xs leading-relaxed text-subtle">
+            Starting over clears sent replies, boards and the hire plan.
+          </p>
           {problem && (
             <p role="alert" className="px-2.5 py-2 text-xs text-bad">
               {problem}

@@ -4,24 +4,26 @@ from __future__ import annotations
 
 import html
 import logging
+from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlsplit
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from mcp.client.oauth import OAuthError
 from pydantic import BaseModel, Field
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import current_user
 from ..config import get_settings
 from ..db import get_db
-from ..integrations import app_oauth, buffer, mcp_read, signin
+from ..integrations import app_oauth, buffer, demo as sample, mcp_read, signin
 from ..integrations import apps as catalog
 from ..integrations.apps import APPS, BY_ID, App
 from ..integrations.client import ProviderError, Rejected, connection_status
 from ..logos import logo
-from ..models import User
-from ..services import secrets
+from ..models import Brief, User
+from ..services import brief, secrets
 
 router = APIRouter(tags=["apps"])
 
@@ -60,6 +62,8 @@ def can_sign_in(app: App, base: str) -> bool:
 @router.get("/apps")
 async def list_apps(request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     demo, base = get_settings().demo_mode, base_of(request)
+    if demo:
+        await sample.refresh(db, user)
     core = await connection_status(user.id)
     keys = {} if demo else await secrets.load(db, user.id, "app:")
     signed_in = {} if demo else await app_oauth.status(user.id)
@@ -68,6 +72,8 @@ async def list_apps(request: Request, user: User = Depends(current_user), db: As
 
     def state(app: App) -> tuple[str, str | None]:
         """Whether it is linked, and how: "signin", "key", or what connection_status says."""
+        if demo:
+            return ("linked", "demo") if sample.is_linked(app.id) else ("off", None)
         service = services.get(signin.SERVICE_OF.get(app.id, ""))
         ended = bool(service and service.expired) or signed_in.get(app.id) == "expired"
         if app.how == "core":
@@ -86,7 +92,8 @@ async def list_apps(request: Request, user: User = Depends(current_user), db: As
     return {
         "apps": [
             {
-                "id": a.id, "name": a.name, "logo": logo(a.id), "category": a.category, "why": a.why, "how": a.how, "state": state(a)[0], "via": state(a)[1],
+                "id": a.id, "name": a.name, "logo": logo(a.id), "category": a.category, "how": a.how, "state": state(a)[0], "via": state(a)[1],
+                "why": sample.brought(a.id) if demo and state(a)[0] == "linked" else a.why,
                 "signin": can_sign_in(a, base),
                 "key_label": a.key_label, "key_hint": a.key_hint, "key_url": a.key_url,
             }
@@ -96,6 +103,17 @@ async def list_apps(request: Request, user: User = Depends(current_user), db: As
         "nango_enabled": get_settings().nango_enabled,
         "demo": demo,
     }
+
+
+async def _pretend(db: AsyncSession, user: User, app: App, on: bool) -> dict[str, bool]:
+    """Linking in the demo. Nobody is contacted, and today's brief is written again from what is linked now."""
+    if not sample.can_link():
+        raise HTTPException(status_code=409, detail=SAMPLE)
+    async with brief._locks[user.id]:
+        await sample.link(db, user, app.id, on)
+        await db.execute(delete(Brief).where(Brief.user_id == user.id, Brief.created_at >= brief.day_start(user.tz_offset or 0, datetime.now(timezone.utc))))
+        await db.commit()
+    return {"ok": True, "demo": True}
 
 
 class Token(BaseModel):
@@ -121,6 +139,8 @@ async def save_token(app_id: str, body: Token, user: User = Depends(current_user
 @router.delete("/apps/{app_id}")
 async def unlink(app_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     app, service = _app(app_id), signin.SERVICE_OF.get(app_id)
+    if get_settings().demo_mode:
+        return await _pretend(db, user, app, on=False)
     signed_in = service and ((now := await signin.status(user.id, service)).on or now.expired)
     if app.how == "core" and not (signed_in or app.mcp):
         raise HTTPException(status_code=404, detail="Remove this one where its key is")
@@ -152,10 +172,10 @@ def sign_in_link(user: User, request: Request, to: App | signin.Service, fresh: 
 
 
 @router.post("/apps/{app_id}/signin")
-async def sign_in(app_id: str, request: Request, user: User = Depends(current_user)):
+async def sign_in(app_id: str, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     app = _app(app_id)
     if get_settings().demo_mode:
-        raise HTTPException(status_code=409, detail=SAMPLE)
+        return await _pretend(db, user, app, on=True)
     if app.mcp:
         return sign_in_link(user, request, app)
     service = signin.SERVICE_OF.get(app.id)
