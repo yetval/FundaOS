@@ -8,8 +8,8 @@ export interface Pulse {
   ended: boolean;
 }
 
-/** A shell with a lot in its profile takes this long at most before the agent is there. */
-const START_MS = 10_000;
+/** A busy computer, or a shell with a lot in its profile, takes this long at most before the agent is there. Better late than wrong. */
+const START_MS = 20_000;
 
 export function agentPulse(before: Pulse | undefined, busy: boolean, now: number): Pulse {
   const { since, began, quiet } = before ?? { since: now, began: false, quiet: 0 };

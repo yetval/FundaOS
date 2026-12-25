@@ -155,7 +155,8 @@ test("who is on an issue is only what GitHub says", () => {
 test("an agent that ended, or was never there, isn't running", () => {
   const run = (...busy: boolean[]) => busy.reduce<[Pulse | undefined, number]>(([p, t], b) => [agentPulse(p, b, t), t + 2000], [undefined, 0])[0]!.ended;
   assert.equal(run(false, false), false); // the shell is still starting
-  assert.equal(run(false, false, false, false, false, false), true); // not found
+  assert.equal(run(...Array<boolean>(10).fill(false)), false);
+  assert.equal(run(...Array<boolean>(11).fill(false)), true); // not found
   assert.equal(run(false, true, true, false), false); // between two programs
   assert.equal(run(false, true, true, false, false), true);
   assert.equal(run(true, false, false, true), false); // started again by hand
