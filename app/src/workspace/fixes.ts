@@ -8,7 +8,7 @@ import { loadPromises, peekPromises, sendFixNews, stillFixed } from "../lib/prom
 import { clock } from "../lib/utils";
 import { agentPulse, type Pulse } from "./agentPulse";
 import { isDesktop } from "./catalog";
-import { changedBy, endFix, fixFor, theFix } from "./fixRecord";
+import { changedBy, endFix, fixFor, sayFixed, theFix } from "./fixRecord";
 import * as terminals from "./terminals";
 
 /*
@@ -75,6 +75,7 @@ export async function startAgain(emailId: string) {
   const fix = open.get(emailId);
   if (!fix) return;
   await terminals.reset(fixTerminal(emailId));
+  sayFixed(emailId, undefined); // it wasn't after all, so once this one is done they are asked again
   openFix(emailId, { ...fix, config: { ...fix.config, autostart: true } });
 }
 

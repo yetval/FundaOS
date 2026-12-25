@@ -55,6 +55,26 @@ beforeEach(() => {
   world.commits = [];
 });
 
+test("a fix that is started again is only fixed once the founder says so again", async () => {
+  answer = () => [200, { promises: [promise()] }];
+  await loadPromises(true);
+  await rememberFix("e1", "/r", "/r");
+  openFix("e1", FIX);
+  await terminal("e1", "running");
+  world.commits = [{ id: "c1", subject: "Stream the export", mine: true }];
+  await terminal("e1", "exited");
+  sayFixed("e1", { all: true });
+  assert.equal(said(), 0);
+
+  await startAgain("e1");
+  assert.equal(fixFor("e1")!.said, undefined);
+  assert.equal(fixFor("e1")!.base, "b".repeat(40)); // what it changed so far still counts
+  await terminal("e1", "running");
+  await terminal("e1", "exited");
+  assert.ok(asked.some((a) => a.path === "/promises/fix" && a.body.news === "ready"));
+  assert.equal(said(), 0);
+});
+
 test("a fix the founder said works stays that way when the demo starts over", async () => {
   // The server has forgotten all of it, and the repo and the record on this computer haven't.
   answer = () => [200, { promises: [promise()] }];
