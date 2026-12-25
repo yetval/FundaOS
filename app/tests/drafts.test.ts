@@ -231,3 +231,9 @@ test("typing without a pause is saved every few seconds", () => {
   assert.equal(autosaveIn(1000, 5200), 800);
   assert.equal(autosaveIn(1000, 9000), 0);
 });
+
+test("the fixed follow-up says that it has to be checked", () => {
+  const text = "Hi Priya,\n\nThe fix for this is live now. Could you try it again and tell me if anything is still off?\n\nBest,\nAda";
+  assert.equal(templateOf(text), "live");
+  assert.deepEqual(draftLabels(text, ["Your fix"]), ["Your fix", "Template. Check that it's true before you send"]);
+});

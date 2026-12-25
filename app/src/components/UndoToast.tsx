@@ -1,9 +1,16 @@
 import { AnimatePresence, motion } from "framer-motion";
+import { useEffect } from "react";
+import { screenOffers, useUndoNext } from "../lib/notices";
 import { cn } from "../lib/utils";
 import { Kbd } from "./ui";
 
 /** What was just taken away, with a way back. The screen that shows it also listens for Z. `z` is false while Z would undo something newer. */
 export default function UndoToast({ label, onUndo, z = true, className }: { label: string | null; onUndo: () => void; z?: boolean; className?: string }) {
+  useEffect(() => {
+    screenOffers(label === null ? null : performance.now());
+    return () => screenOffers(null);
+  }, [label]);
+  const newer = useUndoNext() !== null;
   return (
     <AnimatePresence>
       {label !== null && (
@@ -18,7 +25,7 @@ export default function UndoToast({ label, onUndo, z = true, className }: { labe
         >
           <span className="truncate">{label}</span>
           <button onClick={onUndo} className="flex shrink-0 items-center gap-2 rounded-md px-2 py-1 text-muted hover:bg-base-4 hover:text-fg">
-            Undo {z && <Kbd>Z</Kbd>}
+            Undo {z && !newer && <Kbd>Z</Kbd>}
           </button>
         </motion.div>
       )}

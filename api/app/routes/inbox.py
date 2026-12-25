@@ -11,8 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..agent import llm
 from ..auth import current_user
 from ..db import get_db
-from ..models import Email, User
-from ..services import inbox
+from ..models import Email, Promise, User
+from ..services import inbox, promises
 
 router = APIRouter(prefix="/inbox", tags=["inbox"])
 
@@ -39,6 +39,33 @@ def email_out(e: Email, full: bool = False) -> dict:
     if full:
         out.update({"body": e.body, "to": e.to, "reply_to": e.reply_to, "draft": e.draft, "draft_sources": e.draft_sources or []})
     return out
+
+
+def promise_out(p: Promise) -> dict:
+    def at(t: datetime | None) -> str | None:
+        return t.isoformat() if t else None
+
+    return {
+        "id": p.id,
+        "fix_email_id": p.fix_email_id,
+        "fix_started_at": at(p.fix_started_at),
+        "ready_at": at(p.ready_at),
+        "commits": [c["subject"] for c in p.commits or []],
+        "files": p.files or 0,
+        "shipped_at": at(p.shipped_at),
+        "pr": p.pr if p.pr and not p.pr.get("no") else None,
+        "told_at": at(p.told_at),
+        "draft": p.draft,
+        "draft_sources": p.draft_sources or [],
+    }
+
+
+async def email_full(db: AsyncSession, e: Email) -> dict:
+    """An email to open, with what was sent after the first reply. `promise` is set on the email a follow-up would answer."""
+    p = await promises.open_for(db, e)
+    mail = await promises.mail_of(db, p) if p else []
+    mine = p if p and mail and mail[0].id == e.id else None
+    return {**email_out(e, full=True), "follow_ups": await promises.follow_ups(db, e), "promise": promise_out(mine) if mine else None}
 
 
 async def _get(db: AsyncSession, user: User, email_id: str) -> Email:
@@ -79,7 +106,7 @@ async def sync(user: User = Depends(current_user), db: AsyncSession = Depends(ge
 
 @router.get("/{email_id}")
 async def get_email(email_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    return email_out(await _get(db, user, email_id), full=True)
+    return await email_full(db, await _get(db, user, email_id))
 
 
 class DraftRequest(BaseModel):
@@ -93,7 +120,7 @@ async def draft(email_id: str, req: DraftRequest | None = None, user: User = Dep
     if e.status == "sent":
         raise HTTPException(status_code=409, detail="Already sent")
     e = await inbox.draft(db, user, e, req.fix if req else None)
-    return email_out(e, full=True)
+    return await email_full(db, e)
 
 
 class RewriteRequest(BaseModel):
@@ -156,11 +183,12 @@ async def patch_email(email_id: str, patch: EmailPatch, user: User = Depends(cur
         if done:
             e.snoozed_until = None
     await db.commit()
-    return email_out(e, full=True)
+    return await email_full(db, e)
 
 
 class SendRequest(BaseModel):
     body: str = Field(max_length=20000, pattern=r"\S")
+    bug: bool = False  # the app says whether the email reads like a bug report, see looksLikeBug in app/src/lib/day.ts
 
 
 @router.post("/{email_id}/send")
@@ -168,9 +196,9 @@ async def send(email_id: str, req: SendRequest, user: User = Depends(current_use
     """Send a reply. Only ever called from an explicit click in the app."""
     e = await _get(db, user, email_id)
     try:
-        e = await inbox.send(db, user, e, req.body)
+        e = await inbox.send(db, user, e, req.body, req.bug)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except inbox.AlreadySent as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return email_out(e, full=True)
+    return await email_full(db, e)

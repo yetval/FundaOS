@@ -1,5 +1,6 @@
 import { saver } from "../workspace/saver";
 import { api, type Me } from "./api";
+import { OUTBOX_KEY } from "./outbox";
 import { deskKey, serverName } from "./server";
 
 /** The sample company's name, as in api/app/integrations/demo.py. */
@@ -10,6 +11,8 @@ export const ownName = (me: Pick<Me, "company_name"> | null) => (me?.company_nam
 
 /** Puts the sample company back to its first day. With `setup`, it begins at the first question, for a company of your own naming. */
 export async function restartDemo(me: Me, setup: boolean) {
+  // A reply that was just sent must not go out in the new round.
+  for (const key of Object.keys(localStorage)) if (key.startsWith(`${OUTBOX_KEY}${serverName()}`)) localStorage.removeItem(key);
   await api.restartDemo(setup);
   saver.forget(me.id); // a board still being saved would come back
   localStorage.removeItem(deskKey(me.id));

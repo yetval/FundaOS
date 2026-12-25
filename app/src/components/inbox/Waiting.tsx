@@ -1,8 +1,7 @@
-import { api, type EmailSummary, type Lane } from "../../lib/api";
-import { useApp } from "../../lib/app";
+import type { EmailSummary, Lane } from "../../lib/api";
 import { factsFor } from "../../lib/day";
 import type { Place } from "../../lib/inbox";
-import { useAsync } from "../../lib/useAsync";
+import { useKnown } from "../../lib/known";
 import { Button, Kbd } from "../ui";
 
 const SHOWN = 6;
@@ -18,10 +17,7 @@ const hint = (
  * and what the other tools know about its sender. It opens nothing, so no draft starts by itself.
  */
 export default function Waiting({ emails, place, onOpen }: { emails: EmailSummary[]; place: Place; onOpen: (id: string) => void }) {
-  const { me } = useApp();
-  const meetings = useAsync("meetings", () => api.meetingsToday());
-  const metrics = useAsync("metrics", () => api.metrics());
-  const known = { meetings: meetings.data?.events ?? [], metrics: metrics.data ?? null, investors: me?.investor_emails ?? [], now: new Date() };
+  const known = useKnown();
   const urgent = place === "urgent";
   const people =
     urgent || place === "reply"

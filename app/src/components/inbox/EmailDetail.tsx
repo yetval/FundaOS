@@ -1,24 +1,27 @@
-import { AnimatePresence, motion } from "framer-motion";
 import { Archive, CheckCircle2, Inbox, Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, isOffline, type EmailFull, type EmailSummary, type Lane } from "../../lib/api";
+import { api, isOffline, type EmailFull, type EmailSummary, type Lane } from "../../lib/api";
 import { useApp } from "../../lib/app";
-import { factsFor, looksLikeBug } from "../../lib/day";
-import { autosaveIn, draftLabels, mayHaveGone, sendProblem, sourcesAfter } from "../../lib/drafts";
-import { dropDraft, fetchEmail, keepEmail, peekEmail, saveDraft, settleDraft, useDraftState } from "../../lib/inbox";
+import { useKnown } from "../../lib/known";
+import { factsFor, looksLikeBug, reportsBug } from "../../lib/day";
+import { autosaveIn, draftLabels, sourcesAfter } from "../../lib/drafts";
+import { dropDraft, fetchEmail, isFollowUp, keepEmail, peekEmail, replyIn, replyKey, saveDraft, settleDraft, useDraftState, useKept, withReply } from "../../lib/inbox";
 import { isTyping } from "../../lib/keys";
-import { dismiss, notify } from "../../lib/notices";
 import { useReconnect } from "../../lib/online";
+import { changedSince } from "../../lib/promises";
+import { dismissDecision } from "../../lib/promiseStore";
+import { sendReply, useOutgoing } from "../../lib/sending";
 import { whenLabel } from "../../lib/snooze";
-import { useAsync } from "../../lib/useAsync";
 import { cn, modKey, openExternal, timeAgo } from "../../lib/utils";
 import { isDesktop } from "../../workspace/catalog";
-import { fixChanges, fixFor } from "../../workspace/fix";
+import { fixChanges, fixFor } from "../../workspace/fixRecord";
+import { reportReady } from "../../workspace/fixes";
 import { Bone, Button, Chip, Spinner } from "../ui";
 import EmailBody, { MailText } from "./EmailBody";
 import FixButton from "./FixButton";
 import { focusReply } from "./focusReply";
 import Problem from "./Problem";
+import PromiseLine from "./PromiseLine";
 import RewriteBar, { type RewriteKind } from "./RewriteBar";
 import SnoozeButton from "./SnoozeButton";
 
@@ -54,25 +57,35 @@ interface Props {
   onSent: () => void;
 }
 
-export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, onSnooze, onReturn, onSent }: Props) {
+/** What is written in an email changes with where it stands: the reply, then nothing, then the news that it's fixed. Each starts fresh. */
+export default function EmailDetail(props: Props) {
+  const kept = useKept(props.id);
+  // Pressing "Shipped?" here leads on to telling the customer.
+  const [shipped, setShipped] = useState(false);
+  return <Detail key={`${kept ? replyKey(kept) : props.id}:${kept?.status === "sent"}`} {...props} reply={props.reply || shipped} onShipped={setShipped} />;
+}
+
+function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, onSnooze, onReturn, onSent, onShipped }: Props & { onShipped: (shipped: boolean) => void }) {
   const [email, setEmailState] = useState<EmailFull | null>(() => peekEmail(id));
-  const [draft, setDraft] = useState(() => peekEmail(id)?.draft || "");
+  const [first] = useState(() => email && replyIn(email));
+  const [draft, setDraft] = useState(first?.text ?? "");
   const [drafting, setDrafting] = useState(false);
   const [drafts, setDrafts] = useState(0);
   const [rewriting, setRewriting] = useState(false);
   // What the last rewrite or redraft replaced. Undo swaps the two, so neither text is ever lost.
   const [other, setOther] = useState<{ text: string; undone: boolean } | null>(null);
   const [note, setNote] = useState("");
-  const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
   const [error, setErrorState] = useState<{ error: Error; retry?: () => void } | null>(null);
   const setError = useCallback((error: Error | null, retry?: () => void) => setErrorState(error && { error, retry }), []);
   const { me, chatOpen, commandOpen } = useApp();
-  const meetings = useAsync("meetings", () => api.meetingsToday());
-  const metrics = useAsync("metrics", () => api.metrics());
-  const issues = useAsync("issues", () => api.issues());
+  const known = useKnown();
 
-  const fix = isDesktop() ? fixFor(id) : null;
+  const promise = useKept(id)?.promise ?? null;
+  const followUp = promise?.shipped_at ? promise : null;
+  const key = followUp ? replyKey({ id, promise }) : id;
+  const sending = useOutgoing().some((o) => o.key === key);
+  const repo = promise?.fix_email_id ?? id;
+  const fix = isDesktop() ? fixFor(repo) : null;
 
   // Keep what the founder typed when they leave the email. `saved` is the text last handed over to be saved.
   const saved = useRef(draft);
@@ -80,28 +93,28 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
   typed.current = draft;
   const latest = useRef(email);
   // What each text was made from. A text that isn't in here is the founder's own.
-  const madeFrom = useRef(new Map<string, string[]>(email?.draft ? [[email.draft, email.draft_sources]] : []));
+  const madeFrom = useRef(new Map<string, string[]>(first?.text ? [[first.text, first.sources]] : []));
   const sourcesOf = (text: string) => madeFrom.current.get(text) ?? [];
   const setEmail = useCallback((e: EmailFull) => {
     latest.current = e;
-    if (e.draft) madeFrom.current.set(e.draft, e.draft_sources);
+    const { text, sources } = replyIn(e);
+    if (text) madeFrom.current.set(text, sources);
     keepEmail(e);
     setEmailState(e);
   }, []);
-  const done = useRef(false);
   const unsavedSince = useRef(0);
   const keep = useCallback(() => {
-    if (done.current || typed.current === saved.current) return;
+    if (typed.current === saved.current) return;
     const text = typed.current;
     saved.current = text;
     unsavedSince.current = 0;
-    const draft_sources = madeFrom.current.get(text) ?? [];
+    const reply = { text, sources: madeFrom.current.get(text) ?? [] };
     // Its status may have changed since it was opened, and the kept copy knows.
     const kept = peekEmail(id) ?? latest.current;
-    if (kept) keepEmail({ ...kept, draft: text, draft_sources });
-    void saveDraft(id, { text, sources: draft_sources }).catch(() => undefined); // kept and tried again, see lib/drafts.ts
-  }, [id]);
-  const saving = useDraftState(id);
+    if (kept && replyKey(kept) === key) keepEmail(withReply(kept, reply));
+    void saveDraft(key, reply).catch(() => undefined); // kept and tried again, see lib/drafts.ts
+  }, [id, key]);
+  const saving = useDraftState(key);
 
   // Also while typing, and when the window closes.
   useEffect(() => {
@@ -139,32 +152,36 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
     setNote("");
     try {
       keep();
-      await settleDraft(id);
-      const start = withFix ? fixFor(id) : null;
-      const changes = start ? await fixChanges(start) : undefined;
-      if (changes && !changes.files.length && !changes.commits.length) {
-        throw new Error(`Nothing has changed in ${start!.cwd} yet. Finish the fix in the terminal first.`);
+      await settleDraft(key);
+      const start = (withFix || followUp) && isDesktop() ? fixFor(repo) : null;
+      // It has shipped by the time of a follow-up, so there a repo that is gone or back on another branch is no reason to stop.
+      let changes = start ? await fixChanges(start).catch((e) => (followUp ? undefined : Promise.reject(e))) : undefined;
+      if (start && changes && changedSince(start, changes) === false) {
+        if (!followUp) throw new Error(`Nothing has changed in ${start.cwd} yet. Finish the fix in the terminal first.`);
+        changes = undefined;
       }
+      if (changes && !followUp) reportReady(repo, changes);
       const before = typed.current;
-      const e = await api.draft(id, changes);
+      const e = followUp ? await api.draftFollowUp(followUp.id, id, changes) : await api.draft(id, changes);
       if (!mounted.current) return;
-      saved.current = e.draft || "";
+      const text = replyIn(e).text;
+      saved.current = text;
       if (typed.current !== before) {
         setNote("You edited the reply, so the new draft was left out.");
         keep();
         return;
       }
-      dropDraft(id); // a save of the older text that is still being retried would replace this one
+      dropDraft(key); // a save of the older text that is still being retried would replace this one
       setDrafts((n) => n + 1);
       setEmail(e);
-      replaceText(e.draft || "");
-      setOther(before.trim() && before !== e.draft ? { text: before, undone: false } : null);
+      replaceText(text);
+      setOther(before.trim() && before !== text ? { text: before, undone: false } : null);
     } catch (err) {
       setError(err as Error, () => void generate(withFix));
     } finally {
       setDrafting(false);
     }
-  }, [id, keep, replaceText, setEmail, setError]);
+  }, [id, key, repo, followUp?.id, keep, replaceText, setEmail, setError]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function ask(withFix = false) {
     asked.current = true;
@@ -187,7 +204,7 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
   /** Rewords what is in the box now. Any edit, or leaving the email, makes the answer too late to use. */
   async function rewrite(how: RewriteKind, instruction?: string): Promise<boolean> {
     const before = typed.current;
-    if (!before.trim() || drafting || rewriting || sending || sent) return false;
+    if (!before.trim() || drafting || rewriting || sending) return false;
     const mine = ++rewrites.current;
     setRewriting(true);
     setError(null);
@@ -221,6 +238,8 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
     keep();
   }
 
+  const replyRef = useRef(reply);
+  replyRef.current = reply;
   const [tries, setTries] = useState(0);
   useReconnect(() => {
     setErrorState((e) => (e && isOffline(e.error) ? null : e));
@@ -236,11 +255,15 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
         if (!open) return;
         // Typing started before this arrived, so what is on screen is newer.
         if (saved.current !== before || typed.current !== before) return;
-        saved.current = e.draft || "";
+        const { text } = replyIn(e);
+        saved.current = text;
         setEmail(e);
-        setDraft(e.draft || "");
+        setDraft(text);
         const waiting = (e.status === "new" || e.status === "drafted") && !e.snoozed;
-        if (!e.draft && aiEnabled && e.lane !== "fyi" && waiting) void generate();
+        if (isFollowUp(e)) {
+          // The next step is telling the customer, so the news is written at once. An older draft stays one Undo away.
+          if (e.promise!.draft === null && replyKey(e) === key) replyRef.current ? ask() : void generate();
+        } else if (!e.draft && aiEnabled && e.lane !== "fyi" && waiting) void generate();
       })
       .catch((err) => {
         // With a copy to read, a failed refresh changes nothing for the founder. The next one tries again.
@@ -249,55 +272,30 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
     return () => {
       open = false;
     };
-  }, [id, aiEnabled, generate, setEmail, setError, tries]);
+  }, [id, key, aiEnabled, generate, setEmail, setError, tries]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sentRef = useRef(onSent);
   sentRef.current = onSent;
-  const send = useCallback(async () => {
-    if (done.current || !draft.trim() || drafting || rewriting || sending || sent || !email || email.status === "sent") return;
-    const name = email.reply_to || email.from_name || email.from_email || "them";
-    const key = `reply:${id}`;
-    const link = `/inbox?id=${encodeURIComponent(id)}`;
-    setSending(true);
+  const demo = Boolean(me?.server?.demo_mode);
+  const send = useCallback(() => {
+    if (!draft.trim() || drafting || rewriting || sending || !email || (email.status === "sent" && !followUp)) return;
+    keep(); // so the text is safe whatever happens until it goes out
     setError(null);
-    dismiss(key);
-    keep(); // the app may close before the answer comes
-    done.current = true;
-    try {
-      let out: EmailFull;
-      try {
-        out = await api.send(id, draft);
-      } catch (err) {
-        // No answer, or "already sent". The email itself says whether a reply went out.
-        const unsure = err instanceof ApiError && (err.code === "timeout" || err.status === 409);
-        const now = unsure ? await api.email(id).catch(() => null) : null;
-        if (now?.status !== "sent") throw err;
-        out = now;
-      }
-      dropDraft(id);
-      keepEmail(out);
-      const mine = out.draft === draft;
-      if (mine) setSent(true);
-      lastSent = Date.now();
-      setTimeout(
-        () => {
-          // Told here and not in the reply, which is gone by now. The founder may be on another screen.
-          if (mine) notify({ key, text: `Reply sent to ${name}`, tone: "good", action: { label: "View", to: link } });
-          else notify({ key, text: `An earlier reply to ${name} had already gone out, so this one wasn't sent.`, tone: "bad", action: { label: "View", to: link } });
-          sentRef.current();
-        },
-        mine && mounted.current ? 700 : 0,
-      );
-    } catch (err) {
-      const problem = err as Error;
-      done.current = false;
-      keep(); // leaving the email skipped this, because the reply looked sent
-      if (mounted.current) setError(mayHaveGone(problem) || isOffline(problem) ? new Error(sendProblem(problem, name)) : problem);
-      else notify({ key, text: sendProblem(problem, name), tone: "bad", action: { label: "Open reply", to: `${link}&reply=1` } });
-    } finally {
-      setSending(false);
-    }
-  }, [draft, drafting, rewriting, email, id, keep, sending, sent, setError]);
+    const { subject, from_name, from_email } = email;
+    const going = sendReply({
+      key,
+      email: { id, subject, from_name, from_email },
+      promiseId: followUp?.id ?? null,
+      text: draft,
+      name: email.reply_to || from_name || from_email || "them",
+      bug: email.lane !== "fyi" && reportsBug(email),
+      demo,
+    });
+    if (!going) return;
+    if (followUp) dismissDecision(followUp);
+    lastSent = Date.now();
+    if (email.status !== "sent") sentRef.current();
+  }, [draft, drafting, rewriting, sending, email, followUp, key, id, demo, keep, setError]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -309,7 +307,7 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
       // After a send the next email opens by itself. A held or second press was meant for the last one.
       if (e.repeat || Date.now() - lastSent < 1700) return;
       // Only from the reply itself. Anywhere else the founder may be looking at another email, so it leads there first.
-      if (at?.closest("[data-reply-card]")) void send();
+      if (at?.closest("[data-reply-card]")) send();
       else focusReply();
     }
     window.addEventListener("keydown", onKey);
@@ -333,18 +331,12 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
 
   const answered = email.status === "sent";
   const isDone = email.status === "archived";
-  const investors = me?.investor_emails ?? [];
-  const facts = factsFor(email, { meetings: meetings.data?.events ?? [], metrics: metrics.data ?? null, investors, issues: issues.data?.github.issues, now: new Date() });
+  const facts = factsFor(email, known);
   const bug = looksLikeBug(email);
   const sources = sourcesOf(draft);
   const to = email.reply_to || email.from_name || email.from_email;
-  const status = sending
-    ? "Sending…"
-    : sent
-      ? ""
-      : saving === "failed"
-        ? "Not saved yet. Your text is kept here."
-        : note;
+  const status = sending ? "Sending…" : saving === "failed" ? "Not saved yet. Your text is kept here." : note;
+  const replies = answered ? [{ body: email.draft ?? "", sent_at: email.sent_at }, ...(email.follow_ups ?? [])] : [];
 
   return (
     <div className="mx-auto max-w-3xl px-8 py-7">
@@ -401,21 +393,23 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
       )}
       <EmailBody body={email.body || email.snippet || "No text in this email. Open it in Gmail to see the rest."} className="mt-6" />
 
-      {answered ? (
-        <section aria-label="Your reply" className="mt-6 rounded-lg border border-base bg-base-2">
+      {replies.map((sent, i) => (
+        <section key={i} aria-label={i ? "Your follow-up" : "Your reply"} className={cn("rounded-lg border border-base bg-base-2", i ? "mt-3" : "mt-6")}>
           <div className="flex items-center gap-2 border-b border-base px-4 py-2.5 text-sm">
             <CheckCircle2 className="h-4 w-4 text-good" />
-            <span className="font-medium text-fg">You replied{email.reply_to && ` to ${email.reply_to}`}</span>
-            {email.sent_at && <span className="text-xs text-subtle">{whenLabel(email.sent_at)}</span>}
+            <span className="font-medium text-fg">{i ? "You wrote again" : `You replied${email.reply_to ? ` to ${email.reply_to}` : ""}`}</span>
+            {sent.sent_at && <span className="text-xs text-subtle">{whenLabel(sent.sent_at)}</span>}
           </div>
           <div dir="auto" className="selectable whitespace-pre-wrap px-4 py-3 text-sm leading-relaxed text-fg [overflow-wrap:anywhere] [unicode-bidi:plaintext]">
-            <MailText text={email.draft || ""} />
+            <MailText text={sent.body} />
           </div>
         </section>
-      ) : (
-        <div data-reply-card className="mt-7 rounded-xl bg-base-3 ring-[rgb(var(--fg-3)/0.6)] focus-within:ring-1">
+      ))}
+      {promise && <PromiseLine promise={promise} email={email} sending={sending} onShipped={onShipped} className="mt-5" />}
+      {(!answered || followUp) && (
+        <div data-reply-card className={cn(promise ? "mt-3" : "mt-7", "rounded-xl bg-base-3 ring-[rgb(var(--fg-3)/0.6)] focus-within:ring-1")}>
           <div className="flex items-center gap-2 px-4 pt-3">
-            <span className="text-sm text-subtle">Reply</span>
+            <span className="text-sm text-subtle">{followUp && answered ? "Follow-up" : "Reply"}</span>
             <div className="flex flex-1 flex-wrap gap-1">
               {draftLabels(draft, sources).map((label) => (
                 <Chip key={label} tone={sources.includes(label) ? "accent" : "default"}>
@@ -423,7 +417,7 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
                 </Chip>
               ))}
             </div>
-            {!sent && fix && (
+            {!followUp && fix && (
               <Button
                 variant="secondary"
                 className="bg-base-4 px-2.5 py-1 text-xs"
@@ -434,18 +428,16 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
                 Reply with the fix
               </Button>
             )}
-            {!sent && (
-              <Button
-                variant={draft || fix ? "ghost" : "secondary"}
-                className="bg-base-4 px-2.5 py-1 text-xs"
-                data-draft
-                title="Draft a reply (D)"
-                onClick={() => ask()}
-                disabled={drafting || rewriting || sending}
-              >
-                {drafting ? "Drafting…" : draft ? "Redraft" : "Draft"}
-              </Button>
-            )}
+            <Button
+              variant={draft || fix ? "ghost" : "secondary"}
+              className="bg-base-4 px-2.5 py-1 text-xs"
+              data-draft
+              title="Draft a reply (D)"
+              onClick={() => ask()}
+              disabled={drafting || rewriting || sending}
+            >
+              {drafting ? "Drafting…" : draft ? "Redraft" : "Draft"}
+            </Button>
           </div>
           {writing ? (
             <div className="flex items-center gap-2 px-4 py-6 text-sm text-subtle">
@@ -464,7 +456,7 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
                 if (rewriting) stopRewrite("You edited the reply, so the rewrite was stopped.");
               }}
               onBlur={keep}
-              readOnly={sending || sent}
+              readOnly={sending}
               maxLength={20000}
               rows={7}
               placeholder="Write a reply…"
@@ -473,7 +465,7 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
           )}
           <RewriteBar
             off={!aiEnabled}
-            disabled={!draft.trim() || drafting || sending || sent}
+            disabled={!draft.trim() || drafting || sending}
             busy={rewriting}
             onRun={rewrite}
             onStop={() => stopRewrite()}
@@ -493,22 +485,9 @@ export default function EmailDetail({ id, aiEnabled, reply = false, snoozing, se
                   </>
                 )}
               </span>
-              <AnimatePresence mode="wait">
-                {sent ? (
-                  <motion.span
-                    key="sent"
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    className="flex items-center gap-1.5 text-sm font-medium text-good"
-                  >
-                    <CheckCircle2 className="h-4 w-4" /> Sent
-                  </motion.span>
-                ) : (
-                  <Button key="send" variant="primary" aria-describedby="reply-to" className="disabled:bg-base-4" onClick={send} loading={sending} disabled={drafting || rewriting || !draft.trim()}>
-                    <Send className="h-4 w-4" /> Send <kbd className="ml-1 text-2xs opacity-70">{modKey}↵</kbd>
-                  </Button>
-                )}
-              </AnimatePresence>
+              <Button variant="primary" aria-describedby="reply-to" className="disabled:bg-base-4" onClick={send} loading={sending} disabled={drafting || rewriting || !draft.trim()}>
+                <Send className="h-4 w-4" /> Send <kbd className="ml-1 text-2xs opacity-70">{modKey}↵</kbd>
+              </Button>
             </div>
           </div>
         </div>

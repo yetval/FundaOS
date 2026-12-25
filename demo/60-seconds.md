@@ -24,6 +24,7 @@ If you rehearse again, repeat step 2. The app remembers the fix as long as you d
 | 0:36 | **Reply with the fix** (skip this if you did step 5), then **⌘↵**. If the cursor isn't in the reply yet, the first press only puts it there, so press again. Dana's email opens by itself. | "Here's the reply with the fix. I read it, and send." |
 | 0:43 | **Draft** (skip this if you did step 5). | "Dana is an investor. She wants revenue, growth and runway. The numbers come straight from Stripe and Mercury." |
 | 0:52 | **⌘↵**, twice if the cursor isn't in the reply. The inbox says "No urgent mail." | "Send. Both emails are done, and nothing went out without me." |
+| Spare time | **Home**. Priya is still there: **Shipped?**, then **Tell Priya**. | "And it doesn't forget her. She stays here until she's heard that it works." |
 
 Prefer the keyboard? **⌘2** opens the inbox, **↓** opens Priya's email, and **⌘1** goes back to Home. Stay out of the text box, or the arrow keys move the cursor instead.
 
@@ -36,5 +37,5 @@ This is sample data for a made-up company, and demo mode emails no one. Say so i
 - **"Reconnecting…" in the top bar:** the backend stopped. The last numbers stay on screen, and Runway still works, so keep talking while someone starts the backend. The app picks up again within a few seconds.
 - **"Can't reach your FundaOS server" when you open the app:** start the backend. The app carries on by itself.
 - **A label says "Fixed wording, AI didn't answer":** the AI failed or took over 20 seconds, so the app used its standard reply. The numbers are still right. Send it, and say so if anyone asks.
-- **You marked an email done by mistake:** press **Z** within 6 seconds. A sent reply can't be undone.
+- **You marked an email done by mistake:** press **Z** within 6 seconds. The same goes for a reply, for 8 seconds after Send.
 - **You already pressed + before starting:** press **−** until it says 0 hires.

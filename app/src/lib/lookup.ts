@@ -2,6 +2,7 @@ import type { api, ChatTurn, Incident, Lead, Metrics } from "./api";
 import { headline, planDay } from "./day.ts";
 import * as cache from "./cache.ts";
 import { CAP_MONTHS, EMPTY_PLAN, forecast, forecastText, monthsInWords, planLabel, planText, runwaySource, startingPoint, untilText, type Plan } from "./runway.ts";
+import { waitingLine } from "./promises.ts";
 import { money, timeAgo } from "./utils.ts";
 import { answerWhatIf, readWhatIf } from "./whatIf.ts";
 
@@ -10,7 +11,7 @@ import { answerWhatIf, readWhatIf } from "./whatIf.ts";
  * and what-ifs about the runway, which the forecast answers. Guessing what any other question means is the AI's job.
  */
 
-type Reads = Pick<typeof api, "metrics" | "brief" | "inbox" | "meetingsToday" | "raise" | "issues" | "githubActivity" | "systems" | "leads" | "runwayPlan">;
+type Reads = Pick<typeof api, "metrics" | "brief" | "inbox" | "promises" | "meetingsToday" | "raise" | "issues" | "githubActivity" | "systems" | "leads" | "runwayPlan">;
 interface Known {
   now: Date;
   investors: string[];
@@ -71,9 +72,14 @@ export const isWhatIf = (question: string) => {
 };
 
 const attention: Look = async (read, { now, investors, sample }) => {
-  const [{ brief }, { emails }, meetings, metrics] = await Promise.all([read.brief(), read.inbox(), read.meetingsToday().catch(() => null), read.metrics().catch(() => null)]);
-  const { decisions } = planDay(brief, { emails, meetings: meetings?.events ?? [], metrics, investors, now });
-  const first = headline(decisions.length, brief.items.filter((i) => i.priority === "high").length, brief, emails.filter((e) => e.lane === "reply").length);
+  const [{ brief }, { emails }, meetings, metrics, kept] = await Promise.all([
+    read.brief(), read.inbox(), read.meetingsToday().catch(() => null), read.metrics().catch(() => null), read.promises().catch(() => null),
+  ]);
+  const promises = kept?.promises ?? [];
+  const { decisions } = planDay(brief, { emails, meetings: meetings?.events ?? [], metrics, investors, now, promises });
+  const open = promises.filter((p) => !p.told_at);
+  const mine = new Set(promises.flatMap((p) => p.email_ids));
+  const first = headline(decisions.length, brief.items.filter((i) => i.priority === "high").length, brief, emails.filter((e) => e.lane === "reply" && !mine.has(e.id)).length, open.length ? waitingLine(open) : null);
   const what = decisions.map((d) => (d.email ? `${quoted(d.title)} from ${d.from}` : d.title));
   return say(what.length ? `${first}: ${some(what)}.` : `${first}.`, sample ? "the sample morning brief" : "your morning brief", "/", "Open Home");
 };

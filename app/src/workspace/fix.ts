@@ -1,4 +1,4 @@
-import type { FixChanges, Issues } from "../lib/api";
+import type { Issues } from "../lib/api";
 import { AGENTS, onWindows, type Agent } from "./agents.ts";
 import { shellQuote } from "./quote.ts";
 
@@ -98,44 +98,4 @@ export function chooseAgent(programs: string[] | null, last: string, windows: bo
   const choices = all.filter((a) => programs?.includes(a.program));
   const from = choices.length ? choices : all;
   return { agent: from.find((a) => a.id === last) ?? from[0], choices, found: programs === null || choices.length > 0 };
-}
-
-const FIXES_KEY = "fundaos.fixes";
-
-/** Where a fix was started, so its result can be found again from the email. */
-export interface FixStart {
-  cwd: string;
-  base: string;
-}
-
-function fixes(): Record<string, FixStart> {
-  try {
-    return JSON.parse(localStorage.getItem(FIXES_KEY) ?? "{}");
-  } catch {
-    return {};
-  }
-}
-
-export const fixFor = (emailId: string): FixStart | null => fixes()[emailId] ?? null;
-
-/** Remembers the commit the repo was on. A folder without git still gets its terminal, just no link back. */
-export async function rememberFix(emailId: string, cwd: string): Promise<void> {
-  const { [emailId]: _previous, ...rest } = fixes();
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const base = await invoke<string>("repo_head", { cwd });
-    localStorage.setItem(FIXES_KEY, JSON.stringify({ ...rest, [emailId]: { cwd, base } }));
-  } catch {
-    localStorage.setItem(FIXES_KEY, JSON.stringify(rest));
-  }
-}
-
-/** What changed in the repo since the fix started. */
-export async function fixChanges({ cwd, base }: FixStart): Promise<FixChanges> {
-  const { invoke } = await import("@tauri-apps/api/core");
-  try {
-    return await invoke<FixChanges>("repo_changes", { cwd, base });
-  } catch (e) {
-    throw new Error(e instanceof Error ? e.message : String(e));
-  }
 }
