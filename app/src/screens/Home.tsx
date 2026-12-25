@@ -397,6 +397,7 @@ export default function Home() {
 
   // ---- Undo and redo for how the board is arranged ----
 
+  const removedAt = useRef(-Infinity);
   const steps = useRef(history.EMPTY);
   const [can, setCan] = useState({ undo: false, redo: false });
   function setSteps(next: history.History) {
@@ -772,7 +773,12 @@ export default function Home() {
                   onMove={(to) => shift(p.id, to)}
                   onLook={() => note()}
                   sizing={hand.sizing?.id === p.id ? hand.sizing.w : undefined}
-                  onRemove={() => remove(p)}
+                  // The next card moves up, and its × is under the pointer. A second press so soon was meant for the first.
+                  onRemove={() => {
+                    if (performance.now() - removedAt.current < 400) return;
+                    removedAt.current = performance.now();
+                    remove(p);
+                  }}
                   onDuplicate={PANEL_BY_TYPE[p.type]?.multiple && !isFull(board) ? () => duplicate(p) : undefined}
                   onRename={(title) => patchPanel(p.id, (now) => ({ ...now, title: title || null }))}
                   setConfig={(patch) => setConfig(p.id, patch)}
