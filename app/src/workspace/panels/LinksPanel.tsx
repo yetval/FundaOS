@@ -3,6 +3,7 @@ import { useState } from "react";
 import { smallFieldClass } from "../../components/ui";
 import { openExternal } from "../../lib/utils";
 import type { PanelProps } from "./types";
+import { exact } from "../../lib/fields";
 
 interface QuickLink {
   label: string;
@@ -76,6 +77,7 @@ export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
           className="mt-1 space-y-2 px-3"
         >
           <input
+            {...exact}
             autoFocus
             value={url}
             onChange={(e) => {

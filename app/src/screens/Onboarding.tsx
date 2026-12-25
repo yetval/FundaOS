@@ -15,9 +15,12 @@ import { EMPTY_PLAN, forecast, forecastText, monthsText, runwaySource, startingP
 import { usingLocal } from "../lib/server";
 import { OPEN } from "../lib/motion";
 import { changeServer } from "../components/ServerForm";
-import { cn, money, parseAmount, parseEmails } from "../lib/utils";
+import { editable, LIMITS, parseAmount, tidied } from "../lib/amount";
+import { cn, money, parseEmails } from "../lib/utils";
 import { BUSINESS_TYPES } from "../workspace/catalog";
 import { roleOf, ROLES } from "../workspace/roles";
+import { composing, exact } from "../lib/fields";
+import Reading from "../components/Reading";
 
 const ALL = ["You", "Money", "Business", "Apps", "Link", "AI models", "Website", "Investors"] as const;
 type Step = (typeof ALL)[number];
@@ -68,8 +71,8 @@ export default function Onboarding() {
   const [business, setBusiness] = useState<BusinessType | null>(me?.business_type ?? null);
   const [picked, setPicked] = useState<string[]>(me?.selected_apps ?? []);
   const [siteUrl, setSiteUrl] = useState("");
-  const [cash, setCash] = useState(me?.cash_on_hand?.toString() || "");
-  const [expenses, setExpenses] = useState(me?.monthly_expenses?.toString() || "");
+  const [cash, setCash] = useState(editable(me?.cash_on_hand));
+  const [expenses, setExpenses] = useState(editable(me?.monthly_expenses));
   const [investors, setInvestors] = useState((me?.investor_emails || []).join(", "));
   const [unsaved, setUnsaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -116,7 +119,7 @@ export default function Onboarding() {
       await api.addMonitor("", siteUrl.trim());
       setSiteUrl(""); // going back and forth must not add it twice
     },
-    Money: () => update({ cash_on_hand: parseAmount(cash, "Cash in the bank"), monthly_expenses: parseAmount(expenses, "Monthly expenses") }),
+    Money: () => update({ cash_on_hand: parseAmount(cash, "Cash in the bank", LIMITS.cash), monthly_expenses: parseAmount(expenses, "Monthly expenses", LIMITS.expenses) }),
     Investors: async () => {
       const { valid, invalid } = parseEmails(investors);
       if (invalid.length) throw new Error(`Check this email: ${invalid.join(", ")}`);
@@ -151,7 +154,7 @@ export default function Onboarding() {
   };
 
   function onEnter(e: React.KeyboardEvent) {
-    if (e.key !== "Enter" || e.repeat || busy || e.nativeEvent.isComposing) return;
+    if (e.key !== "Enter" || e.repeat || busy || composing(e)) return;
     const on = e.target as HTMLElement;
     const inField = on instanceof HTMLInputElement && !OWN_FORMS.includes(at);
     const chosen = (at === "You" || at === "Business") && on.getAttribute("aria-pressed") === "true";
@@ -306,7 +309,7 @@ export default function Onboarding() {
               <>
                 <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">Which website should we watch?</h1>
                 <Field label="Website or API address" hint={again ? "Leave empty to skip." : "Checked every minute. Leave empty to skip."}>
-                  <input className={input} value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://yourstartup.com" autoFocus />
+                  <input {...exact} className={input} value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://yourstartup.com" autoFocus />
                 </Field>
               </>
             )}
@@ -315,7 +318,7 @@ export default function Onboarding() {
               <>
                 <h1 className="text-2xl font-medium tracking-[-0.02em] text-fg">Who gets your investor update?</h1>
                 <Field label="Investor emails" hint="Leave empty to skip.">
-                  <textarea className={cn(areaClass, "block")} rows={3} value={investors} onChange={(e) => setInvestors(e.target.value)} autoFocus />
+                  <textarea {...exact} className={cn(areaClass, "block")} rows={3} value={investors} onChange={(e) => setInvestors(e.target.value)} autoFocus />
                 </Field>
               </>
             )}
@@ -413,10 +416,12 @@ function Money({ sample, cash, setCash, expenses, setExpenses, toLink }: { sampl
         . Runway then follows what you really spend. With another bank, type two numbers. Leave both empty to skip.
       </p>
       <Field label="Cash in the bank (USD)">
-        <input className={input} value={cash} onChange={(e) => setCash(e.target.value)} placeholder="1,200,000" inputMode="decimal" autoFocus />
+        <input className={input} value={cash} onChange={(e) => setCash(e.target.value)} onBlur={() => setCash(tidied(cash))} placeholder="1,200,000" inputMode="decimal" autoFocus />
+        <Reading text={cash} />
       </Field>
       <Field label="Monthly expenses (USD)" hint="Without Stripe, take your monthly income off.">
-        <input id="setup-expenses" className={input} value={expenses} onChange={(e) => setExpenses(e.target.value)} placeholder="85,000" inputMode="decimal" />
+        <input id="setup-expenses" className={input} value={expenses} onChange={(e) => setExpenses(e.target.value)} onBlur={() => setExpenses(tidied(expenses))} placeholder="85,000" inputMode="decimal" />
+        <Reading text={expenses} />
       </Field>
       <div role="status" className="min-h-14">
         {typed && (

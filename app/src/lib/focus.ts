@@ -97,13 +97,28 @@ export function keepFocus() {
   let history: Element[] = [];
   let last: Element | null = null;
   let byPointer = false;
+  // The screen the focus was on. Each has an address of its own, after the #.
+  const here = () => window.location.hash.split("?")[0];
+  let screen = here();
   const spots = new Map<Element, Spot>();
   const isFree = () => !document.activeElement || document.activeElement === document.body;
 
   window.addEventListener("pointerdown", () => (byPointer = true), true);
   window.addEventListener("keydown", () => (byPointer = false), true);
+  // Safari's engine, which runs the Mac app, doesn't give a pressed button the focus, and takes it from what had it. What
+  // the button opens then has nowhere to give the focus back to, and it would land on whatever comes first, such as Reset.
+  window.addEventListener(
+    "click",
+    (e) => {
+      const pressed = (e.target as Element).closest?.<HTMLElement>("button, summary"); // a link would get a ring
+      // In a card, the card gets it instead.
+      if (e.detail > 0 && pressed && (isFree() || (document.activeElement !== pressed && document.activeElement!.contains(pressed))) && !pressed.matches(":disabled")) pressed.focus({ preventScroll: true });
+    },
+    true,
+  );
   document.addEventListener("focusin", (e) => {
     last = e.target as Element;
+    screen = here();
     history = [...history.filter((h) => h !== last), last].slice(-KEPT);
     for (const el of spots.keys()) if (el === last || !history.includes(el)) spots.delete(el);
   });
@@ -133,6 +148,9 @@ export function keepFocus() {
     if (!lost || lost.isConnected || byPointer || !isFree()) return;
     window.setTimeout(() => {
       if (last !== lost || !isFree()) return;
+      // Another screen is a fresh start, at its title. Nothing on it is chosen, or a ring would stand around a button
+      // nobody went to, and Space would press it.
+      if (here() !== screen && document.querySelector("main")) return screenStart()?.focus({ preventScroll: true });
       const to = whereNext(lost, { history, spots, stops, twin, opens: (p) => p.matches(OPENS) || Boolean(p.firstElementChild?.matches("form")), isEdge: (p) => p.matches(EDGE), start: (p) => (p.matches("main") || p.querySelector("main") ? screenStart() : null) });
       (to as HTMLElement | null)?.focus();
     }, WAIT_MS);

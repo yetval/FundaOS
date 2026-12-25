@@ -1,6 +1,7 @@
 import type { Metrics, Raise } from "./api";
-import { EMPTY_PLAN, forecast, HIRE_COST, MAX_HIRES, MAX_MONTHLY, MAX_ONCE, monthKey, monthsAhead, monthsInWords, planText, round1, raiseAhead, raiseTooLate, roundTarget, startingPoint, untilText, type Plan } from "./runway.ts";
+import { EMPTY_PLAN, forecast, HIRE_COST, MAX_HIRES, MAX_MONTHLY, MAX_ONCE, monthKey, monthsAhead, monthsText, planText, round1, raiseAhead, raiseTooLate, roundTarget, startingPoint, untilText, type Plan } from "./runway.ts";
 import { money, readAmount } from "./utils.ts";
+import { longMonth, monthOf } from "./format.ts";
 
 /*
  * "How long does our cash last if we hire two people?", answered by the forecast the Runway page draws. It reads a small
@@ -35,6 +36,7 @@ const howMany = (word: string) => (/^\d/.test(word) ? Number(word) : Math.max(1,
 
 /** Has a dollar sign or a unit, or is long enough to be nothing else. "At 12 a month" is not twelve dollars. */
 const MONEY = "(\\$ ?\\d+(?:\\.\\d+)?(?: ?(?:k|m|mm|mil|million|thousand|b|bn|billion)\\b)?|\\d+(?:\\.\\d+)? ?(?:k|m|mm|mil|million|thousand|b|bn|billion)\\b|\\d{4,})(?: (?:dollars|usd|bucks))?";
+const TWO_WAYS = /(?:^|[^\d.,])(\d{1,3}[.,]\d{3} ?(?:k|m|mm|mil|million|thousand|b|bn|billion))\b/;
 const PERCENT = "(\\d+(?:\\.\\d+)?) ?(?:%|percent)";
 const PERIOD = "(?: ?/ ?| an? | per | every | each )(month|mo|year|yr)\\b| (monthly|yearly|annually)\\b";
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -218,6 +220,7 @@ export function readWhatIf(question: string, today: Date): Read | null {
   let text = question
     .toLowerCase()
     .replace(/[’']/g, "")
+    .replace(/(^|[^\d.,])(\d+),(\d{1,2})(?= ?(?:k|m|mm|mil|million|thousand|b|bn|billion)\b)/g, "$1$2.$3") // 1,5M, as much of the world writes it
     .replace(/(\d),(?=\d{3}(?!\d))/g, "$1")
     .replace(/[?!]|\.(?!\d)/g, " ")
     .replace(/\s+/g, " ")
@@ -236,6 +239,14 @@ export function readWhatIf(question: string, today: Date): Read | null {
   if (supposes && !ABOUT_MONEY.test(whole) && !/^can we afford/.test(whole)) return null;
   if (!text) return supposes ? null : { changes: [] };
   if (/[€£¥₪]|\b(?:euros?|eur|pounds|gbp|shekels?|nis)\b/.test(text)) return only({ problem: "Your cash and costs are in dollars, so say the amount in dollars too." });
+
+  // "$1,250M" can be read in two ways, and without its comma it would be only one of them.
+  const unsure = TWO_WAYS.exec(question.toLowerCase())?.[1];
+  try {
+    if (unsure) amountOf(unsure);
+  } catch (e) {
+    return only({ problem: (e as Error).message });
+  }
 
   const changes: Change[] = [];
   for (const part of text.split(/,\s*(?:and |then |but )?| and | then | plus | but /)) {
@@ -264,8 +275,7 @@ export function answerWhatIf(changes: Change[], m: Metrics, saved: Plan | null, 
   const start = (from: Month, word = "from") => {
     if (from === null && !assumed.includes("it starts now")) assumed.push("it starts now");
     if (from === null) return "";
-    const [year, month] = monthKey(today, from).split("-").map(Number);
-    return from === 0 ? ` ${word === "from" ? "from " : ""}now` : ` ${word} ${new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}`;
+    return from === 0 ? ` ${word === "from" ? "from " : ""}now` : ` ${word} ${longMonth(monthOf(monthKey(today, from)))}`;
   };
   const at = (from: Month) => monthKey(today, from ?? 0);
   const planned = saved ? planText(saved, now, today) : "";
@@ -325,7 +335,7 @@ export function answerWhatIf(changes: Change[], m: Metrics, saved: Plan | null, 
 
   const lasts = (p: Plan) => {
     const f = forecast(now, p, today);
-    return { f, text: f.months !== null ? monthsInWords(round1(f.months)) : f.profitableFrom === null ? "more than 10 years" : "it doesn't run out" };
+    return { f, text: f.months !== null ? monthsText(round1(f.months)) : f.profitableFrom === null ? "more than 10 years" : "it doesn't run out" };
   };
   const [then, base] = [lasts(plan), lasts(EMPTY_PLAN)];
   const first = then.f.months !== null ? `${then.text}. ${untilText(then.f, today)}, against ${base.text} on today's path.` : `${untilText(then.f, today)}. On today's path: ${base.text}.`;

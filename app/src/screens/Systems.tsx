@@ -11,17 +11,17 @@ import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { useKeys } from "../lib/keys";
 import { removedSites } from "../lib/removedSites";
-import { uptimeText, watchedBriefly } from "../lib/uptime";
+import { downFirst, uptimeText, watchedBriefly } from "../lib/uptime";
 import { useAsync } from "../lib/useAsync";
 import { clock, cn, timeAgo } from "../lib/utils";
 import { UNDO_MS } from "../workspace/undo";
+import { exact } from "../lib/fields";
+import { latency, when } from "../lib/format";
 
 function duration(i: Incident): string {
   const mins = Math.max(1, i.minutes_down);
   return `${i.watched ? "" : "at least "}${mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}h ${mins % 60}m`}`;
 }
-
-const when = (i: Incident) => `${new Date(i.started_at).toLocaleDateString([], { weekday: "short" })} ${clock(i.started_at)}`;
 
 export default function Systems() {
   const [params, setParams] = useSearchParams();
@@ -114,6 +114,7 @@ export default function Systems() {
                 className={cn(fieldClass, "w-40")}
               />
               <input
+                {...exact}
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 autoFocus
@@ -137,7 +138,7 @@ export default function Systems() {
         state && (
           <span className={cn("truncate text-sm font-medium", down.length ? "text-bad" : "text-fg")}>
             {state}
-            {!down.length && last && <span className="font-normal text-subtle"> · last outage {when(last)}</span>}
+            {!down.length && last && <span className="font-normal text-subtle"> · last outage {when(last.started_at)}</span>}
           </span>
         )
       }
@@ -159,7 +160,7 @@ export default function Systems() {
         side={
           <>
             {!data && <Card title="Websites">{loading && <Skeleton row="figure" count={2} label="Loading your websites" />}</Card>}
-            {monitors?.map((m) => (
+            {downFirst(monitors ?? []).map((m) => (
               <Card
                 key={m.id}
                 className="group"
@@ -185,7 +186,7 @@ export default function Systems() {
                   {[
                     m.status === "up" ? "Up" : m.status === "down" ? "Down" : "Not checked yet",
                     uptimeText(m),
-                    m.latency_ms !== null && `${m.latency_ms} ms`,
+                    m.latency_ms !== null && latency(m.latency_ms),
                     m.last_checked_at && `checked ${timeAgo(m.last_checked_at)}`,
                   ]
                     .filter(Boolean)
@@ -233,7 +234,7 @@ export default function Systems() {
                         {!open && <div title={i.summary || i.cause || undefined} className="truncate text-xs text-subtle">{i.summary || i.cause}</div>}
                       </div>
                       <div className="shrink-0 text-xs text-subtle">
-                        {when(i)}
+                        {when(i.started_at)}
                       </div>
                       <ChevronDown aria-hidden className={cn("h-4 w-4 shrink-0 text-subtle transition-transform duration-150", open && "rotate-180")} />
                     </button>
@@ -323,7 +324,7 @@ function IncidentDetail({ id, onClose, onExplained }: { id: number; onClose: () 
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2 text-xs text-subtle">
-            Started {new Date(data.started_at).toLocaleString()} · {duration(data)}
+            Started {when(data.started_at)} · {duration(data)}
             {data.resolved_at ? <Chip tone="good">Recovered</Chip> : <Chip tone="bad">Ongoing</Chip>}
           </div>
           <div className="mt-3 flex items-start gap-3">
@@ -353,7 +354,7 @@ function IncidentDetail({ id, onClose, onExplained }: { id: number; onClose: () 
               <div key={idx} className={cn("flex gap-3 px-3.5 py-1.5", !l.ok && "text-bad")}>
                 <span className="shrink-0 text-subtle">{clock(l.at)}</span>
                 <span className="w-10 shrink-0">{l.status ?? "ERR"}</span>
-                <span className="w-16 shrink-0 text-right text-subtle">{l.latency_ms ?? "—"}ms</span>
+                <span className="w-20 shrink-0 whitespace-nowrap text-right text-subtle">{l.latency_ms == null ? "—" : latency(l.latency_ms)}</span>
                 <span className="min-w-0 flex-1 truncate">{l.error ?? "ok"}</span>
               </div>
             ))}

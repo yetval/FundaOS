@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Brand, Button, ErrorNote, fieldClass } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { hasLocal, openLocal } from "../lib/server";
+import { exact } from "../lib/fields";
 
 /** For a FundaOS server with accounts of its own. */
 export default function SignIn({ onDemo }: { onDemo: () => void }) {
@@ -48,7 +49,7 @@ export default function SignIn({ onDemo }: { onDemo: () => void }) {
         >
           <label className="block text-xs text-subtle">
             Email
-            <input className={`${fieldClass} mt-1.5`} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+            <input {...exact} className={`${fieldClass} mt-1.5`} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
           </label>
           <label className="block text-xs text-subtle">
             Password

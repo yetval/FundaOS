@@ -10,6 +10,7 @@ import { EXAMPLE } from "../lib/whatIf";
 import { roleDef, roleOf } from "../workspace/roles";
 import AiKeyNote from "./AiKeyNote";
 import RichText from "./RichText";
+import { composing } from "../lib/fields";
 import { CLOSE, OPEN } from "../lib/motion";
 import { IconButton } from "./ui";
 
@@ -169,7 +170,7 @@ export default function AskOverlay() {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    if (e.key === "Enter" && !e.shiftKey && !composing(e)) {
                       e.preventDefault();
                       send();
                     }

@@ -1,5 +1,7 @@
 /* What the server's answers are read as. Kept free of the app, so tests can run it. */
 
+import { count as grouped } from "./format.ts";
+
 export class ApiError extends Error {
   status: number;
   code?: string;
@@ -63,7 +65,7 @@ const NAMES: Record<string, string> = {
 function fieldProblem(first: FieldError | undefined): string {
   const field = [...(first?.loc ?? [])].reverse().find((part) => typeof part === "string" && part !== "body");
   const name = NAMES[String(field)] ?? "Something you typed";
-  const count = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "character" : "characters"}`;
+  const count = (n: number) => `${grouped(n)} ${n === 1 ? "character" : "characters"}`;
   switch (first?.type) {
     case "string_too_long":
       return first.ctx?.max_length ? `${name} can be ${count(first.ctx.max_length)} at most.` : `${name} is too long.`;

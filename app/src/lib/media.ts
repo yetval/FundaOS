@@ -1,4 +1,5 @@
 import type { SocialPost } from "./api";
+import { count, tenths, when } from "./format.ts";
 
 const URL = /https?:\/\/\S+/g;
 const EMOJI = /\p{Extended_Pictographic}(?:\u200d\p{Extended_Pictographic}|\ufe0f|\p{Emoji_Modifier})*/gu;
@@ -39,19 +40,15 @@ export function postLength(network: string, text: string): number {
 export function numbers(post: Pick<SocialPost, "metrics">, most = 3): string {
   return post.metrics
     .slice(0, most)
-    .map((m) => (m.unit === "percentage" ? `${m.value.toFixed(1)}% ${m.name.toLowerCase()}` : `${Math.round(m.value).toLocaleString("en-US")} ${m.name.toLowerCase()}`))
+    .map((m) => (m.unit === "percentage" ? `${tenths(m.value)}% ${m.name.toLowerCase()}` : `${count(Math.round(m.value))} ${m.name.toLowerCase()}`))
     .join(" · ");
 }
 
 /** When a planned post goes out, in the founder's own time. */
 export function goesOut(iso: string | null, now = new Date()): string {
   if (!iso) return "In the queue";
-  const at = new Date(iso);
-  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000);
-  if (days === 0) return `Today, ${time}`;
-  if (days === 1) return `Tomorrow, ${time}`;
-  return `${at.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, ${time}`;
+  const at = when(iso, now);
+  return at[0].toUpperCase() + at.slice(1);
 }
 
 /** What the box for a date and time takes: local time, without seconds. */

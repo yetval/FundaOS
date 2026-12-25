@@ -2,13 +2,11 @@ import { useState } from "react";
 import type { Metrics } from "../lib/api";
 import { monthKey } from "../lib/runway";
 import { cn, money } from "../lib/utils";
+import { longMonth, monthName, monthOf } from "../lib/format";
 import { Card } from "./ui";
 
 const HEIGHT = 132;
-const name = (month: string, style: "short" | "long" = "short") => {
-  const [y, m] = month.split("-").map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString(undefined, style === "short" ? { month: "short" } : { month: "long", year: "numeric" });
-};
+const name = (month: string, style: "short" | "long" = "short") => (style === "short" ? monthName(monthOf(month), "short") : longMonth(monthOf(month)));
 
 /** The same every month. Then a chart of it says nothing, and one sentence on the page is enough. */
 export const isSteady = ({ spending, monthly_expenses }: Metrics) => monthly_expenses !== null && spending?.projection?.trend_pct === 0 && (spending.history?.length ?? 0) >= 3;

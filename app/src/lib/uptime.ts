@@ -15,3 +15,7 @@ export function uptimeText(m: Watched): string | null {
   if (minutes < 10) return null;
   return `${m.uptime_24h}% in the ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`} watched`;
 }
+
+const RANK = { down: 0, unknown: 1, up: 2 } as const;
+/** The sites with the ones that need a look on top. */
+export const downFirst = <T extends Pick<Monitor, "status">>(monitors: T[]): T[] => [...monitors].sort((a, b) => RANK[a.status] - RANK[b.status]);

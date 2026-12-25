@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { devToken, firebaseEnabled, setDevToken } from "../lib/auth";
+import { exact } from "../lib/fields";
 import { apiUrl, openRemote } from "../lib/server";
 import { cn } from "../lib/utils";
 import { Button, ErrorNote, fieldClass } from "./ui";
@@ -29,9 +30,9 @@ export default function ServerForm({ askToken, onDone }: { askToken: boolean; on
       }}
     >
       <div className="flex gap-2">
-        <input value={server} onChange={(e) => setServer(e.target.value)} aria-label="API address" spellCheck={false} className={cn(fieldClass, "flex-1")} />
+        <input {...exact} value={server} onChange={(e) => setServer(e.target.value)} aria-label="API address" className={cn(fieldClass, "flex-1")} />
         {askToken && !firebaseEnabled && (
-          <input type="password" value={token} onChange={(e) => setToken(e.target.value)} aria-label="Access token" placeholder="Access token" className={cn(fieldClass, "flex-1")} />
+          <input {...exact} type="password" value={token} onChange={(e) => setToken(e.target.value)} aria-label="Access token" placeholder="Access token" className={cn(fieldClass, "flex-1")} />
         )}
         <Button type="submit" loading={busy}>
           Use this server

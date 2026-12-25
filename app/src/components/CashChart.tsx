@@ -1,13 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { CAP_MONTHS, type Forecast } from "../lib/runway";
 import { cn, money } from "../lib/utils";
+import { fullDay, monthName, shortMoney } from "../lib/format";
 
 /** As high as the window has room for, so the page ends near its bottom. */
 const roomFor = () => Math.min(480, Math.max(260, window.innerHeight - 460));
-const PAD = { top: 12, right: 12, bottom: 26, left: 52 };
-
-const short = (n: number) =>
-  new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 }).format(n);
+const PAD = { top: 12, right: 12, bottom: 26 };
 
 /** Round steps for the vertical axis: 1, 2, 2.5 or 5 times a power of ten. */
 function axisStep(max: number): number {
@@ -18,7 +16,7 @@ function axisStep(max: number): number {
 
 function stopLabel(i: number, today: Date): string {
   if (i === 0) return "Today";
-  return new Date(today.getFullYear(), today.getMonth() + i, 1).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return fullDay(new Date(today.getFullYear(), today.getMonth() + i, 1));
 }
 
 const cashAt = (f: Forecast, i: number) => (f.starts[i] ? money(f.starts[i].cash) : "Out of cash");
@@ -57,20 +55,23 @@ export default function CashChart({ base, plan, today, summary }: { base: Foreca
   const step = axisStep(top);
   const yMax = Math.ceil(top / step) * step;
 
-  const right = Math.max(PAD.left + 1, width - PAD.right);
+  const marks = Array.from({ length: Math.round(yMax / step) + 1 }, (_, i) => i * step);
+  // As much room as the longest amount takes, so none is cut off at the front.
+  const left = 17 + 7 * Math.max(...marks.map((v) => shortMoney(v).length));
+  const right = Math.max(left + 1, width - PAD.right);
   const bottom = height - PAD.bottom;
-  const x = (at: number) => PAD.left + (at / span) * (right - PAD.left);
+  const x = (at: number) => left + (at / span) * (right - left);
   const y = (cash: number) => bottom - (cash / yMax) * (bottom - PAD.top);
   const path = (f: Forecast) => f.line.map((p, i) => `${i ? "L" : "M"}${x(p.at).toFixed(1)} ${y(p.cash).toFixed(1)}`).join("");
 
   // Month names where they fit, always on the same months of the year.
-  const perMonth = (right - PAD.left) / span;
+  const perMonth = (right - left) / span;
   const every = [1, 2, 3, 6, 12, 24].find((n) => n * perMonth >= 46) ?? 24;
   const ticks = stops.flatMap((s, i) => {
     const d = new Date(today.getFullYear(), today.getMonth() + i, 1);
     const n = d.getFullYear() * 12 + d.getMonth();
-    if (i === 0 || n % every || x(s.at) - PAD.left < 40 || right - x(s.at) < 12) return [];
-    return [{ at: s.at, label: d.getMonth() === 0 ? String(d.getFullYear()) : d.toLocaleDateString(undefined, { month: "short" }) }];
+    if (i === 0 || n % every || x(s.at) - left < 40 || right - x(s.at) < 12) return [];
+    return [{ at: s.at, label: d.getMonth() === 0 ? String(d.getFullYear()) : monthName(d, "short") }];
   });
 
   const last = Math.max(0, stops.length - 1);
@@ -116,17 +117,17 @@ export default function CashChart({ base, plan, today, summary }: { base: Foreca
       {width > 0 && (
         <svg width={width} height={height} role="img" aria-label={summary} className="block">
           <clipPath id={clip}>
-            <rect x={PAD.left} y={PAD.top - 2} width={right - PAD.left} height={bottom - PAD.top + 8} />
+            <rect x={left} y={PAD.top - 2} width={right - left} height={bottom - PAD.top + 8} />
           </clipPath>
-          {Array.from({ length: Math.round(yMax / step) + 1 }, (_, i) => i * step).map((v) => (
+          {marks.map((v) => (
             <g key={v}>
-              <line x1={PAD.left} x2={right} y1={y(v)} y2={y(v)} stroke="rgb(var(--border))" />
-              <text x={PAD.left - 10} y={y(v)} dy="0.32em" textAnchor="end" className="tabular fill-subtle text-2xs">
-                {short(v)}
+              <line x1={left} x2={right} y1={y(v)} y2={y(v)} stroke="rgb(var(--border))" />
+              <text x={left - 10} y={y(v)} dy="0.32em" textAnchor="end" className="tabular fill-subtle text-2xs">
+                {shortMoney(v)}
               </text>
             </g>
           ))}
-          <text x={PAD.left} y={height - 6} className="fill-subtle text-2xs">
+          <text x={left} y={height - 6} className="fill-subtle text-2xs">
             Today
           </text>
           {ticks.map((t) => (

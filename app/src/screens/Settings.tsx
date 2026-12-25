@@ -16,9 +16,12 @@ import { setDark, useDark } from "../lib/theme";
 import { turn, useChoice } from "../lib/access";
 import { allowReload, mayReload } from "../lib/quit";
 import { say } from "../lib/say";
-import { cn, parseAmount, parseEmails } from "../lib/utils";
+import { LIMITS, parseAmount, tidied } from "../lib/amount";
+import { cn, parseEmails } from "../lib/utils";
 import { restartDemo } from "../lib/demo";
 import { devToken, firebaseEnabled, setDevToken, useAuth } from "../lib/auth";
+import { exact } from "../lib/fields";
+import Reading from "../components/Reading";
 
 
 function Section({ id, title, hint, children }: { id?: string; title: string; hint?: string; children: React.ReactNode }) {
@@ -134,6 +137,9 @@ export default function Settings() {
     setTyped(true);
   };
 
+  /** An amount shows the way it was read as soon as its field is left. */
+  const tidy = (k: "cash_on_hand" | "monthly_expenses") => () => setForm((f) => ({ ...f, [k]: tidied(f[k]) }));
+
   async function save() {
     if (saving) return;
     setSaving(true);
@@ -148,8 +154,8 @@ export default function Settings() {
       const updated = await api.updateMe(onlyTyped({
         name: form.name,
         company_name: form.company_name,
-        cash_on_hand: parseAmount(form.cash_on_hand, "Cash in the bank"),
-        monthly_expenses: parseAmount(form.monthly_expenses, "Monthly expenses"),
+        cash_on_hand: parseAmount(form.cash_on_hand, "Cash in the bank", LIMITS.cash),
+        monthly_expenses: parseAmount(form.monthly_expenses, "Monthly expenses", LIMITS.expenses),
         voice_notes: form.voice_notes,
         investor_emails: investors.valid,
         github_repos: repos,
@@ -264,12 +270,12 @@ export default function Settings() {
                 <div className="grid gap-3">
                   <label className="text-xs text-subtle">
                     API address
-                    <input className={`${fieldClass} mt-1.5`} value={server} onChange={(e) => setServer(e.target.value)} />
+                    <input {...exact} className={`${fieldClass} mt-1.5`} value={server} onChange={(e) => setServer(e.target.value)} />
                   </label>
                   {!firebaseEnabled && (
                     <label className="text-xs text-subtle">
                       Access token (DEV_TOKEN on the server)
-                      <input className={`${fieldClass} mt-1.5`} type="password" value={token} onChange={(e) => setToken(e.target.value)} />
+                      <input {...exact} className={`${fieldClass} mt-1.5`} type="password" value={token} onChange={(e) => setToken(e.target.value)} />
                     </label>
                   )}
                 </div>
@@ -328,20 +334,22 @@ export default function Settings() {
             </label>
             <label className="text-xs text-subtle">
               Cash in the bank (USD)
-              <input id="cash_on_hand" className={`${fieldClass} mt-1.5`} value={form.cash_on_hand} onChange={set("cash_on_hand")} inputMode="decimal" />
+              <input id="cash_on_hand" className={`${fieldClass} mt-1.5`} value={form.cash_on_hand} onChange={set("cash_on_hand")} onBlur={tidy("cash_on_hand")} inputMode="decimal" />
+              <Reading text={form.cash_on_hand} />
             </label>
             <label className="text-xs text-subtle">
               Monthly expenses (USD)
-              <input className={`${fieldClass} mt-1.5`} value={form.monthly_expenses} onChange={set("monthly_expenses")} inputMode="decimal" />
+              <input className={`${fieldClass} mt-1.5`} value={form.monthly_expenses} onChange={set("monthly_expenses")} onBlur={tidy("monthly_expenses")} inputMode="decimal" />
+              <Reading text={form.monthly_expenses} />
               <span className="mt-1 block">Used until you link a bank. Without Stripe, take your monthly income off.</span>
             </label>
             <label className="col-span-2 text-xs text-subtle">
               Investor emails
-              <input className={`${fieldClass} mt-1.5`} value={form.investor_emails} onChange={set("investor_emails")} placeholder="dana@fund.vc, alex@angel.com" />
+              <input {...exact} className={`${fieldClass} mt-1.5`} value={form.investor_emails} onChange={set("investor_emails")} placeholder="dana@fund.vc, alex@angel.com" />
             </label>
             <label className="col-span-2 text-xs text-subtle">
               GitHub repos to watch
-              <input className={`${fieldClass} mt-1.5`} value={form.github_repos} onChange={set("github_repos")} placeholder="owner/repo, owner/repo" />
+              <input {...exact} className={`${fieldClass} mt-1.5`} value={form.github_repos} onChange={set("github_repos")} placeholder="owner/repo, owner/repo" />
             </label>
             <label className="col-span-2 text-xs text-subtle">
               How you write

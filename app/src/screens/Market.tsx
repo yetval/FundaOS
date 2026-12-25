@@ -20,6 +20,7 @@ import {
 } from "../workspace/agents";
 import { isDesktop } from "../workspace/catalog";
 import * as terminals from "../workspace/terminals";
+import { exact } from "../lib/fields";
 
 type Item = MarketItem & { topic?: string; can?: string };
 const PAGE = 24;
@@ -87,6 +88,7 @@ export default function Market() {
         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" aria-hidden />
         <input
           type="search"
+          {...exact}
           value={typed}
           disabled={!m}
           onChange={(e) => {

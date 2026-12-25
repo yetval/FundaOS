@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Metrics, Raise } from "../src/lib/api.ts";
-import { EMPTY_PLAN, forecast, monthKey, monthsInWords, round1, startingPoint, type Plan } from "../src/lib/runway.ts";
+import { EMPTY_PLAN, forecast, monthKey, monthsText, round1, startingPoint, type Plan } from "../src/lib/runway.ts";
 import { answered, answerWhatIf, EXAMPLE, readWhatIf, type Change } from "../src/lib/whatIf.ts";
 
 const today = new Date(2026, 11, 24);
@@ -21,7 +21,7 @@ const problem = (q: string): string => {
   return read.problem;
 };
 const answer = (q: string, saved: Plan | null = EMPTY_PLAN, metrics = m) => answerWhatIf(changes(q), metrics, saved, round, today);
-const months = (p: Partial<Plan>) => monthsInWords(round1(forecast(startingPoint(m)!, plan(p), today).months!));
+const months = (p: Partial<Plan>) => monthsText(round1(forecast(startingPoint(m)!, plan(p), today).months!));
 
 test("two hires: the same number as the Runway page, and what was assumed", () => {
   const two = months({ hires: [hire("a"), hire("b")] });
@@ -115,4 +115,10 @@ test("what was asked back can be answered in two words", () => {
 test("the period can come after what the money is for", () => {
   assert.equal(answer("what if we spend 20k more on ads every month from february"), answer("what if we spend 20k more every month on ads from february"));
   assert.match(answer("what if we spend 20k more on ads every month from february"), /costs up \$20,000 a month from February 2027/);
+});
+
+test("amounts follow the same rule as in every field", () => {
+  assert.equal(answer("what if we raise 1,5M"), answer("what if we raise $1.5M"));
+  assert.equal(answer("what if we raise 2 million"), answer("what if we raise $2,000,000"));
+  for (const q of ["what if we raise $1,250M", "what if we raise $1.250M"]) assert.match(problem(q), /could be 1,250,000 or 1,250,000,000/, q);
 });

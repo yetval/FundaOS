@@ -58,6 +58,16 @@ interface Session {
 const sessions = new Map<string, Session>();
 onChange(() => sessions.forEach((s) => s.view && (s.view.term.options.screenReaderMode = isOn("screenReader"))));
 
+const FONT = 13;
+/**
+ * A terminal measures each character once, when it first draws it. The lines and boxes agents draw with are in a file of
+ * their own, which the browser only gets when it needs it, so the first terminal would measure another font and draw
+ * every box two columns short. No program starts and nothing is drawn before the fonts are there, or are taking too long.
+ */
+const LETTERS = "a─│╭█ąЖ";
+let fonts: Promise<unknown> | null = null;
+const fontsReady = () => (fonts ??= Promise.race([document.fonts?.load(`${FONT}px "Geist Mono Variable"`, LETTERS).catch(() => undefined), new Promise((late) => setTimeout(late, 2000))]));
+
 function cssColor(name: string, alpha = 1): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return v ? `rgba(${v.split(/\s+/).join(",")},${alpha})` : "";
@@ -96,10 +106,10 @@ function session(panelId: string): Session {
 const viewOf = (s: Session): Promise<View> => (s.opening ??= draw(s).catch((e) => ((s.opening = null), Promise.reject(e))));
 
 async function draw(current: Session): Promise<View> {
-  const [{ Terminal }, { FitAddon }] = await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit"), import("@xterm/xterm/css/xterm.css")]);
+  const [{ Terminal }, { FitAddon }] = await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit"), import("@xterm/xterm/css/xterm.css"), fontsReady()]);
   const term = new Terminal({
     fontFamily: '"Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace',
-    fontSize: 13,
+    fontSize: FONT,
     lineHeight: 1.2,
     cursorBlink: true,
     allowProposedApi: false,

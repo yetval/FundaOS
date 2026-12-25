@@ -61,6 +61,8 @@ import { roleOf } from "../workspace/roles";
 import { saver } from "../workspace/saver";
 import * as terminals from "../workspace/terminals";
 import * as undo from "../workspace/undo";
+import { composing } from "../lib/fields";
+import { longDay } from "../lib/format";
 
 const sameLayout = (a: Board["layout"], b: Board["layout"]) => {
   const spots = new Map(a.map((l) => [l.i, l]));
@@ -196,7 +198,7 @@ function PanelFrame({
               onRename(name);
             }}
             onKeyDown={(e) => {
-              if (e.key !== "Enter" && e.key !== "Escape") return;
+              if ((e.key !== "Enter" && e.key !== "Escape") || composing(e)) return;
               cancelled.current = e.key === "Escape";
               e.currentTarget.blur();
               doneByKey();
@@ -677,7 +679,7 @@ export default function Home() {
 
   const several = doc.boards.length > 1;
   // Drawn again by useToday above when the day changes.
-  const date = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const date = longDay(new Date());
   // Closing Add card or New board gives the focus back to what opened it.
   const opener = useRef<HTMLElement | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);

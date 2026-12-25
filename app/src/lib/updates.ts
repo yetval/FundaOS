@@ -1,6 +1,7 @@
 import type { Investor, Metrics, Stage } from "./api";
-import { CAP_MONTHS, EMPTY_PLAN, forecast, monthsInWords, monthsText, planText, round1, startingPoint, type Plan } from "./runway.ts";
+import { CAP_MONTHS, EMPTY_PLAN, forecast, monthsText, planText, round1, startingPoint, type Plan } from "./runway.ts";
 import { money } from "./utils.ts";
+import { count, shortDay } from "./format.ts";
 
 /** The month's numbers as they were when the update was written, and what the server left out of the text. */
 export type UpdateFacts = Partial<Metrics> & {
@@ -42,7 +43,7 @@ const says = (line: string, n: string) => new RegExp(`(^|[^\\d.,])${escaped(n)}(
 function waysToWrite(n: number): string[] {
   const whole = Math.round(n);
   const short = (size: number, unit: string) => [0, 1, 2].map((digits) => `${Number((n / size).toFixed(digits))}${unit}`);
-  return [whole.toLocaleString("en-US"), String(whole), ...(n >= 1e6 ? short(1e6, "M") : n >= 1000 ? short(1000, "k") : [])];
+  return [count(whole), String(whole), ...(n >= 1e6 ? short(1e6, "M") : n >= 1000 ? short(1000, "k") : [])];
 }
 
 /** The server writes five months as 5.0. */
@@ -57,7 +58,7 @@ export function numbersMissing(m: UpdateFacts, cashIn = true): string[] {
 
 function dayOf(iso: string): string {
   const [year, month, day] = iso.split("-").map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return shortDay(new Date(year, month - 1, day), new Date(year, 0));
 }
 
 const signed = (pct: number) => `${pct > 0 ? "+" : ""}${pct}%`;
@@ -89,12 +90,12 @@ export function cashLines(m: UpdateFacts, plan: Plan | null, written: Date): str
   if (!now || now.cash < 0) return null;
   const lasts = (p: Plan) => {
     const { months, profitableFrom } = forecast(now, p, written);
-    if (months !== null) return monthsInWords(round1(months));
+    if (months !== null) return monthsText(round1(months));
     return profitableFrom === null ? "10+ years" : profitableFrom === 0 ? "not burning cash" : "cash doesn't run out";
   };
   const ours = plan && { ...plan, raise: null };
   const withPlan = ours && planText(ours, now, written) ? `${lasts(ours)} with our plan, ` : "";
-  return [`- Cash: $${Math.round(now.cash).toLocaleString("en-US")}`, `- Runway: ${withPlan}${lasts(EMPTY_PLAN)} at today's spending`];
+  return [`- Cash: ${money(now.cash)}`, `- Runway: ${withPlan}${lasts(EMPTY_PLAN)} at today's spending`];
 }
 
 const HEADING = /^metrics:?\s*$/i;

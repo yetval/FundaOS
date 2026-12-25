@@ -8,36 +8,8 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function money(value: number | null | undefined, currency = "usd"): string {
-  if (value === null || value === undefined) return "—";
-  return new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency: currency.toUpperCase(),
-    maximumFractionDigits: 0,
-  }).format(value);
-}
-
-/**
- * Reads an amount the way people type it: "1,200,000", "$1.2M", "85k". Empty is null.
- * Throws on anything else, so a typo never turns into a different number.
- */
-export function parseAmount(text: string, label: string): number | null {
-  const clean = text.replace(/[$,\s]/g, "");
-  if (!clean) return null;
-  const match = /^(\d+\.?\d*|\.\d+)([kmb]?)$/i.exec(clean);
-  if (!match) throw new Error(`${label} should be a number, like 1,200,000 or 1.2M.`);
-  const scale = { "": 1, k: 1e3, m: 1e6, b: 1e9 }[match[2].toLowerCase()]!;
-  return Math.round(Number(match[1]) * scale * 100) / 100;
-}
-
-/** The amount in a money field. Empty is 0. Throws, in words for the founder, when it isn't one or is more than `max`. */
-export function readAmount(text: string, label: string, max: number): number {
-  // "1,5M" means one and a half to most of the world, and would be read as fifteen.
-  if (/,\d{0,2}\s*[kmb]$/i.test(text.trim())) throw new Error(`${label} should be a number, like 12,000 or 1.5M.`);
-  const n = parseAmount(text, label) ?? 0;
-  if (n > max) throw new Error(`${label} can be ${money(max)} at most.`);
-  return n;
-}
+export { money, clock } from "./format.ts";
+export { parseAmount, readAmount } from "./amount.ts";
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -55,11 +27,6 @@ export function timeAgo(iso: string | null | undefined): string {
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
   if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
   return `${Math.floor(diff / 86400)}d ago`;
-}
-
-export function clock(iso: string | null | undefined): string {
-  if (!iso) return "";
-  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 export const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent);

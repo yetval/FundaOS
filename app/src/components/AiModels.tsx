@@ -8,6 +8,7 @@ import { useSignInWait } from "../lib/signin";
 import { cn, openExternal } from "../lib/utils";
 import { AppMark } from "./AppPicker";
 import ClaudeSignIn from "./ClaudeSignIn";
+import { exact } from "../lib/fields";
 import { EntityRow, Skeleton } from "./rows";
 import { Button, ErrorNote, fieldClass, pickFieldClass, TextButton, Working } from "./ui";
 
@@ -297,8 +298,7 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
                     aria-label={`${p.name} key`}
                     type="password"
                     autoFocus
-                    autoComplete="off"
-                    spellCheck={false}
+                    {...exact}
                     className={fieldClass}
                     placeholder={p.key ? "Paste a new key" : "Paste a key"}
                     value={values[p.id] ?? ""}

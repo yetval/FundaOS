@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Button } from "./ui";
+import { count } from "../lib/format";
 
 /** Unlinking Gmail leaves the copy of the mail here. This says so, and asks what should happen to it. */
 export default function UnlinkMail({ emails, both, busy, onUnlink, onCancel }: { emails: number; both?: boolean; busy: boolean; onUnlink: (deleteCopy: boolean) => void; onCancel: () => void }) {
@@ -9,7 +10,7 @@ export default function UnlinkMail({ emails, both, busy, onUnlink, onCancel }: {
     <div ref={box} tabIndex={-1} role="group" aria-label="Unlink Gmail" onKeyDown={(e) => e.key === "Escape" && onCancel()} className="mt-3 rounded-xl bg-base-3 p-4 text-sm outline-none">
       <p className="max-w-[60ch] leading-relaxed text-muted">
         {both && "This unlinks both Gmail and Google Calendar. "}
-        FundaOS has a copy of <span className="tabular text-fg">{emails.toLocaleString()}</span> {emails === 1 ? "email" : "emails"}. Delete that too, with what your briefs and raise quote from it? Your Gmail isn't touched.
+        FundaOS has a copy of <span className="tabular text-fg">{count(emails)}</span> {emails === 1 ? "email" : "emails"}. Delete that too, with what your briefs and raise quote from it? Your Gmail isn't touched.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button onClick={() => onUnlink(true)} disabled={busy} className="bg-base-4">

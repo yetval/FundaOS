@@ -7,6 +7,7 @@ import { cn, openExternal } from "../lib/utils";
 import { AppMark } from "./AppPicker";
 import { Button, ErrorNote, fieldClass } from "./ui";
 import UnlinkMail from "./UnlinkMail";
+import { exact } from "../lib/fields";
 
 const input = fieldClass;
 
@@ -146,8 +147,7 @@ export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: Ap
                 className={cn(input, "mt-1", wrong && "border-[rgb(var(--bad))]")}
                 type={name === "GMAIL_ADDRESS" ? "text" : "password"}
                 inputMode={name === "GMAIL_ADDRESS" ? "email" : undefined}
-                autoComplete="off"
-                spellCheck={false}
+                {...exact}
                 value={values[name] ?? ""}
                 onChange={(e) => {
                   setValues((v) => ({ ...v, [name]: e.target.value }));

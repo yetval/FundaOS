@@ -6,6 +6,8 @@ import { allowReload, mayReload } from "../lib/quit";
 import { useAsync } from "../lib/useAsync";
 import { apiUrl, deskKey, localServer, saveKeys, usingLocal, type ServerKey } from "../lib/server";
 import { saver } from "../workspace/saver";
+import { exact } from "../lib/fields";
+import { count } from "../lib/format";
 import { Skeleton } from "./rows";
 import { Button, ErrorNote, fieldClass } from "./ui";
 
@@ -21,8 +23,8 @@ const KEY_OF: Record<ServerKey, string> = {
 const WORD = "delete";
 
 const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? ""));
-const count = (n: number, one: string, many = `${one}s`) => (n ? [`${n.toLocaleString()} ${n === 1 ? one : many}`] : []);
-const kept = (d: StoredData) => list([...count(d.emails, "email"), ...count(d.briefs, "brief"), ...count(d.updates, "investor update"), ...count(d.sites, "watched site"), "your boards", "notes", "runway plan", "raise", "company details"]);
+const some = (n: number, one: string, many = `${one}s`) => (n ? [`${count(n)} ${n === 1 ? one : many}`] : []);
+const kept = (d: StoredData) => list([...some(d.emails, "email"), ...some(d.briefs, "brief"), ...some(d.updates, "investor update"), ...some(d.sites, "watched site"), "your boards", "notes", "runway plan", "raise", "company details"]);
 
 /** What is kept and where, and the way to delete it. */
 export default function YourData() {
@@ -55,7 +57,7 @@ export default function YourData() {
     setError(null);
     try {
       const { deleted } = await api.deleteMyMail();
-      setNote(`${deleted.toLocaleString()} stored ${deleted === 1 ? "email" : "emails"} deleted.`);
+      setNote(`${count(deleted)} stored ${deleted === 1 ? "email" : "emails"} deleted.`);
       cache.clear(); // the inbox and the brief on screen came from it
     } catch (e) {
       setError(e as Error);
@@ -115,7 +117,7 @@ export default function YourData() {
           <p className="mt-2">The apps themselves aren't touched.</p>
           <label className="mt-4 block text-xs text-subtle">
             Type {WORD} to confirm
-            <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} className={`${fieldClass} mt-1.5 block max-w-52`} />
+            <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} {...exact} className={`${fieldClass} mt-1.5 block max-w-52`} />
           </label>
           <div className="mt-3 flex gap-2">
             <Button type="submit" loading={busy} disabled={typed.trim().toLowerCase() !== WORD} className="text-bad">

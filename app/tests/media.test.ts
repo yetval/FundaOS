@@ -22,8 +22,8 @@ test("numbers show when there are some, and are never made up", () => {
 
 test("a planned post says when it goes out in local time", () => {
   const now = new Date(2026, 11, 23, 23, 30);
-  assert.match(goesOut(new Date(2026, 11, 24, 0, 15).toISOString(), now), /^Tomorrow, /);
-  assert.match(goesOut(new Date(2026, 11, 23, 23, 45).toISOString(), now), /^Today, /);
+  assert.match(goesOut(new Date(2026, 11, 24, 0, 15).toISOString(), now), /^Tomorrow /);
+  assert.match(goesOut(new Date(2026, 11, 23, 23, 45).toISOString(), now), /^Today /);
   assert.equal(goesOut(null, now), "In the queue");
   assert.equal(forInput(new Date(2026, 0, 5, 9, 7)), "2026-01-05T09:07");
 });

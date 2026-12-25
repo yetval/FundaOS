@@ -18,6 +18,7 @@ import { useSignInWait } from "../lib/signin";
 import { settingsLink } from "../lib/settings";
 import { useAsync } from "../lib/useAsync";
 import { cn, openExternal, timeAgo } from "../lib/utils";
+import { count } from "../lib/format";
 
 /** Everything the company says in public, and what others say about it. */
 export default function Media() {
@@ -304,7 +305,7 @@ function wrong(network: Network | undefined, draft: Draft, hasPicture: boolean):
   if (network.picture && !hasPicture) return "Waiting for a picture.";
   if (!draft.text.trim() && !hasPicture) return "Waiting for some words.";
   const over = postLength(network.id, draft.text) - network.limit;
-  return over > 0 ? `Waiting to be ${over.toLocaleString("en-US")} ${over === 1 ? "character" : "characters"} shorter.` : null;
+  return over > 0 ? `Waiting to be ${count(over)} ${over === 1 ? "character" : "characters"} shorter.` : null;
 }
 
 function DraftBox({ network, draft, channels, waitsFor, onChange, onRemove }: { network: Network; draft: Draft; channels: Accounts["channels"]; waitsFor: string | null; onChange: (patch: Partial<Draft>) => void; onRemove: () => void }) {
@@ -339,7 +340,7 @@ function DraftBox({ network, draft, channels, waitsFor, onChange, onRemove }: { 
           ) : (
             <>
               <span className={cn("tabular text-xs", length > network.limit ? "text-bad" : "text-subtle")}>
-                {length.toLocaleString("en-US")} of {network.limit.toLocaleString("en-US")}
+                {count(length)} of {count(network.limit)}
               </span>
               <IconButton label={`Remove the ${network.name} post`} onClick={onRemove} className="-my-1.5">
                 <X className="h-3.5 w-3.5" />

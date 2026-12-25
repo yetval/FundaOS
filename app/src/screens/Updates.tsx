@@ -22,6 +22,8 @@ import { cn, parseEmails } from "../lib/utils";
 import { useRaise } from "../workspace/panels/RolePanels";
 import SubTabs from "../components/SubTabs";
 import { MONEY } from "../lib/nav";
+import { exact } from "../lib/fields";
+import { monthName, when } from "../lib/format";
 
 /** Brings the line with this character into view. Moving the cursor from code doesn't scroll. */
 function reveal(box: HTMLTextAreaElement, at: number) {
@@ -100,7 +102,7 @@ export default function Updates() {
     <select value={current?.id ?? ""} onChange={(e) => setPicked(Number(e.target.value))} aria-label="Version" className={cn(pickFieldClass, "w-auto max-w-64")}>
       {updates.map((u) => (
         <option key={u.id} value={u.id}>
-          {u.period} · {u.status === "sent" ? "sent" : "draft"} · {new Date(u.created_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+          {u.period} · {u.status === "sent" ? "sent" : "draft"} · {when(u.created_at)}
         </option>
       ))}
     </select>
@@ -117,7 +119,7 @@ export default function Updates() {
       </>
     ),
   };
-  const month = new Date().toLocaleDateString(undefined, { month: "long" });
+  const month = monthName(new Date());
   const failed = (
     <>
       <ErrorNote error={isOffline(loadError) ? "Your updates show up here when the server is back." : loadError} action={{ label: "Try again", run: () => void reload() }} className="mb-3" />
@@ -340,6 +342,7 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
         To, each in Bcc
       </label>
       <input
+        {...exact}
         id={id("to")}
         ref={toBox}
         value={to}
@@ -397,7 +400,7 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
           )}
           {sent ? (
             <span ref={done} tabIndex={-1} className="flex items-center gap-1.5 text-sm font-medium text-good outline-none">
-              <CheckCircle2 className="h-4 w-4" /> {demo ? "This is the sample company, so nothing was sent." : `Sent ${update.sent_at ? new Date(update.sent_at).toLocaleString() : ""}`}
+              <CheckCircle2 className="h-4 w-4" /> {demo ? "This is the sample company, so nothing was sent." : `Sent ${update.sent_at ? when(update.sent_at) : ""}`}
             </span>
           ) : draft.sending ? (
             <Button variant="primary" loading>

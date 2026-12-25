@@ -25,6 +25,7 @@ import { settingsLink } from "../lib/settings";
 import { whenLabel } from "../lib/snooze";
 import { cn, timeAgo } from "../lib/utils";
 import { useFix, useFixRunning, watchFixes } from "../workspace/fixes";
+import { composing, exact } from "../lib/fields";
 
 const PLACES: { id: Place; label: string; empty: string }[] = [
   { id: "urgent", label: "Urgent", empty: "No urgent mail." },
@@ -400,7 +401,7 @@ export default function Inbox() {
                 select(null);
               }}
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
+                if (composing(e)) return;
                 if (e.key === "Escape") {
                   e.preventDefault();
                   endSearch();
@@ -412,8 +413,7 @@ export default function Inbox() {
                 }
               }}
               maxLength={200}
-              autoComplete="off"
-              spellCheck={false}
+              {...exact}
               placeholder="Search mail"
               className="h-10 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
             />
