@@ -367,7 +367,7 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
             <bdi>{email.from_name}</bdi> <span className="text-subtle">&lt;{email.from_email}&gt;</span> · {timeAgo(email.received_at)}
           </div>
         </div>
-        <div data-email-tools className="flex items-center gap-1">
+        <div data-email-tools className="flex flex-wrap items-center justify-end gap-1">
           {email.lane !== "fyi" && bug && <FixButton email={email} />}
           {(isDone || email.snoozed) && (
             <Button variant="ghost" onClick={() => onReturn(email)} title="Move back to the inbox (U)">

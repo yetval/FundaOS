@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Clock, PenLine, RefreshCw, Search, X } from "lucide-react";
+import { ArrowLeft, Clock, PenLine, RefreshCw, Search, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import EmailDetail from "../components/inbox/EmailDetail";
@@ -11,6 +11,7 @@ import Waiting, { Cleared } from "../components/inbox/Waiting";
 import { Bone, Button, Kbd, PageHeader } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { ApiError, isOffline, type EmailSummary, type Lane, type SideView } from "../lib/api";
+import { useChoice } from "../lib/access";
 import { useApp } from "../lib/app";
 import { changeEmail, fetchEmail, loadInbox, loadMail, placeOf, syncInbox, takeOut, useDraftState, useInbox, useMail, warmEmail, type EmailChange, type Place } from "../lib/inbox";
 import { useKeys } from "../lib/keys";
@@ -60,6 +61,7 @@ export default function Inbox() {
   const [selectedId, select] = useState<string | null>(() => params.get("id"));
   const [snoozing, setSnoozing] = useState<string | null>(null);
   const fix = useFix(selectedId);
+  const singleKeys = useChoice("singleKeys");
   // Search results stay in the list when they are handled, so the open one is loaded again instead.
   const [handled, setHandled] = useState(0);
   const field = useRef<HTMLInputElement>(null);
@@ -258,6 +260,18 @@ export default function Inbox() {
     if (after) warmEmail(after.id);
   }
 
+  // Where there is room for one of the two, the row that was pressed is out of sight now, and Back brings it into view again.
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const t = window.setTimeout(() => back.current?.offsetParent && focusIsFree() && back.current.focus({ preventScroll: true }), 80);
+    return () => window.clearTimeout(t);
+  }, [selectedId]);
+  function toList() {
+    const row = `email-${selectedId}`;
+    select(null);
+    window.setTimeout(() => document.getElementById(row)?.querySelector("button")?.focus(), 0);
+  }
+
   function movePlace(by: number) {
     const next = PLACES[PLACES.findIndex((p) => p.id === place) + by];
     if (next) changePlace(next.id);
@@ -364,8 +378,8 @@ export default function Inbox() {
 
       <div className="flex min-h-0 flex-1 gap-4 px-8 pb-6">
         {/* The email and its fix need the room. The list is back once the fix is closed, or with Escape. */}
-        <div className={cn("w-[360px] shrink-0 flex-col", fix ? "hidden min-[1800px]:flex" : "flex")}>
-          <div className="mb-2 flex items-center gap-2.5 rounded-xl bg-base-2 pl-3.5 pr-3 text-subtle focus-within:text-fg">
+        <div className={cn("w-full shrink-0 flex-col min-[900px]:w-[360px]", fix ? "hidden min-[1800px]:flex" : selectedId ? "hidden min-[900px]:flex" : "flex")}>
+          <div className="mb-2 flex items-center gap-2.5 rounded-xl bg-base-2 pl-3.5 pr-3 text-subtle ring-[rgb(var(--ring))] focus-within:text-fg has-[input:focus-visible]:ring-1">
             <Search className="h-3.5 w-3.5 shrink-0" />
             <input
               ref={field}
@@ -399,7 +413,7 @@ export default function Inbox() {
                 <X className="h-3.5 w-3.5" />
               </button>
             ) : (
-              <Kbd>/</Kbd>
+              singleKeys && <Kbd>/</Kbd>
             )}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -456,7 +470,13 @@ export default function Inbox() {
           </div>
         </div>
         {/* A new scroll area for each email, or the next one would open halfway down. */}
-        <div key={selectedId ?? ""} className="min-w-0 flex-1 overflow-y-auto rounded-2xl bg-base-2">
+        <div key={selectedId ?? ""} className={cn("min-w-0 flex-1 scroll-pb-16 overflow-y-auto rounded-2xl bg-base-2", !selectedId && "hidden min-[900px]:block")}>
+          {/* A small window, or a large zoom, has room for the list or the email. */}
+          {selectedId && (
+            <Button ref={back} variant="ghost" onClick={toList} className="ml-5 mt-4 min-[900px]:hidden">
+              <ArrowLeft className="h-4 w-4" /> Back
+            </Button>
+          )}
           {selectedId ? (
             <EmailDetail
               key={`${selectedId}:${handled}`}
