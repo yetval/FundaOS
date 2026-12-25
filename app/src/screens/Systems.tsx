@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { Bone, Button, CardTitle, Chip, ErrorNote, fieldClass, PageHeader, StatusDot } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { api, isOffline, type Incident, type Monitor } from "../lib/api";
+import { say } from "../lib/say";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { useKeys } from "../lib/keys";
@@ -38,8 +39,9 @@ export default function Systems() {
   async function checkNow() {
     setChecking(true);
     setActionError(null);
-    await api.checkNow().catch(setActionError);
+    const done = await api.checkNow().then(() => true, (e: Error) => setActionError(e));
     await reload();
+    if (done) say("Checked");
     setChecking(false);
   }
 

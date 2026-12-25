@@ -10,12 +10,16 @@ export function Button({
   className,
   children,
   disabled,
+  onClick,
   ...rest
 }: ComponentPropsWithRef<"button"> & { variant?: Variant; loading?: boolean }) {
   return (
     <button
       {...rest}
-      disabled={disabled || loading}
+      // Busy, it keeps the focus and takes no click. Switched off it would lose the focus.
+      disabled={disabled && !loading}
+      aria-disabled={loading || undefined}
+      onClick={loading ? (e) => e.preventDefault() : onClick}
       className={cn(
         "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-[color,background-color,opacity,scale] duration-150 enabled:active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed",
         variant === "primary" && "bg-fg text-bg enabled:hover:opacity-90 disabled:bg-base-3 disabled:text-subtle disabled:opacity-100",

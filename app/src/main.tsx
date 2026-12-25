@@ -11,6 +11,8 @@ import { api, ApiError, isOffline, type Me } from "./lib/api";
 import { AppProvider, useApp } from "./lib/app";
 import { AuthProvider, devToken, firebaseEnabled, setDevToken, signedInAs, useAuth } from "./lib/auth";
 import { apiUrl, findServer, forgetServer, localServer, openRemote, usingLocal } from "./lib/server";
+import { keepFocus } from "./lib/focus";
+import { readySay } from "./lib/say";
 import { cn } from "./lib/utils";
 import Inbox from "./screens/Inbox";
 import Onboarding from "./screens/Onboarding";
@@ -223,6 +225,8 @@ function Boot() {
   );
 }
 
+readySay();
+keepFocus();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
