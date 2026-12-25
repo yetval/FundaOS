@@ -27,7 +27,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 /** Up to three by name, and how many more there are. */
 const some = (words: string[]) => (words.length > 3 ? `${words.slice(0, 3).join(", ")} and ${words.length - 3} more` : list(words));
 /** The server lists this many at most, so a full list may not be all of them. */
-const MOST_ISSUES = 20;
+const MOST_ISSUES = 100;
 const MOST_REPORTS = 8;
 const MOST_LEADS = 12;
 const atLeast = (n: number, most: number) => (n >= most ? "At least " : "");

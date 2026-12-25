@@ -11,6 +11,9 @@ export function setReachable(now: boolean) {
   listeners.forEach((fn) => fn());
 }
 
+/** The same outside a component. */
+export const onBack = (fn: () => void) => void listeners.add(() => reachable && fn());
+
 export function useReachable(): boolean {
   return useSyncExternalStore(
     (fn) => {

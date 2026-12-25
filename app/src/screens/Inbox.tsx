@@ -57,7 +57,10 @@ export default function Inbox() {
   const [syncing, setSyncing] = useState(false);
   // Whether new mail was really looked for. Without that an empty lane says nothing about the founder's mail.
   const [checked, setChecked] = useState(false);
-  const [undo, setUndo] = useState<{ text: string; run: () => Promise<void> } | null>(null);
+  // The last one is offered. When it is undone or its time is up, the one before it is, while its own time lasts.
+  const [undos, setUndos] = useState<{ text: string; run: () => Promise<void>; until: number }[]>([]);
+  const undo = undos.at(-1) ?? null;
+  const settleUndo = (which: (typeof undos)[number]) => setUndos((all) => all.filter((u) => u !== which));
   const [selectedId, select] = useState<string | null>(() => params.get("id"));
   const [snoozing, setSnoozing] = useState<string | null>(null);
   const fix = useFix(selectedId);
@@ -188,8 +191,9 @@ export default function Inbox() {
     const from = place;
     const toast = {
       text,
+      until: Date.now() + 6000,
       run: async () => {
-        setUndo(null);
+        settleUndo(toast);
         putBack();
         if (!searching) {
           setPlace(from);
@@ -203,10 +207,10 @@ export default function Inbox() {
         }
       },
     };
-    setUndo(toast);
+    setUndos((all) => [...all, toast]);
     changeEmail(email.id, change).then(refreshSearch, (e) => {
       putBack();
-      setUndo((now) => (now === toast ? null : now));
+      settleUndo(toast);
       setError(e as Error, () => (setError(null), handleNow.current(email, change, back, text)));
     });
   }
@@ -218,11 +222,11 @@ export default function Inbox() {
   const openStatus = (e: EmailSummary) => (e.has_draft ? "drafted" : "new");
 
   function archive(e: EmailSummary | undefined) {
-    if (e && isOpen(e)) handle(e, { status: "archived" }, stateOf(e), `${senderOf(e)} marked done${e.has_draft ? ". Your draft wasn't sent" : ""}`);
+    if (e && isOpen(e) && !leavingNow(e)) handle(e, { status: "archived" }, stateOf(e), `${senderOf(e)} marked done${e.has_draft ? ". Your draft wasn't sent" : ""}`);
   }
 
   function snooze(e: EmailSummary, at: Date) {
-    if (isOpen(e)) handle(e, { snoozed_until: at.toISOString() }, stateOf(e), `${senderOf(e)} snoozed until ${whenLabel(at)}`);
+    if (isOpen(e) && !leavingNow(e)) handle(e, { snoozed_until: at.toISOString() }, stateOf(e), `${senderOf(e)} snoozed until ${whenLabel(at)}`);
   }
 
   function bringBack(e: EmailSummary | undefined) {
@@ -237,7 +241,10 @@ export default function Inbox() {
   }
 
   // What search shows of a reply changes once it is out, or was taken back.
-  const outgoing = useOutgoing().length;
+  const leaving = useOutgoing();
+  const outgoing = leaving.length;
+  /** Its reply is held or on its way, so it is settled already. */
+  const leavingNow = (e: EmailSummary) => leaving.some((o) => o.email.id === e.id);
   const before = useRef(outgoing);
   useEffect(() => {
     if (outgoing < before.current && searching) void searchAgain();
@@ -245,10 +252,10 @@ export default function Inbox() {
   }, [outgoing, searching, searchAgain]);
 
   useEffect(() => {
-    if (!undo) return;
-    const t = window.setTimeout(() => setUndo(null), 6000);
+    if (!undos.length) return;
+    const t = window.setTimeout(() => setUndos((all) => all.filter((u) => u.until > Date.now())), Math.max(0, Math.min(...undos.map((u) => u.until)) - Date.now()) + 20);
     return () => window.clearTimeout(t);
-  }, [undo]);
+  }, [undos]);
 
   function move(by: number) {
     const next = visible[selected < 0 ? 0 : Math.min(visible.length - 1, Math.max(0, selected + by))];
@@ -292,7 +299,7 @@ export default function Inbox() {
       r: () => void focusReply(),
       d: () => document.querySelector<HTMLButtonElement>("[data-draft]")?.click(),
       e: () => archive(visible[selected]),
-      s: () => visible[selected] && isOpen(visible[selected]) && setSnoozing(selectedId),
+      s: () => visible[selected] && isOpen(visible[selected]) && !leavingNow(visible[selected]) && setSnoozing(selectedId),
       u: () => bringBack(visible[selected]),
       z: () => void undo?.run(),
       "/": () => {

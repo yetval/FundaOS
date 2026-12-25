@@ -1,13 +1,5 @@
-import type { Issues } from "../lib/api";
 import { AGENTS, onWindows, type Agent } from "./agents.ts";
 import { shellQuote } from "./quote.ts";
-
-/** What the server knows about an email's bug before a fix starts. An older server doesn't look for issues. */
-export interface FixPlan {
-  prompt: string;
-  /** Open issues that look like the same problem, one someone is on first. Null when GitHub didn't answer. */
-  issues?: Issues["github"]["issues"] | null;
-}
 
 const LAST_KEY = "fundaos.repoPath";
 const RECENT_KEY = "fundaos.repoPaths";
@@ -37,6 +29,8 @@ export const repos = {
 export interface Place {
   path: string;
   kind: "missing" | "folder" | "noCommits" | "repo";
+  /** The folder two fixes would share: the whole repo, however it is reached. */
+  root: string;
 }
 
 export async function lookAt(cwd: string): Promise<Place> {

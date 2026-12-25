@@ -4,6 +4,7 @@ import { AppMark } from "../../components/AppPicker";
 import { TIERS } from "../../components/AiModels";
 import { Button, ErrorNote } from "../../components/ui";
 import { issueLike } from "../../lib/day";
+import { assigned } from "../../lib/promises";
 import { api, ApiError, type AiState, type Raise } from "../../lib/api";
 import { useApp } from "../../lib/app";
 import * as cache from "../../lib/cache";
@@ -56,7 +57,7 @@ export function IssuesPanel() {
               <span className="block truncate text-sm text-fg">{r.subject || "No subject"}</span>
               <span className="block truncate text-xs text-subtle">
                 {r.from} · {timeAgo(r.at)}
-                {same && ` · #${same.number}, ${same.assignee ?? "nobody"} is on it`}
+                {same && ` · #${same.number}, ${assigned(same, github.you)}`}
               </span>
             </span>
           </button>
@@ -70,12 +71,12 @@ export function IssuesPanel() {
         </Button>
       )}
       {github.connected && !github.error && !github.issues.length && <p className="px-3 text-sm text-subtle">No open issues.</p>}
-      {github.issues.map((i) => (
+      {github.issues.slice(0, 20).map((i) => (
         <button key={`${i.repo}#${i.number}`} onClick={() => void openExternal(i.url)} className={row}>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm text-fg">{i.title}</span>
             <span className="block truncate text-xs text-subtle">
-              #{i.number} · {timeAgo(i.created_at)} · {i.assignee ?? "nobody on it"}
+              #{i.number} · {timeAgo(i.created_at)} · {assigned(i, github.you)}
               {i.labels.length > 0 && ` · ${i.labels.join(", ")}`}
             </span>
           </span>

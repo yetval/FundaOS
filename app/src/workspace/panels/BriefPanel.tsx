@@ -1,6 +1,7 @@
 import { ChevronRight, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { sayItIsFixed } from "../../components/inbox/FixedCheck";
 import FixButton from "../../components/inbox/FixButton";
 import { Bone, Button, ErrorNote } from "../../components/ui";
 import { api, isOffline, type BriefItem } from "../../lib/api";
@@ -14,6 +15,7 @@ import { useOutgoing } from "../../lib/sending";
 import { settingsLink, type SettingsPart } from "../../lib/settings";
 import { useAsync } from "../../lib/useAsync";
 import { clock, cn } from "../../lib/utils";
+import { askFixed } from "../askFixed";
 import { useFixesSeen, watchFixes } from "../fixes";
 import { useOnBoard } from "../onBoard";
 
@@ -79,6 +81,13 @@ function PromiseRow({ row, facts, first }: { row: PromisedRow; facts: Fact[]; fi
   const to = `/inbox?id=${encodeURIComponent(email.id)}`;
   useToldOnce(promise?.told_at ? promise.id : null);
   const button = { variant: first ? "primary" : "secondary" } as const;
+  /** Asked beside the email, when more than this fix happened in the repo. */
+  async function askThen() {
+    const from = promise!.fix_email_id ?? email.id;
+    if (await sayItIsFixed(from, promise!)) return;
+    askFixed({ emailId: from, then: "stay" });
+    navigate(to);
+  }
   // A related pull request that was merged before says nothing about this fix, and next to "Shipped?" it would.
   const pr = promise?.pr;
   const said = facts.filter((f) => f.kind !== "code" || (!pr && !/ merged$/.test(f.value)));
@@ -104,6 +113,7 @@ function PromiseRow({ row, facts, first }: { row: PromisedRow; facts: Fact[]; fi
           {stage.step === "fix" && <FixButton email={email} />}
           {stage.step === "open" && <Button {...button} onClick={() => navigate(to)}>Open</Button>}
           {stage.step === "reply" && <Button {...button} onClick={() => navigate(`${to}&reply=1`)}>Reply</Button>}
+          {stage.step === "fixed" && <Button {...button} onClick={() => void askThen()}>Is it fixed?</Button>}
           {stage.step === "shipped" && <Button {...button} onClick={() => void markShipped(promise)}>Shipped?</Button>}
           {stage.step === "tell" && <Button {...button} onClick={() => (dismissDecision(promise), navigate(`${to}&reply=1`))}>Tell {firstName(email)}</Button>}
         </>

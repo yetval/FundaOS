@@ -1,4 +1,5 @@
 import type { Brief, BriefItem, EmailSummary, HomePromise, Incident, Issues, MeetingPrep, Metrics } from "./api";
+import { assigned } from "./promises.ts";
 import { monthsInWords, monthsText } from "./runway.ts";
 import { clock, money } from "./utils.ts";
 
@@ -27,6 +28,8 @@ export interface Known {
   metrics: Metrics | null;
   investors: string[];
   issues?: Issue[];
+  /** Who the founder is on GitHub. */
+  you?: string | null;
   /** The people with open mail that Stripe knows, under the address they wrote from. */
   customers?: Record<string, unknown>[];
   /** The outages of the last week, and what is down now. */
@@ -63,55 +66,97 @@ export function meetingWith(email: Pick<EmailSummary, "id" | "from_email">, meet
   return theirs.find((m) => new Date(m.end ?? m.start) > now) ?? theirs[theirs.length - 1] ?? null;
 }
 
-// What can be wrong with something. api/app/integrations/github.py has the same rules, and api/tests/issue_matches.json checks both.
+// Whether a report and an issue are about the same thing, by the words people use. It only ever suggests. The server has
+// the same rules in api/app/integrations/github.py, and api/tests/issue_matches.json checks both.
 const TROUBLES = {
-  timeout: "tim(?:e|es|ed|ing)[ -]?outs?",
+  timeout: "tim(?:e|es|ed|ing)[ -]?outs?|never (?:finish|end|complete)(?:e?s|e?d)?",
   crash: "crash(?:es|ed|ing)?",
-  slow: "slow(?:ly|er|ness)?|lag(?:s|gy|ging)?",
-  lost: "missing|lost|los(?:es|ing)|disappear(?:s|ed|ing)?|vanish(?:es|ed)?|blank|empty",
+  slow: "slow(?:ly|er|ness)?|lag(?:s|gy|ging)?|takes (?:\\w+ )?(?:\\d+ ?s|seconds|minutes|forever|ages)",
+  lost: "missing|lost|los(?:es|ing)|disappear(?:s|ed|ing)?|vanish(?:es|ed)?|blank|empty|cleared",
   wrong: "wrong|incorrect(?:ly)?",
-  twice: "twice|duplicat(?:e|es|ed|ing)|double",
+  twice: "twice|duplicat(?:e|es|ed|ing)|doubled?",
   stuck: "stuck|hang(?:s|ing)?|fr(?:eezes|eezing|ozen)|spinning",
-  down: "down|outage|offline|50[234]",
-  broken: "fail(?:s|ed|ing|ures?)?|errors?|broken?|breaks?|not work(?:ing)?|(?:do|does|did|is|are|ca|wo)n'?t(?: work)?|cannot|unable",
+  unsent: "never (?:arriv|c[ao]me?|receiv|got|deliver)\\w*|not (?:sent|sending|deliver(?:ed|ing)|arriv(?:ed|ing))|stopped",
+  down: "down|outage|offline|50[234]s?",
+  broken: "fail(?:s|ed|ing|ures?)?|errors?|broken?|breaks?|corrupt(?:ed|s)?|not work(?:ing)?|(?:do|does|did|is|are|ca|wo)n't(?: work)?|cannot|unable",
 };
 const TROUBLE = new RegExp(`\\b(?:${Object.entries(TROUBLES).map(([name, words]) => `(?<${name}>${words})`).join("|")})\\b`, "g");
+const WAITING = new Set(["timeout", "slow", "stuck"]); // people say one for another
+const ALIKE: [RegExp, string][] = [
+  [/\b(?:log|sign)(?:s|ged|ging|ing)?[ -]?(?:in|on)\b/g, " login "],
+  [/\b(?:sign(?:s|ed|ing)?[ -]?up|regist(?:er|ration)\w*)\b/g, " signup "],
+  [/\b(set|check)(?:s|ting|ing)?[ -](up|out)\b/g, " $1$2 "],
+  [/\bdownload/g, " export"],
+  [/\b(?:billed|billing|invoices?|invoiced)\b/g, " bill "],
+];
+/** What comes after one of these says where or when, and not what. */
+const WHERE = /\b(?:for|when|on|after|in|over|if|before|since|while|during|at|to)\b/;
 const FILLER = new Set(
   ("a an the and or of on in to for from with when while after before over under at by as if but so is are was be been has have it its this that " +
     "we our us you your my not no still again very please help urgent hi hey hello re fw fwd issue issues problem problems bug bugs report question " +
-    "since today yesterday morning week keeps keep getting get gets got can will all any some just now every each app site website").split(" "),
+    "since today yesterday morning week keeps keep getting get gets got can will all any some just now every each app site website only really me were " +
+    "never load loads look looks show shown everything").split(" "),
 );
 
 const stem = (word: string) => (word.length > 3 ? word.replace(/^(.{3,})(?:ing|ed|es)$|^(.{2,}[^s])s$/, "$1$2") : word).replace(/y$/, "i").replace(/e$/, "");
+const thingsIn = (text: string) =>
+  new Set((text.replace(TROUBLE, " ").match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 1 && !FILLER.has(w) && !/^\d+$/.test(w)).map(stem));
 
-/** The things a title is about, and what is wrong with them. */
-function about(title: string | null): { things: Set<string>; trouble: string | null } {
-  const plain = (title ?? "").toLowerCase().replace(/[\u2018\u2019`\u00b4]/g, "'");
-  const found = [...plain.matchAll(TROUBLE)].map((m) => Object.keys(m.groups!).find((name) => m.groups![name])!);
-  const words = plain.replace(TROUBLE, " ").replace(/\b(sign|log|set|check)(?:s|ged|ging|ing)?[ -](up|in|on|off|out)\b/g, "$1$2").match(/[\p{L}\p{N}]+/gu) ?? [];
-  return {
-    things: new Set(words.filter((w) => w.length > 1 && !FILLER.has(w) && !/^\d+$/.test(w)).map(stem)),
-    trouble: found.find((t) => t !== "broken") ?? found[0] ?? null,
-  };
+interface About {
+  what: Set<string>;
+  /** Where or when it happens. */
+  where: Set<string>;
+  trouble: string | null;
 }
 
+function about(text: string | null): About {
+  let plain = (text ?? "").toLowerCase().replace(/[\u2018\u2019`\u00b4]/g, "'");
+  const found = [...plain.matchAll(TROUBLE)].map((m) => Object.keys(m.groups!).find((name) => m.groups![name])!);
+  const codes = [...plain.matchAll(/\b(50[0-4])s?\b/g)].map((m) => m[1]);
+  for (const [words, one] of ALIKE) plain = plain.replace(words, one);
+  const cut = WHERE.exec(plain);
+  let what = thingsIn(cut ? plain.slice(0, cut.index) : plain);
+  let where = thingsIn(cut ? plain.slice(cut.index + cut[0].length) : "");
+  if (!what.size) [what, where] = [where, new Set()];
+  codes.forEach((c) => what.add(c));
+  what.forEach((w) => where.delete(w));
+  return { what, where, trouble: found.find((t) => t !== "broken") ?? found[0] ?? null };
+}
+
+const count = (of: Set<string>, test: (w: string) => boolean) => [...of].filter(test).length;
+
+/** How many things two sentences share when they are about the same problem, or 0. */
+function shared(a: About, b: About): number {
+  const [mine, theirs] = [new Set([...a.what, ...a.where]), new Set([...b.what, ...b.where])];
+  const both = count(mine, (w) => theirs.has(w));
+  // Nothing is wrong, so nearly every word has to agree.
+  if (!a.trouble || !b.trouble) return a.trouble === b.trouble && both >= 3 && both > 2 * (mine.size - both) ? both : 0;
+  if (a.trouble !== b.trouble && a.trouble !== "broken" && b.trouble !== "broken" && !(WAITING.has(a.trouble) && WAITING.has(b.trouble))) return 0;
+  if (a.where.size && b.where.size && !count(a.where, (w) => theirs.has(w)) && !count(b.where, (w) => mine.has(w))) return 0; // Safari only, and the EU server
+  if (both < 2 || count(a.what, (w) => b.what.has(w)) < Math.min(2, a.what.size)) return 0;
+  const [only, onlyTheirs, apart] = [count(a.what, (w) => !theirs.has(w)), count(b.what, (w) => !mine.has(w)), count(a.where, (w) => !theirs.has(w))];
+  if (only && onlyTheirs) return 0; // the CSV and the PDF
+  return 2 * only <= both && 2 * onlyTheirs <= both && 2 * apart < both + (both > 2 ? 1 : 0) ? both : 0;
+}
+
+const SENTENCES = 8;
+
 /** The open issue that looks like what an email is about, the one someone is on if there are more. It would rather miss one than name the wrong one. */
-export function issueLike<T extends Pick<Issue, "title" | "assignee">>(subject: string | null, issues: T[]): T | null {
-  const { things, trouble } = about(subject);
+export function issueLike<T extends Pick<Issue, "title" | "assignee">>(subject: string | null, issues: T[], body: string | null = null): T | null {
+  const reports = [subject, ...((body ?? "").match(/[^.!?\n]+/g) ?? []).slice(0, SENTENCES)].map(about);
   let best: { issue: T; score: number } | null = null;
   for (const issue of issues) {
     const theirs = about(issue.title);
-    const both = [...things].filter((t) => theirs.things.has(t)).length;
-    if (trouble !== theirs.trouble || both < (trouble ? 2 : 3) || both <= 2 * (things.size - both)) continue;
+    const both = Math.max(...reports.map((r) => shared(r, theirs)));
     const score = both + (issue.assignee ? 1000 : 0);
-    if (!best || score > best.score) best = { issue, score };
+    if (both && (!best || score > best.score)) best = { issue, score };
   }
   return best?.issue ?? null;
 }
 
 export function factsFor(
-  email: Pick<EmailSummary, "id" | "from_email" | "subject">,
-  { meetings, metrics, investors, issues = [], customers = [], now }: Known,
+  email: Pick<EmailSummary, "id" | "from_email" | "subject"> & { body?: string | null; snippet?: string | null },
+  { meetings, metrics, investors, issues = [], you = null, customers = [], now }: Known,
 ): Fact[] {
   const facts: Fact[] = [];
   const meeting = meetingWith(email, meetings, now);
@@ -131,8 +176,8 @@ export function factsFor(
   const pr = meeting?.context.pull_requests[0];
   if (pr) facts.push({ kind: "code", value: `PR #${pr.number}${pr.merged ? " merged" : pr.state === "open" ? " open" : ""}`, note: pr.title, url: pr.url || undefined });
 
-  const issue = issueLike(email.subject, issues);
-  if (issue) facts.push({ kind: "issue", value: `Issue #${issue.number}, ${issue.assignee ?? "nobody"} is on it`, note: `Similar: ${issue.title}`, url: issue.url || undefined });
+  const issue = issueLike(email.subject, issues, ownWords(email.body || email.snippet || ""));
+  if (issue) facts.push({ kind: "issue", value: `Issue #${issue.number}, ${assigned(issue, you)}`, note: `Similar: ${issue.title}`, url: issue.url || undefined });
 
   // An investor asks about the business, so its two numbers stand in for a plan and a pull request.
   if (investors.some((a) => same(a, email.from_email)) || meeting?.kind === "investor") {

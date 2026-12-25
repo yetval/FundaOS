@@ -16,6 +16,7 @@ export function useKnown(): Known {
     metrics: metrics.data ?? null,
     investors: me?.investor_emails ?? [],
     issues: issues.data?.github.issues,
+    you: issues.data?.github.you,
     customers: customers.data?.customers,
     incidents: systems.data?.incidents,
     now: new Date(),

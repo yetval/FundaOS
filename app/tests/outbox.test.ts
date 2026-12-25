@@ -183,3 +183,36 @@ test("a demo that starts over takes its held reply with it, and a full disk chan
   await settle();
   assert.deepEqual(b.sent, ["On it"]);
 });
+
+test("closing the app sends what is held first, or keeps it, and says when one couldn't go out", async (t) => {
+  clock(t);
+  const storage = disk();
+  const { box, sent, said } = open(storage, "a");
+  box.send(priya);
+  box.send({ ...priya, key: "2", text: "Two" });
+  assert.equal(await box.sendNow(), true);
+  t.mock.timers.tick(HOLD_MS * 2);
+  await settle();
+  assert.deepEqual([sent, storage.map.size, box.all().length], [["On it", "Two"], 0, 0]);
+  assert.equal(await box.sendNow(), true); // nothing left
+
+  box.send({ ...priya, text: "Changed my mind" });
+  box.takeBack();
+  t.mock.timers.tick(HOLD_MS * 2);
+  await settle();
+  assert.deepEqual([sent.length, said.at(-1), storage.map.size], [2, "undone", 0]);
+
+  const bad = open(disk(), "b", new Set(), { deliver: async () => Promise.reject(new Error("offline")) });
+  bad.box.send(priya);
+  assert.equal(await bad.box.sendNow(), false);
+  assert.equal(bad.said.at(-1), "failed");
+
+  // One that is on its way already is waited for.
+  let done = () => {};
+  const slow = open(disk(), "c", new Set(), { deliver: () => new Promise((r) => (done = r)) });
+  slow.box.send(priya);
+  t.mock.timers.tick(HOLD_MS);
+  const all = slow.box.sendNow();
+  done();
+  assert.equal(await all, true);
+});

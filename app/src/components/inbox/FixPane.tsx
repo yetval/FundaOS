@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { changeFix, closeFix, fixTerminal, isRunning, type OpenFix } from "../../workspace/fixes";
 import { TerminalPanel } from "../../workspace/panels/TerminalPanel";
 import { cardTitle } from "../ui";
+import FixEnd from "./FixEnd";
 
 /** The coding agent at work on an email's bug, beside the email. */
 export default function FixPane({ emailId, fix }: { emailId: string; fix: OpenFix }) {
@@ -31,6 +32,7 @@ export default function FixPane({ emailId, fix }: { emailId: string; fix: OpenFi
           </button>
         )}
       </div>
+      <FixEnd emailId={emailId} />
       <div className="min-h-0 flex-1">
         <TerminalPanel
           key={`${emailId}:${fix.run}`}

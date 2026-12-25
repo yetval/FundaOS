@@ -116,6 +116,12 @@ export function status(panelId: string): { status: TerminalStatus; error: string
   return { status: s?.status ?? "idle", error: s?.error ?? null };
 }
 
+/** Whether a program runs in it. False once the agent ended, or when it wasn't found: its shell stays open either way. */
+export async function busy(panelId: string): Promise<boolean> {
+  const id = sessions.get(panelId)?.ptyId;
+  return id == null ? false : invokePty<boolean>("pty_busy", { id });
+}
+
 export function subscribe(panelId: string, fn: () => void): () => void {
   const s = session(panelId);
   s.listeners.add(fn);

@@ -7,11 +7,14 @@ export class ApiError extends Error {
   status: number;
   code?: string;
   provider?: string;
-  constructor(status: number, message: string, code?: string, provider?: string) {
+  /** Who has the fix, when that is why. */
+  claim?: FixClaim | null;
+  constructor(status: number, message: string, code?: string, provider?: string, claim?: FixClaim | null) {
     super(message);
     this.status = status;
     this.code = code;
     this.provider = provider;
+    this.claim = claim;
   }
 }
 
@@ -64,7 +67,7 @@ async function answer<T>(method: string, path: string, body: unknown, token: str
     // A rejected field comes back as a list, each entry with its own message.
     const first = Array.isArray(data.detail) ? data.detail[0]?.msg : data.detail;
     const detail = typeof first === "string" ? first : res.status >= 500 ? "FundaOS had a problem. Try again in a moment." : `Request failed (${res.status})`;
-    throw new ApiError(res.status, detail, data.code, data.provider);
+    throw new ApiError(res.status, detail, data.code, data.provider, data.claim);
   }
   return data as T;
 }
@@ -168,6 +171,10 @@ export interface EmailFull extends EmailSummary {
   to: string | null;
   /** Set when replies go to another address than the sender's. */
   reply_to: string | null;
+  /** Who else got it, by name. A reply leaves them out. Left out by older servers, like `sending`. */
+  cc?: string[];
+  /** A reply is on its way at this moment. */
+  sending?: boolean;
   draft: string | null;
   draft_sources: string[];
   /** What was sent after the first reply, oldest first. Left out by older servers, like `promise`. */
@@ -181,12 +188,16 @@ export interface CustomerPromise {
   id: number;
   fix_email_id: string | null;
   fix_started_at: string | null;
-  /** Something changed in the repo since. */
+  /** Something changed in the repo since. That says nothing about whether it works. */
   ready_at: string | null;
+  /** The founder says it is fixed. Left out by older servers, like `claim`. */
+  fixed_at?: string | null;
+  /** Who is on it. `mine` is only known on the computer that asks. */
+  claim?: FixClaim | null;
   commits: string[];
   files: number;
   shipped_at: string | null;
-  /** The pull request that shipped it. Null when the founder said so. */
+  /** The merged pull request that holds it. Merged isn't live: only the founder says that. */
   pr: { number: number; title: string; url: string } | null;
   told_at: string | null;
   /** The follow-up. Null until there was one. */
@@ -202,6 +213,58 @@ export interface HomePromise extends CustomerPromise {
 }
 
 type Promises = { promises: HomePromise[] };
+
+/** Who is fixing a bug. See api/app/services/claims.py. */
+export interface FixClaim {
+  id: string;
+  who: string;
+  mine: boolean;
+  /** "changed": the agent is done and what it changed waits for an answer. That doesn't lapse. */
+  state: "fixing" | "changed";
+  fixed: boolean;
+  started_at: string;
+  seen_at: string;
+  lapsed: boolean;
+  /** The email the fix was started from, and who wrote it. */
+  email_id: string;
+  name: string;
+  subject: string | null;
+}
+
+export interface GithubIssue {
+  repo: string;
+  number: number;
+  title: string;
+  labels: string[];
+  assignee: string | null;
+  /** Left out by older servers. */
+  assignees?: string[];
+  comments: number;
+  created_at: string;
+  url: string;
+}
+
+export interface FixPlan {
+  prompt: string;
+  pull_requests?: { number: number; title: string; url: string; state?: string; by?: string | null }[];
+  /** Open issues that look like the same problem, one someone is on first. Null when GitHub didn't answer. */
+  issues?: (GithubIssue & { claim?: FixClaim | null })[] | null;
+  /** Who the founder is on GitHub. */
+  you?: string | null;
+  claim?: FixClaim | null;
+  /** Fixes under way for other customers that sound like this one. */
+  similar?: FixClaim[];
+}
+
+/** Who is on one issue at this moment. */
+export interface IssueNow {
+  state: string;
+  closed_at: string | null;
+  assignees: string[];
+  you: string | null;
+  pull_requests: { number: number; title: string; by: string | null; url: string }[];
+  branches: string[];
+}
 
 /** What the coding agent changed in the founder's repo. */
 export interface FixChanges {
@@ -449,7 +512,8 @@ export interface Issues {
   github: {
     connected: boolean;
     error: string | null;
-    issues: { repo: string; number: number; title: string; labels: string[]; assignee: string | null; comments: number; created_at: string; url: string }[];
+    issues: GithubIssue[];
+    you?: string | null;
   };
 }
 
@@ -636,20 +700,22 @@ export const api = {
     request<EmailFull>("PATCH", `/inbox/${encodeURIComponent(id)}`, patch),
   rewrite: (id: string, text: string, how: "shorter" | "warmer" | "custom", instruction = "") =>
     request<{ text: string }>("POST", `/inbox/${encodeURIComponent(id)}/rewrite`, { text, how, instruction }),
-  fixPrompt: (id: string) =>
-    request<{ prompt: string; pull_requests: { number: number; title: string }[] }>(
-      "POST",
-      `/inbox/${encodeURIComponent(id)}/fix-prompt`,
-    ),
+  fixPrompt: (id: string, holder?: string) => request<FixPlan>("POST", `/inbox/${encodeURIComponent(id)}/fix-prompt`, holder ? { holder } : undefined),
+  issueNow: (repo: string, number: number) => request<IssueNow>("GET", `/issues/now?repo=${encodeURIComponent(repo)}&number=${number}`),
+  /** Rejects with the claim of whoever has it. */
+  takeFix: (claim: { email_id: string; holder: string; who: string; issue?: { repo: string; number: number }; instead_of?: string }) => request<{ claim: FixClaim }>("POST", "/fix-claims", claim),
+  keepFix: (id: string, holder: string) => request<{ ok: boolean }>("PATCH", `/fix-claims/${encodeURIComponent(id)}`, { holder }),
+  leaveFix: (id: string, holder: string) => request<{ ok: boolean }>("POST", `/fix-claims/${encodeURIComponent(id)}/release`, { holder }),
+  joinFix: (id: string, holder: string, email_id: string) => request<{ ok: boolean }>("POST", `/fix-claims/${encodeURIComponent(id)}/customers`, { holder, email_id }),
   /** With `bug`, the email reads like a bug report, and its sender stays on Home until it is fixed. */
   send: (id: string, body: string, bug = false) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/send`, { body, bug }),
 
   promises: () => request<Promises>("GET", "/promises"),
-  fixNews: (email_id: string, news: "started" | "ready" | "undone" | "stopped", commits: string[] = [], files = 0) =>
-    request<Promises>("POST", "/promises/fix", { email_id, news, commits, files }),
-  /** Looks whether a merged pull request shipped a fix. The server asks GitHub every couple of minutes at most. */
+  fixNews: (holder: string, email_id: string, news: "started" | "ready" | "undone" | "stopped", commits: string[] = [], files = 0) =>
+    request<Promises>("POST", "/promises/fix", { email_id, news, commits, files, holder }),
+  /** Looks whether a merged pull request holds a fix. The server asks GitHub every couple of minutes at most. */
   checkMerges: () => request<Promises>("POST", "/promises/check"),
-  patchPromise: (id: number, patch: { shipped?: boolean; dropped?: boolean; seen?: true; draft?: string; draft_sources?: string[] }) =>
+  patchPromise: (id: number, patch: { fixed?: boolean; commits?: string[]; files?: number; shipped?: boolean; dropped?: boolean; seen?: true; draft?: string; draft_sources?: string[] }) =>
     request<Promises>("PATCH", `/promises/${id}`, patch),
   draftFollowUp: (id: number, email_id: string, fix?: FixChanges) => request<EmailFull>("POST", `/promises/${id}/draft`, { email_id, fix }),
   tell: (id: number, email_id: string, body: string) => request<EmailFull>("POST", `/promises/${id}/tell`, { email_id, body }),
