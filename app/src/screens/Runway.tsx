@@ -16,6 +16,7 @@ import {
   effectText,
   forecast,
   forecastText,
+  HIRE_COST,
   hiresToAdd,
   MAX_HIRES,
   MAX_MONTHLY,
@@ -23,6 +24,9 @@ import {
   monthKey,
   monthsAhead,
   monthsText,
+  planLabel,
+  planText,
+  roundTarget,
   runwaySource,
   startingPoint,
   untilText,
@@ -34,6 +38,7 @@ import { keepPlan, loadPlan, savePlan } from "../lib/runwayPlan";
 import { settingsLink } from "../lib/settings";
 import { useAsync } from "../lib/useAsync";
 import { cn, money } from "../lib/utils";
+import { useRaise } from "../workspace/panels/RolePanels";
 import { UNDO_MS } from "../workspace/undo";
 import SubTabs from "../components/SubTabs";
 import { MONEY } from "../lib/nav";
@@ -148,6 +153,7 @@ export default function Runway() {
   const location = useLocation();
   const metrics = useAsync("metrics", () => api.metrics());
   const { plan, loaded, loadError, reload, change, state, error: saveError, save } = usePlan();
+  const round = useRaise();
   const today = useMemo(() => new Date(), []);
 
   // Hires tried out on Home come along, unless a plan is already saved.
@@ -220,7 +226,7 @@ export default function Runway() {
     );
   }
 
-  const planned = hasItems(plan);
+  const planned = planText(plan, now, today);
   const base = forecast(now, EMPTY_PLAN, today);
   const next = planned ? forecast(now, plan, today) : null;
   // The server's own figure, the same one Home shows.
@@ -229,6 +235,8 @@ export default function Runway() {
   const summary = `Cash over time. Today's path: ${untilText(base, today)}.${next ? ` With your plan: ${untilText(next, today)}.` : ""}`;
   const oneOff = plan.one_off ?? { amount: 0, month: monthKey(today, 1) };
   const raise = plan.raise ?? { amount: 0, month: monthKey(today, 6) };
+  const target = round.data && roundTarget(round.data);
+  const useTarget = () => change({ ...plan, raise: { month: monthsAhead(raise.month, today) < 0 ? monthKey(today, 6) : raise.month, amount: target! } });
 
   return (
     <div className="pb-10">
@@ -247,7 +255,7 @@ export default function Runway() {
         <Card className="min-w-0 p-6">
           <div className="mb-5 flex flex-wrap gap-x-12 gap-y-4">
             <Figure label="Today's path" forecast={base} months={baseMonths} today={today} mark={next ? "bg-subtle" : "bg-fg"} />
-            {next && <Figure label="With your plan" forecast={next} months={forecastText(next)} today={today} mark="bg-fg" />}
+            {next && <Figure label={planLabel(plan, today)} forecast={next} months={forecastText(next)} today={today} mark="bg-fg" />}
           </div>
           {base.months === 0 && (!next || next.months === 0) ? (
             <p className="text-sm text-muted">No cash left. Add a raise to see how long it would last.</p>
@@ -355,7 +363,7 @@ export default function Runway() {
               onClick={() => {
                 const id = crypto.randomUUID();
                 setAdded(id);
-                change({ ...plan, hires: [...plan.hires, { id, name: "", start: monthKey(today, 1), monthly: 12000 }] });
+                change({ ...plan, hires: [...plan.hires, { id, name: "", start: monthKey(today, 1), monthly: HIRE_COST }] });
               }}
             >
               <Plus className="h-3.5 w-3.5" /> Add a hire
@@ -390,11 +398,36 @@ export default function Runway() {
 
           <section className="mt-4">
             <h3 className="text-sm font-medium text-fg">Raise</h3>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2">
-              <Month value={raise.month} onChange={(month) => change({ ...plan, raise: { ...raise, month } })} label="Month the raise arrives" today={today} />
-              <AmountField value={raise.amount} onChange={(amount) => change({ ...plan, raise: { ...raise, amount } })} label="Amount raised" max={MAX_ONCE} className="min-w-32" />
-            </div>
-            <Effect text={effect("raise")} />
+            {!raise.amount && !round.data && !round.error ? (
+              <Bone className="mt-3 w-2/3" />
+            ) : !raise.amount && target ? (
+              <>
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-sm text-muted">
+                  <span className="tabular">
+                    {money(target)}
+                    {round.data!.round.value && ` ${round.data!.round.value}`}
+                  </span>
+                  <Button onClick={useTarget} aria-label={`Add the ${money(target)} round to the plan`}>
+                    Add
+                  </Button>
+                </div>
+                <Effect text="Not in the bank, so not counted." />
+              </>
+            ) : (
+              <>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <Month value={raise.month} onChange={(month) => change({ ...plan, raise: { ...raise, month } })} label="Month the raise arrives" today={today} />
+                  <AmountField value={raise.amount} onChange={(amount) => change({ ...plan, raise: { ...raise, amount } })} label="Amount raised" max={MAX_ONCE} className="min-w-32" />
+                </div>
+                <Effect text={effect("raise")} />
+                {raise.amount > 0 && raise.amount === target && round.data!.committed > 0 && <Effect text="Take off what's already in the bank." />}
+                {raise.amount > 0 && target && raise.amount !== target && (
+                  <button onClick={useTarget} className="hit mt-1.5 text-xs text-muted underline underline-offset-4 hover:text-fg">
+                    Use the {money(target)} target
+                  </button>
+                )}
+              </>
+            )}
           </section>
         </Card>
       </div>

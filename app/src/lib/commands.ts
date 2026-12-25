@@ -4,7 +4,7 @@
  * so "inbox" and Enter opens the inbox. A question is the exception: then asking leads.
  */
 
-const QUESTION = /\?\s*$|^(who|what|why|when|where|which|how|is|are|do|does|did|can|could|should|show me|tell me|list|summari[sz]e|compare|explain)\b.*\s\S/i;
+const QUESTION = /\?\s*$|^(who|what|why|when|where|which|how|is|are|do|does|did|can|could|should|show me|tell me|list|summari[sz]e|compare|explain|if)\b.*\s\S/i;
 
 export const isQuestion = (q: string) => QUESTION.test(q.trim());
 

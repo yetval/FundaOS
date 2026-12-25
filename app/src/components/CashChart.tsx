@@ -43,9 +43,10 @@ export default function CashChart({ base, plan, today, summary }: { base: Foreca
   // Up to where cash runs out, and a bit more. When it doesn't, two years, or past the month the company turns profitable.
   const span = Math.min(CAP_MONTHS, ends.includes(null) ? Math.max(24, longest + 6, ...lines.map((f) => (f.profitableFrom ?? 0) + 6)) : Math.max(3, longest * 1.08));
   const stops = lines.reduce((a, b) => (a.starts.length > b.starts.length ? a : b)).starts.filter((s) => s.at <= span);
-  // Fast growth would flatten everything else, so the line may leave the top.
+  // Fast growth would flatten everything else, so the line may leave the top. A raise is one step, and is shown whole.
+  const afterStep = Math.max(0, ...lines.flatMap((f) => f.line.filter((p, i) => i > 0 && p.at === f.line[i - 1].at && p.cash > f.line[i - 1].cash).map((p) => p.cash)));
   const peaks = lines.map((f) => Math.max(0, ...f.line.filter((p) => p.at <= span).map((p) => p.cash)));
-  const top = Math.max(1, Math.min(Math.max(...peaks), 2.5 * peaks[0] || Infinity));
+  const top = Math.max(1, Math.min(Math.max(...peaks), Math.max(afterStep, 2.5 * peaks[0]) || Infinity));
   const step = axisStep(top);
   const yMax = Math.ceil(top / step) * step;
 

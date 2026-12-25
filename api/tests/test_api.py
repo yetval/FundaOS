@@ -427,9 +427,19 @@ async def test_triage_falls_back_and_picks_up_unsorted_mail(client, broken_ai):
 def test_plain_investor_update_has_no_empty_bullets(client):
     body = client.post("/updates/generate", headers=AUTH).json()["body"]
     # Pull request titles are only a start: the update can't go out before the founder reworded them.
-    assert "Shipped\n[Reword these for investors]\n- Raise CSV export timeout" in body
+    assert "Shipped\n[Reword these for investors]\n- Fixed signup email validation\n- Usage-based billing meter\n" in body
     assert unfilled(body) == list(PROMPTS.values())
     assert not [line for line in body.splitlines() if line.strip() == "-"]
+
+
+def test_the_update_claims_nothing_a_customer_still_reports_and_keeps_cash_for_the_founder(client):
+    u = client.post("/updates/generate", headers=AUTH).json()
+    # Priya wrote that the export still fails, after #142 was merged.
+    assert "CSV" not in u["body"] and "timeout" not in u["body"]
+    assert u["metrics"]["held_back"] == [{"title": "Raised CSV export timeout from 2s to 5s", "who": "Priya Raman", "email_id": "demo-1"}]
+    assert "- Churn: 2 customers in 30 days, $398 a month" in u["body"]
+    assert not any(word in u["body"].lower() for word in ("cash", "runway", "burn"))
+    assert u["metrics"]["runway_months"] == 15.5  # the app offers it
 
 
 def test_the_token_from_the_docs_only_works_on_this_computer(client, monkeypatch):

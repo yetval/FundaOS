@@ -5,6 +5,7 @@ import { TIERS } from "../../components/AiModels";
 import { Button, ErrorNote } from "../../components/ui";
 import { api, ApiError, type AiState, type Raise } from "../../lib/api";
 import { useApp } from "../../lib/app";
+import * as cache from "../../lib/cache";
 import { settingsLink } from "../../lib/settings";
 import { useAsync } from "../../lib/useAsync";
 import CardError from "./CardError";
@@ -280,7 +281,8 @@ export function useRaise() {
     setScanning(true);
     setProblem(null);
     try {
-      setData(await api.scanRaise());
+      // Three tabs and a card use this. Opened one after the other, they wait for the same reading.
+      setData(await cache.load("raise-scan", () => api.scanRaise()));
     } catch (e) {
       setProblem(e as Error);
     } finally {

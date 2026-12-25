@@ -1,14 +1,16 @@
-import type { api, ChatTurn, Incident, Lead } from "./api";
+import type { api, ChatTurn, Incident, Lead, Metrics } from "./api";
 import { headline, planDay } from "./day.ts";
-import { CAP_MONTHS, EMPTY_PLAN, forecast, monthsInWords, runwaySource, startingPoint, untilText } from "./runway.ts";
+import * as cache from "./cache.ts";
+import { CAP_MONTHS, EMPTY_PLAN, forecast, forecastText, monthsInWords, planLabel, planText, runwaySource, startingPoint, untilText, type Plan } from "./runway.ts";
 import { money, timeAgo } from "./utils.ts";
+import { answerWhatIf, readWhatIf } from "./whatIf.ts";
 
 /*
- * Answers to the suggested questions (workspace/roles.ts) that the founder's data answers by itself. Used when no AI
- * model is set up. Only the exact questions are here: guessing what another one means is the AI's job.
+ * Answers that need no AI model: the suggested questions (workspace/roles.ts) that the founder's data answers by itself,
+ * and what-ifs about the runway, which the forecast answers. Guessing what any other question means is the AI's job.
  */
 
-type Reads = Pick<typeof api, "metrics" | "brief" | "inbox" | "meetingsToday" | "raise" | "issues" | "githubActivity" | "systems" | "leads">;
+type Reads = Pick<typeof api, "metrics" | "brief" | "inbox" | "meetingsToday" | "raise" | "issues" | "githubActivity" | "systems" | "leads" | "runwayPlan">;
 interface Known {
   now: Date;
   investors: string[];
@@ -33,14 +35,39 @@ const quoted = (text: string | null) => `“${text || "No subject"}”`;
 const say = (content: string, source: string | null, to: string, label: string): Answer => ({ content, sources: source ? [source] : [], lookedUp: { to, label } });
 const notLinked = (name: string, part: string) => say(`${name} isn't linked, so there is nothing to look this up in.`, null, `/settings?open=${part}`, `Link ${name}`);
 
+/** The plan as the Runway page has it, a change that isn't saved yet included. Null when it can't be read. */
+const planOf = async (read: Reads): Promise<Plan | null> => cache.peek<Plan>("runway-plan") ?? (await read.runwayPlan().then(({ plan }) => plan ?? EMPTY_PLAN, () => null));
+
+const noNumbers = (m: Metrics) => say(m.bank_error ?? "Your cash in the bank and your monthly expenses aren't filled in yet. Those two numbers are enough to work it out.", null, "/settings?open=company", "Add cash and expenses");
+
 const runway: Look = async (read, { now, sample }) => {
-  const m = await read.metrics();
+  const [m, plan] = await Promise.all([read.metrics(), planOf(read)]);
   const at = startingPoint(m);
-  if (!at) return say(m.bank_error ?? "Your cash in the bank and your monthly expenses aren't filled in yet. Those two numbers are enough to work it out.", null, "/settings?open=company", "Add cash and expenses");
+  if (!at) return noNumbers(m);
+  const planned = !plan ? " Your saved plan didn't load, so it isn't counted." : planText(plan, at, now) ? ` ${planLabel(plan, now)}: ${forecastText(forecast(at, plan, now)).replace(/ mo$/, " months")}.` : "";
   const until = untilText(forecast(at, EMPTY_PLAN, now), now);
   const from = `${money(at.cash)} in cash${at.burn > 0 ? ` and ${money(at.burn)} net burn a month` : ", and money in covers money out"}`;
   // Past ten years the sentence after it says all there is to say.
-  return say(m.runway_months === null || m.runway_months > CAP_MONTHS ? `${until}. You have ${from}.` : `${monthsInWords(m.runway_months)}. ${until}, from ${from}.`, runwaySource(m, sample), "/runway", "Open Runway");
+  return say(m.runway_months === null || m.runway_months > CAP_MONTHS ? `${until}. You have ${from}.${planned}` : `${monthsInWords(m.runway_months)}. ${until}, from ${from}.${planned}`, runwaySource(m, sample), "/runway", "Open Runway");
+};
+
+/** "How long does our cash last if we hire two people?" Null for any other kind of question. */
+function whatIf(question: string): Look | null {
+  const asked = readWhatIf(question, new Date());
+  if (!asked) return null;
+  if ("problem" in asked) return async () => say(asked.problem, null, "/runway", "Open Runway");
+  if (!asked.changes.length) return runway;
+  return async (read, { now, sample }) => {
+    const ours = asked.changes.some((c) => c.kind === "raise" && c.amount === null);
+    const [m, plan, raise] = await Promise.all([read.metrics(), planOf(read), ours ? read.raise() : null]);
+    return startingPoint(m) ? say(answerWhatIf(asked.changes, m, plan, raise, now), runwaySource(m, sample), "/runway", "Open Runway") : noNumbers(m);
+  };
+}
+
+/** Whether the forecast answers this one, whoever else could. A model shouldn't do this math. */
+export const isWhatIf = (question: string) => {
+  const asked = readWhatIf(question, new Date());
+  return asked !== null && "changes" in asked && asked.changes.length > 0;
 };
 
 const attention: Look = async (read, { now, investors, sample }) => {
@@ -140,7 +167,9 @@ export const LOOKUPS: Record<string, Look> = {
 
 const BY_WORDS = new Map(Object.entries(LOOKUPS).map(([q, look]) => [plain(q), look]));
 
-/** Whether this question can be answered without AI. Capitals and punctuation don't matter. */
-export const canLookUp = (question: string) => BY_WORDS.has(plain(question));
+const lookFor = (question: string) => BY_WORDS.get(plain(question)) ?? whatIf(question);
 
-export const lookUp = (question: string, read: Reads, known: Known): Promise<Answer> => BY_WORDS.get(plain(question))!(read, known);
+/** Whether this question can be answered without AI. Capitals and punctuation don't matter. */
+export const canLookUp = (question: string) => lookFor(question) !== null;
+
+export const lookUp = (question: string, read: Reads, known: Known): Promise<Answer> => lookFor(question)!(read, known);

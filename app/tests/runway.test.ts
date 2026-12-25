@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Metrics } from "../src/lib/api.ts";
-import { dateAfter, effectText, EMPTY_PLAN, forecast, forecastText, hiresToAdd, MAX_HIRES, MAX_MONTHLY, MAX_ONCE, monthKey, monthsAhead, monthsInWords, round1, startingPoint, untilText, type Now, type Plan } from "../src/lib/runway.ts";
+import { dateAfter, effectText, EMPTY_PLAN, forecast, forecastText, hiresToAdd, MAX_HIRES, MAX_MONTHLY, MAX_ONCE, monthKey, monthsAhead, monthsInWords, planLabel, planText, round1, roundTarget, startingPoint, underway, untilText, type Now, type Plan } from "../src/lib/runway.ts";
 
 const today = new Date(2026, 11, 22);
 const demo: Now = { cash: 1_450_000, burn: 93_580, mrr: 18_420 };
@@ -142,4 +142,20 @@ test("revenue in another currency doesn't grow against Mercury's dollars", () =>
   const m = { mrr: 900, currency: "eur", cash_on_hand: 100, monthly_expenses: 50, net_burn: 50 } as Metrics;
   assert.equal(startingPoint({ ...m, cash_source: "mercury" })!.mrr, null);
   assert.equal(startingPoint({ ...m, cash_source: "manual" })!.mrr, 900);
+});
+
+test("a plan says what of it counts, and a raise in it isn't in the bank", () => {
+  const p = plan({ hires: [hire("2026-12"), hire("2027-03", 9000, "b"), hire("2020-01", 9000, "old"), hire("2027-01", 0, "blank")], raise: { amount: 4e6, month: "2027-06" } });
+  assert.equal(planText(p, demo, today), "2 hires and a $4,000,000 raise");
+  assert.equal(planLabel(p, today), "With your plan, once $4,000,000 arrives");
+  assert.equal(planLabel({ ...p, raise: { amount: 4e6, month: "2026-11" } }, today), "With your plan");
+  assert.equal(planText(plan({ growth_pct: 3 }), { ...demo, mrr: null }, today), "");
+  assert.equal(planText(EMPTY_PLAN, demo, today), "");
+});
+
+test("a round is under way when the mail or the founder says so, and the founder has the last word", () => {
+  const raise = (value: string | null, by: string | null, stages: string[] = [], committed = 0) => ({ round: { value, by, from: null }, target: { value: 4e6, by: "email", from: null }, committed, investors: stages.map((stage) => ({ stage })) }) as unknown as Parameters<typeof underway>[0] & Parameters<typeof roundTarget>[0];
+  assert.ok(underway(raise("Seed", "email")) && underway(raise(null, null, ["diligence"])) && underway(raise(null, null, [], 50_000)));
+  assert.ok(!underway(raise(null, null, ["contacted", "meeting", "passed"])) && !underway(raise(null, "you", ["committed"], 50_000)));
+  assert.deepEqual([roundTarget(raise("Seed", "email")), roundTarget(raise(null, "you"))], [4e6, null]);
 });
