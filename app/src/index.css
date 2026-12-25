@@ -85,6 +85,11 @@
     border-radius: 6px;
   }
 
+  /* A new screen has the focus as a whole, for the next Tab to start from. Nobody went to it, so it has no ring. */
+  main:focus-visible {
+    outline: none;
+  }
+
   /* A field sits inside its own box, so its ring hugs the edge. Bare fields draw their ring on the box around them. */
   input:focus-visible,
   textarea:focus-visible,
