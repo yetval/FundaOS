@@ -20,6 +20,7 @@ import { cn, parseEmails } from "../lib/utils";
 import { useRaise } from "../workspace/panels/RolePanels";
 import SubTabs from "../components/SubTabs";
 import { MONEY } from "../lib/nav";
+import { exact } from "../lib/fields";
 
 /** Brings the line with this character into view. Moving the cursor from code doesn't scroll. */
 function reveal(box: HTMLTextAreaElement, at: number) {
@@ -264,6 +265,7 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
         To, each in Bcc
       </label>
       <input
+        {...exact}
         id={id("to")}
         ref={toBox}
         value={to}

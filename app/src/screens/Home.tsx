@@ -54,6 +54,7 @@ import { roleOf } from "../workspace/roles";
 import { saver } from "../workspace/saver";
 import * as terminals from "../workspace/terminals";
 import * as undo from "../workspace/undo";
+import { composing } from "../lib/fields";
 
 const sameLayout = (a: Board["layout"], b: Board["layout"]) => {
   const spots = new Map(a.map((l) => [l.i, l]));
@@ -186,7 +187,7 @@ function PanelFrame({
               onRename(name);
             }}
             onKeyDown={(e) => {
-              if (e.key !== "Enter" && e.key !== "Escape") return;
+              if ((e.key !== "Enter" && e.key !== "Escape") || composing(e)) return;
               cancelled.current = e.key === "Escape";
               e.currentTarget.blur();
               doneByKey();

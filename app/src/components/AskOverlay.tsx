@@ -10,6 +10,7 @@ import { EXAMPLE } from "../lib/whatIf";
 import { roleDef, roleOf } from "../workspace/roles";
 import AiKeyNote from "./AiKeyNote";
 import RichText from "./RichText";
+import { composing } from "../lib/fields";
 
 /** "Orchestrator claude-opus-5-6, Finance gpt-6.2-sol", each once. */
 const credits = (team: TeamMember[]) => [...new Set(team.map((t) => `${t.name} ${t.model}`))].join(", ");
@@ -167,7 +168,7 @@ export default function AskOverlay() {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    if (e.key === "Enter" && !e.shiftKey && !composing(e)) {
                       e.preventDefault();
                       send();
                     }

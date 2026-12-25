@@ -16,6 +16,7 @@ import {
 } from "../workspace/agents";
 import { isDesktop } from "../workspace/catalog";
 import * as terminals from "../workspace/terminals";
+import { exact } from "../lib/fields";
 
 type Item = MarketItem & { topic?: string; can?: string };
 const PAGE = 24;
@@ -180,6 +181,7 @@ export default function Market() {
             <label className="relative ml-auto w-64">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" aria-hidden />
               <input
+                {...exact}
                 value={typed}
                 onChange={(e) => {
                   setTyped(e.target.value);

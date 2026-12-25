@@ -7,6 +7,7 @@ import { cn, openExternal } from "../../lib/utils";
 import { installed, onWindows } from "../../workspace/agents";
 import { chooseAgent, lastAgent, lookAt, pickFolder, repos, type FixPlan, type Place } from "../../workspace/fix";
 import { Button, fieldClass, pickClass } from "../ui";
+import { exact } from "../../lib/fields";
 
 const NOT_TOLD: Partial<Record<Place["kind"], string>> = {
   folder: "Not a git repo, so your reply can't say what changed.",
@@ -163,7 +164,7 @@ export default function FixStart({
                 setError("");
               }}
               placeholder="~/code/app"
-              spellCheck={false}
+              {...exact}
               aria-describedby="fix-folder-note"
               className={cn(fieldClass, "min-w-0 flex-1 border-subtle bg-base-4 font-mono")}
             />

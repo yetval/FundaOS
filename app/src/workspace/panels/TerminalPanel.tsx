@@ -10,6 +10,7 @@ import { isDesktop } from "../catalog";
 import * as terminals from "../terminals";
 import { allow, mayRun, plainly } from "../trust";
 import type { PanelProps } from "./types";
+import { exact } from "../../lib/fields";
 
 export function TerminalPanel({ panel, setConfig }: PanelProps) {
   const navigate = useNavigate();
@@ -196,6 +197,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                     className="flex w-full max-w-sm gap-2"
                   >
                     <input
+                      {...exact}
                       value={custom}
                       onChange={(e) => setCustom(e.target.value)}
                       placeholder="Or a command, like npm run dev"
@@ -209,6 +211,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                   <label className="flex w-full max-w-sm items-center gap-2 rounded-lg border border-edge bg-transparent px-3 py-1.5 ring-[rgb(var(--ring))] focus-within:ring-1">
                     <FolderOpen className="h-3.5 w-3.5 shrink-0 text-subtle" />
                     <input
+                      {...exact}
                       value={cwd}
                       onChange={(e) => setCwd(e.target.value)}
                       placeholder="Folder (home by default)"

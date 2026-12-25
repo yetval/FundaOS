@@ -9,6 +9,7 @@ import { AppMark } from "./AppPicker";
 import Keys, { KEY_APPS } from "./Keys";
 import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
 import UnlinkMail from "./UnlinkMail";
+import { exact } from "../lib/fields";
 
 /** Without Nango, this is what a server someone else runs has to have set. */
 const SETTING: Record<string, string> = {
@@ -318,7 +319,7 @@ function TokenField({ app, onSaved, onTyped }: { app: AppInfo; onSaved: () => Pr
     >
       <label htmlFor={`token-${app.id}`}>{app.key_label}</label>
       <div className="mt-1 flex gap-2">
-        <input id={`token-${app.id}`} type="password" autoComplete="off" spellCheck={false} className={input} value={token} onChange={(e) => setToken(e.target.value)} aria-describedby={`token-${app.id}-hint`} />
+        <input id={`token-${app.id}`} type="password" {...exact} className={input} value={token} onChange={(e) => setToken(e.target.value)} aria-describedby={`token-${app.id}-hint`} />
         <Button type="submit" loading={busy} disabled={token.trim().length < 8}>
           Save
         </Button>

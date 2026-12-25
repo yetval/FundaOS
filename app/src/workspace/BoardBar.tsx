@@ -5,6 +5,7 @@ import type { BusinessType } from "../lib/api";
 import { cn } from "../lib/utils";
 import { MAX_BOARDS, type Boards } from "./boards";
 import { BUSINESS_TYPES } from "./catalog";
+import { composing } from "../lib/fields";
 
 /** The tabs above the grid. Only shown with two boards or more. */
 export function BoardBar({
@@ -65,7 +66,7 @@ export function BoardBar({
               }}
               onKeyDown={(e) => {
                 e.stopPropagation(); // the arrows move in the name, not between the boards
-                if (e.key !== "Enter" && e.key !== "Escape") return;
+                if ((e.key !== "Enter" && e.key !== "Escape") || composing(e)) return;
                 cancelled.current = e.key === "Escape";
                 e.currentTarget.blur();
                 window.setTimeout(() => document.getElementById(`tab-${b.id}`)?.focus(), 0);

@@ -15,6 +15,7 @@ import { toBoards } from "../workspace/boards";
 import { ROLES, roleDef, roleOf } from "../workspace/roles";
 import { saver } from "../workspace/saver";
 import { Kbd } from "./ui";
+import { composing } from "../lib/fields";
 
 const ICONS: Record<string, LucideIcon> = { "/": LayoutDashboard, "/inbox": Inbox, "/systems": Activity, "/updates": Send, "/runway": Gauge, "/raise": Handshake, "/models": Cpu, "/market": Store, "/media": Megaphone };
 
@@ -134,6 +135,7 @@ export default function CommandBar() {
   }
 
   function onKey(e: React.KeyboardEvent) {
+    if (composing(e)) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setIndex((i) => (i + 1) % options.length);

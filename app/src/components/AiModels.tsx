@@ -9,6 +9,7 @@ import { cn, openExternal } from "../lib/utils";
 import { AppMark } from "./AppPicker";
 import ClaudeSignIn from "./ClaudeSignIn";
 import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
+import { exact } from "../lib/fields";
 
 const input = fieldClass;
 
@@ -282,8 +283,7 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
                     aria-label={`${p.name} key`}
                     type="password"
                     autoFocus
-                    autoComplete="off"
-                    spellCheck={false}
+                    {...exact}
                     className={input}
                     placeholder={p.key ? "Paste a new key" : "Paste a key"}
                     value={values[p.id] ?? ""}

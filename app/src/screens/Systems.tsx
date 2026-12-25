@@ -12,6 +12,7 @@ import { uptimeText, watchedBriefly } from "../lib/uptime";
 import { useAsync } from "../lib/useAsync";
 import { clock, cn, timeAgo } from "../lib/utils";
 import { UNDO_MS } from "../workspace/undo";
+import { exact } from "../lib/fields";
 
 function duration(i: Incident): string {
   const mins = Math.max(1, i.minutes_down);
@@ -125,6 +126,7 @@ export default function Systems() {
                 className={cn(fieldClass, "w-48")}
               />
               <input
+                {...exact}
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 autoFocus

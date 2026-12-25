@@ -31,6 +31,7 @@ import { roleOf } from "./workspace/roles";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./index.css";
+import { exact } from "./lib/fields";
 
 if (localStorage.getItem("fundaos.theme") === "light") {
   document.documentElement.classList.remove("dark");
@@ -191,6 +192,7 @@ function Boot() {
           }}
         >
           <input
+            {...exact}
             value={server}
             onChange={(e) => setServer(e.target.value)}
             aria-label="API address"
@@ -198,6 +200,7 @@ function Boot() {
           />
           {refused && !firebaseEnabled && (
             <input
+              {...exact}
               type="password"
               value={token}
               onChange={(e) => setToken(e.target.value)}

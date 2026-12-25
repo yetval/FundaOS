@@ -5,6 +5,7 @@ import { cn } from "../../lib/utils";
 import { fits, putBackItems } from "../boards";
 import { newPanelId } from "../catalog";
 import type { PanelProps } from "./types";
+import { composing } from "../../lib/fields";
 
 interface Todo {
   id: string;
@@ -160,7 +161,7 @@ function Row({
             if (!item.text.trim()) onRemove();
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) onLeave();
+            if (e.key === "Enter" && !composing(e)) onLeave();
             if (e.key === "Escape") {
               e.stopPropagation();
               onChange({ text: before });

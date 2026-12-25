@@ -5,6 +5,7 @@ import { setDevToken } from "../lib/auth";
 import { type LocalMode, localServer, openForSignIn, openLocal, openRemote } from "../lib/server";
 import { useSignInWait } from "../lib/signin";
 import { cn, openExternal } from "../lib/utils";
+import { exact } from "../lib/fields";
 
 const WIDE = "w-full py-2.5";
 
@@ -104,8 +105,8 @@ export default function Welcome({ onReady }: { onReady: () => void }) {
         <p className="mt-8 text-xs leading-relaxed text-subtle">Your data stays on this computer. If you turn on AI, what it reads goes to the AI company you pick.</p>
         {own ? (
           <form onSubmit={connect} className="mt-5 grid gap-2">
-            <input className={fieldClass} type="url" value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Server address" placeholder="https://fundaos.yourstartup.com" required autoFocus />
-            <input className={fieldClass} type="password" value={token} onChange={(e) => setToken(e.target.value)} aria-label="Access token" placeholder="Access token (DEV_TOKEN)" />
+            <input {...exact} className={fieldClass} type="url" value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Server address" placeholder="https://fundaos.yourstartup.com" required autoFocus />
+            <input {...exact} className={fieldClass} type="password" value={token} onChange={(e) => setToken(e.target.value)} aria-label="Access token" placeholder="Access token (DEV_TOKEN)" />
             <Button type="submit">Use this server</Button>
           </form>
         ) : (

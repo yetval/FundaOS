@@ -6,6 +6,7 @@ import { useAsync } from "../lib/useAsync";
 import { apiUrl, deskKey, localServer, saveKeys, usingLocal, type ServerKey } from "../lib/server";
 import { saver } from "../workspace/saver";
 import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
+import { exact } from "../lib/fields";
 
 const KEY_OF: Record<ServerKey, string> = {
   ANTHROPIC_API_KEY: "Anthropic",
@@ -111,7 +112,7 @@ export default function YourData() {
           <p className="mt-2">The apps themselves aren't touched.</p>
           <label className="mt-4 block text-xs text-subtle">
             Type {WORD} to confirm
-            <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} className={`${fieldClass} mt-1.5 block max-w-52`} />
+            <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} {...exact} className={`${fieldClass} mt-1.5 block max-w-52`} />
           </label>
           <div className="mt-3 flex gap-2">
             <Button type="submit" loading={busy} disabled={typed.trim().toLowerCase() !== WORD} className="text-bad">
