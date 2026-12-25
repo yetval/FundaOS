@@ -91,7 +91,8 @@ export function keepFocus() {
     "click",
     (e) => {
       const pressed = (e.target as Element).closest?.<HTMLElement>("button, summary"); // a link would get a ring
-      if (e.detail > 0 && pressed && isFree() && !pressed.matches(":disabled")) pressed.focus({ preventScroll: true });
+      // In a card, the card gets it instead.
+      if (e.detail > 0 && pressed && (isFree() || (document.activeElement !== pressed && document.activeElement!.contains(pressed))) && !pressed.matches(":disabled")) pressed.focus({ preventScroll: true });
     },
     true,
   );
