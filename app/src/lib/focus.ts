@@ -90,7 +90,7 @@ export function keepFocus() {
   window.addEventListener(
     "click",
     (e) => {
-      const pressed = (e.target as Element).closest?.<HTMLElement>("button, a[href], summary, [role=button]");
+      const pressed = (e.target as Element).closest?.<HTMLElement>("button, summary"); // a link would get a ring
       if (e.detail > 0 && pressed && isFree() && !pressed.matches(":disabled")) pressed.focus({ preventScroll: true });
     },
     true,
