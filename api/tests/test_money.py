@@ -300,7 +300,8 @@ async def test_the_update_has_the_right_currency_and_month_and_no_shaky_runway(c
         body = (await updates.generate(db, founder)).body
         assert "- MRR: 18,420 EUR" in body and "Runway" not in body
         answers(monkeypatch, m, NotConnected("mercury"))
-        assert "- Runway: 63.3 months" in (await updates.generate(db, founder)).body  # 100,000 / (20,000 - 18,420)
+        u = await updates.generate(db, founder)
+        assert u.metrics["runway_months"] == 63.3 and "Runway" not in u.body  # 100,000 / (20,000 - 18,420), for the founder to add
         await db.rollback()
     assert updates.period_label(datetime(2027, 1, 1, 3, tzinfo=timezone.utc), -480) == "December 2026"
     assert updates.period_label(datetime(2026, 12, 31, 20, tzinfo=timezone.utc), 540) == "January 2027"
@@ -502,3 +503,94 @@ def test_a_yes_without_an_amount_and_no_round_at_all():
     out = raising.view(User(fundraise={"found": {"round": {"value": "Seed", "from": None}, "investors": rows}, "own": {"round": "none"}}))
     assert (out["committed"], out["committed_unknown"]) == (50_000, 1)
     assert out["round"] == {"value": None, "from": None, "by": "you"}
+
+
+async def test_the_update_says_what_changed_since_last_month(client, monkeypatch, founder):
+    from app.db import SessionLocal
+    from app.models import Brief, InvestorUpdate
+
+    monkeypatch.setattr(get_settings(), "demo_mode", False)
+    monkeypatch.setattr(get_settings(), "github_token", None)
+    now = datetime.now(timezone.utc)
+    founder.id = "since-last-month"
+    m = compute([sub(price(1_842_000), currency="usd")], new=None)
+    answers(monkeypatch, m, NotConnected("mercury"))
+
+    async def line(db):
+        body = (await updates.generate(db, founder)).body
+        assert "New customers" not in body  # Stripe couldn't count them, which isn't zero
+        return next(x for x in body.splitlines() if x.startswith("- MRR"))
+
+    async with SessionLocal() as db:
+        db.add(founder)
+        await db.commit()
+        brief_of = lambda days, **facts: Brief(user_id=founder.id, created_at=now - timedelta(days=days), headline="x", items=[], facts=facts)  # noqa: E731
+        # Too recent, too old, in another currency, or from a day Stripe didn't answer.
+        db.add_all([brief_of(3, mrr=1.0, currency="usd"), brief_of(60, mrr=2.0, currency="usd"), brief_of(30, mrr=3.0, currency="eur"), brief_of(30, mrr=None, currency="usd")])
+        await db.commit()
+        assert await updates.mrr_before(db, founder, m, now) is None
+        assert " since " not in await line(db)
+        db.add(InvestorUpdate(user_id=founder.id, created_at=now - timedelta(days=28), period="x", subject="x", body="x", metrics={"mrr": 17_300.0, "currency": "usd"}))
+        await db.commit()
+        then = now - timedelta(days=28)
+        assert await line(db) == f"- MRR: $18,420, up 6.5% since {then:%B} {then.day}"
+        db.add(brief_of(30, mrr=18_420.0, currency="usd"))  # closer to a month ago
+        await db.commit()
+        assert ", the same as on " in await line(db)
+        await db.rollback()
+
+
+def test_shipped_work_reads_like_a_person_wrote_it():
+    told = {
+        "feat(billing): usage meter": "Added usage meter",
+        "fix: signup regex (#12)": "Fixed signup",
+        "Raise CSV export timeout from 2s to 5s": "Raised CSV export timeout from 2s to 5s",
+        "[LUM-12] Support SAML SSO": "Added support for SAML SSO",
+        "Usage-based billing meter": "Usage-based billing meter",
+        "iOS widget": "iOS widget",
+        "Build an onboarding tour": "Built an onboarding tour",
+        "chore: bump deps": None,
+        "Refactor signup form": None,
+        "ci(deps): cache pnpm": None,
+    }
+    assert {title: updates.plain_title(title) for title in told} == told
+
+
+def test_work_a_customer_still_reports_is_held_back():
+    from app.models import Email
+
+    at = lambda day: datetime(2026, 12, day, 12, tzinfo=timezone.utc)  # noqa: E731
+    pull = lambda title, day: {"title": title, "at": at(day).isoformat()}  # noqa: E731
+    report = lambda day, subject, body="": Email(id=str(day), subject=subject, body=body, received_at=at(day))  # noqa: E731
+    pulls = [pull("Raise CSV export timeout from 2s to 5s", 10), pull("Usage-based billing meter", 11)]
+    held = lambda *reports, more=(): sorted(updates.still_broken([*pulls, *more], list(reports)))  # noqa: E731
+    assert held(report(12, "CSV export still timing out?")) == [0]
+    assert held(report(12, "Help", "We tried exporting to CSV again and it failed")) == [0]
+    assert held(report(9, "CSV export is timing out")) == []  # that is what it fixed
+    assert held(report(12, "CSV export still timing out?"), more=[pull("Stream the CSV export", 13)]) == []  # settled since
+    assert held(report(12, "Login fails with an error")) == []
+    # The founder's own words, quoted below an answer, aren't a report.
+    assert held(report(12, "Thanks", "Great\n\nOn Dec 11, 2026, Sam <s@l.co> wrote:\n> The CSV export timed out")) == []
+
+
+async def test_a_model_never_sees_cash_or_a_claim_a_customer_denies(client, monkeypatch):
+    from app.agent import llm
+    from app.db import SessionLocal
+
+    seen = []
+
+    async def parse(system, prompt, schema, **_):
+        seen.append(prompt)
+        return updates.UpdateDraft(subject="s", body="b")
+
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(llm, "parse", parse)
+    async with SessionLocal() as db:
+        user = await db.get(User, get_settings().dev_user_id)
+        await updates.generate(db, user)
+    import json
+
+    data = json.loads(seen[-1].split("\n", 1)[1])
+    assert not set(updates.PRIVATE) & set(data["metrics"]) and "1450000" not in seen[-1]
+    assert data["still_broken"] == ["Raised CSV export timeout from 2s to 5s"]
+    assert not any("CSV" in w["title"] for part in data["shipped"].values() for w in part)
