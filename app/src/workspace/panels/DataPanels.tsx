@@ -13,7 +13,7 @@ import * as cache from "../../lib/cache";
 import { looksLikeBug, planDay } from "../../lib/day";
 import { loadInbox, syncInbox, useInbox, warmEmail } from "../../lib/inbox";
 import { relinkPart } from "../../lib/relink";
-import { CAP_MONTHS, EMPTY_PLAN, forecast, forecastText, MAX_HIRES, MAX_MONTHLY, monthKey, monthsText, round1, runwaySource, startingPoint, untilText } from "../../lib/runway";
+import { CAP_MONTHS, EMPTY_PLAN, forecast, forecastText, HIRE_COST, hiresToAdd, MAX_HIRES, MAX_MONTHLY, monthKey, monthsText, planLabel, planText, round1, runwaySource, startingPoint, untilText } from "../../lib/runway";
 import { roleDef, roleOf } from "../roles";
 import { settingsLink } from "../../lib/settings";
 import { partsLeft, unfilled } from "../../lib/updates";
@@ -21,6 +21,7 @@ import { uptimeText } from "../../lib/uptime";
 import { useAsync } from "../../lib/useAsync";
 import { clock, cn, modKey, money, openExternal, timeAgo } from "../../lib/utils";
 import { useReconnect } from "../../lib/online";
+import { loadPlan } from "../../lib/runwayPlan";
 import { useOnBoard } from "../onBoard";
 import CardError from "./CardError";
 import { Loading, SetUp } from "./shared";
@@ -120,8 +121,9 @@ export function RunwayPanel() {
   const navigate = useNavigate();
   const { me } = useApp();
   const metrics = useAsync("metrics", () => api.metrics());
+  const plan = useAsync("runway-plan", loadPlan).data;
   const [hires, setHires] = useState(0);
-  const [cost, setCost] = useState(12000);
+  const [cost, setCost] = useState(HIRE_COST);
   const [costError, setCostError] = useState<string | null>(null);
   const m = metrics.data;
   if (metrics.error) return <CardError error={metrics.error} retry={() => void metrics.reload()} />;
@@ -136,6 +138,8 @@ export function RunwayPanel() {
   const shown = { ...m, net_burn: burn + extra, runway_months: extra > 0 ? (tried.months === null ? null : round1(tried.months)) : m.runway_months };
   const months = shown.runway_months;
   const low = months !== null && months < 9;
+  // The saved plan, with the hires being tried as the Runway page would add them.
+  const planned = plan && planText(plan, now, today) && forecast(now, { ...plan, hires: [...plan.hires, ...Array.from({ length: hiresToAdd(plan, { hires, cost }, today) }, (_, i) => ({ id: `tried-${i}`, name: "", start: monthKey(today), monthly: cost }))] }, today);
   const step = "flex h-7 w-7 items-center justify-center rounded-md bg-base-3 text-fg transition-[background-color,opacity,scale] duration-150 hover:bg-base-4 active:scale-90 disabled:pointer-events-none disabled:opacity-40";
   return (
     <div className="flex h-full flex-col overflow-y-auto overflow-x-hidden px-6 pb-5 *:shrink-0">
@@ -150,11 +154,12 @@ export function RunwayPanel() {
       <button
         onClick={() => navigate("/runway", { state: { hires, cost } })}
         title="Open Runway"
-        className="-ml-1.5 mb-4 flex w-fit items-center gap-0.5 rounded-md px-1.5 py-0.5 text-sm text-muted transition-colors duration-150 hover:bg-base-3 hover:text-fg"
+        className="-ml-1.5 flex w-fit items-center gap-0.5 rounded-md px-1.5 py-0.5 text-sm text-muted transition-colors duration-150 hover:bg-base-3 hover:text-fg"
       >
         {untilText(tried, today)}
         <ChevronRight className="h-3.5 w-3.5" aria-hidden />
       </button>
+      <div className="tabular mb-4 text-xs text-subtle">{planned && `${planLabel(plan, today)}: ${forecastText(planned)}`}</div>
       <CashLine base={forecast(now, EMPTY_PLAN, today)} tried={extra > 0 ? tried : null} today={today} low={low} />
       <div className="tabular mt-4 truncate text-sm text-muted" title={`${money(cash)} cash, ${money(burn + extra)} net burn a month`}>
         {money(cash)} cash · {burn + extra > 0 ? <><Roll value={burn + extra} format={(n) => money(n)} /> net burn / mo</> : "not burning cash"}
