@@ -156,11 +156,13 @@ export const changedWords = (seen: FixSeen) => (seen === "changed" ? "Files chan
 
 export const useFixesSeen = (): ReadonlyMap<string, FixSeen> => useSyncExternalStore(subscribe, () => seen);
 
-function lose(emailId: string, { who, started_at }: FixClaim) {
+function lose(emailId: string, { who, started_at, mine }: FixClaim) {
   if (lost.has(emailId)) return;
   lost.add(emailId);
   forgetClaim(emailId);
   see(emailId, null);
+  // The founder started it again from a newer email in the conversation. That one tells the news from now on.
+  if (mine) return;
   void loadPromises(true).catch(() => undefined); // so it says who is on it now
   const cwd = fixFor(emailId)?.cwd ?? open.get(emailId)?.config.cwd;
   notify({ key: `fix:${emailId}`, text: `${who} took this fix over at ${clock(started_at)}.${cwd ? ` Your changes are still in ${String(cwd)}.` : ""}`, tone: "bad", action: { label: "View", to: `/inbox?id=${encodeURIComponent(emailId)}` } });

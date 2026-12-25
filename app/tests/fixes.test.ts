@@ -88,6 +88,21 @@ test("a fix the founder said works stays that way when the demo starts over", as
   assert.equal(said(), 1);
 });
 
+test("a fix the founder took over from themselves goes without a word, and one that someone else took doesn't", async () => {
+  const claim = { id: "x", who: "Alex", state: "fixing", fixed: false, started_at: "2026-12-25T10:00:00Z", seen_at: "", lapsed: false, email_id: "e2b", name: "Priya", subject: "Export" };
+  for (const [id, mine, notices] of [["e2", true, 0], ["e3", false, 1]] as const) {
+    answer = (path) => (path === "/promises/fix" ? [409, { detail: "Someone else is fixing this", code: "claimed", claim: { ...claim, mine } }] : [200, { promises: [] }]);
+    await rememberFix(id, "/r", "/r");
+    openFix(id, FIX);
+    await settle();
+    assert.equal(current().filter((n) => n.key === `fix:${id}`).length, notices, id);
+    const before = asked.length;
+    await terminal(id, "exited"); // it is no longer this one's news
+    assert.equal(asked.slice(before).filter((a) => a.path === "/promises/fix").length, 0);
+  }
+  assert.match(current().find((n) => n.key === "fix:e3")!.text, /^Alex took this fix over at/);
+});
+
 test("forgetting one company's fixes leaves the others', also the ones from before they were told apart", async () => {
   const { fixesHere } = await import("../src/lib/forgetHere.ts");
   const { claimOf } = await import("../src/lib/claims.ts");
