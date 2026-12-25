@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -10,7 +11,7 @@ from . import worker
 from .agent import llm
 from .agent.llm import LLMUnavailable, Refused
 from .config import get_settings
-from .db import init_db
+from .db import engine, init_db
 from .firebase import init_firebase
 from .integrations.client import NotConnected, ProviderError
 from .routes import account, ai, apps, assistant, core, customers, inbox, market, media, promises, raising, runway, systems, work
@@ -27,6 +28,9 @@ async def lifespan(app: FastAPI):
     yield
     for t in tasks:
         t.cancel()
+    if tasks:
+        await asyncio.wait(tasks, timeout=1)
+    await engine.dispose()  # closed properly, the database is one file again, and safe to copy
 
 
 app = FastAPI(title="FundaOS API", version="0.1.0", lifespan=lifespan)

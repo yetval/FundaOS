@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
+from . import backup
 from .agent import llm, setup
 from .config import get_settings
 from .db import SessionLocal
@@ -41,6 +42,7 @@ async def _inbox_and_brief_loop() -> None:
     settings = get_settings()
     interval = max(60, settings.inbox_sync_interval_seconds)
     while True:
+        await asyncio.to_thread(backup.make)  # the app can stay open for weeks
         try:
             async with SessionLocal() as db:
                 users = (await db.execute(select(User))).scalars().all()

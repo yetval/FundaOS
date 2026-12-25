@@ -12,8 +12,10 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import backup
 from ..agent.setup import PROVIDERS
 from ..config import get_settings
+from ..db import scrub
 from ..integrations import app_oauth, buffer, mcp_read, signin
 from ..integrations.apps import BY_ID
 from ..models import AiUsage, Brief, Check, Credential, Email, Incident, InvestorUpdate, Monitor, OAuthValue, Promise, User
@@ -79,7 +81,15 @@ async def forget_mail(db: AsyncSession, user: User) -> int:
         for old in (await db.execute(select(Brief).where(Brief.user_id == user.id))).scalars():
             old.items = [i for i in old.items if i.get("kind") != "email"]
         await db.commit()
+        await asyncio.to_thread(_clean_file)
+        await asyncio.to_thread(backup.make, now=True)
     return gone
+
+
+def _clean_file() -> None:
+    """The copies of the database hold what was deleted, and so does the free space in it."""
+    backup.forget()
+    scrub()
 
 
 async def _try(work: Awaitable[Any]) -> None:
@@ -118,6 +128,7 @@ async def forget_everything(db: AsyncSession, user: User) -> None:
         await db.execute(delete(OAuthValue).where(OAuthValue.key.startswith(app_oauth.StoreKey.user_prefix(user.id), autoescape=True)).execution_options(synchronize_session=False))
         await db.execute(delete(User).where(User.id == user.id).execution_options(synchronize_session=False))
         await db.commit()
+        await asyncio.to_thread(_clean_file)
     mcp_read.forget(user.id)
     customers.forget(user.id)
     buffer.forget(user.id)
