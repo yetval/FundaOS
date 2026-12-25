@@ -125,8 +125,8 @@ test("a card made lower or higher leaves the one beside it alone, and stops at i
 
 test("a card gets as high as its new width needs, and gives it back", () => {
   const half = stretched(home, "metrics", { w: 6, h: 3 }, narrow, low);
-  assert.deepEqual(spot(half, "metrics"), [0, 8, 6, 5]);
-  assert.deepEqual(spot(stretched(half, "metrics", { w: 12, h: 5 }, narrow, low), "metrics"), [0, 8, 12, 3]);
+  assert.deepEqual(spot(half, "metrics"), [0, 8, 6, 4]);
+  assert.deepEqual(spot(stretched(half, "metrics", { w: 12, h: 4 }, narrow, low), "metrics"), [0, 8, 12, 3]);
 });
 
 test("taking a card away moves up what is below, or widens the cards beside it", () => {

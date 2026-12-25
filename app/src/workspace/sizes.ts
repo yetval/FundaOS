@@ -20,24 +20,24 @@ interface Size {
 }
 
 export const SIZES: Record<string, Size> = {
-  brief: { size: [8, 8], needs: [[4, 8], [6, 6]] },
-  metrics: { size: [4, 5], needs: [[4, 5], [7, 3]], fixed: true },
-  runway: { size: [4, 8], needs: [[3, 8], [4, 7]] },
-  meetings: { size: [4, 5], needs: [[3, 5]] },
-  inbox: { size: [4, 5], needs: [[3, 5]], long: true },
+  brief: { size: [8, 7], needs: [[4, 8], [6, 6]] },
+  metrics: { size: [4, 4], needs: [[3, 4], [8, 3]], fixed: true },
+  runway: { size: [4, 7], needs: [[3, 7]] },
+  meetings: { size: [4, 4], needs: [[3, 4]] },
+  inbox: { size: [4, 4], needs: [[3, 4]], long: true },
   systems: { size: [4, 3], needs: [[3, 3]] },
-  github: { size: [4, 5], needs: [[3, 4]] },
-  investors: { size: [4, 3], needs: [[3, 4], [4, 3]] },
-  raise: { size: [4, 7], needs: [[3, 5]] },
-  leads: { size: [5, 4], needs: [[3, 4]], long: true },
-  issues: { size: [5, 9], needs: [[3, 6]], long: true },
-  ai_usage: { size: [5, 10], needs: [[3, 6]] },
+  github: { size: [4, 4], needs: [[3, 4]] },
+  investors: { size: [4, 3], needs: [[3, 3]] },
+  raise: { size: [4, 5], needs: [[3, 5], [4, 4]] },
+  leads: { size: [4, 3], needs: [[3, 3]], long: true },
+  issues: { size: [4, 8], needs: [[3, 6]], long: true },
+  ai_usage: { size: [4, 8], needs: [[3, 6]] },
   terminal: { size: [12, 9], needs: [[4, 8], [5, 7]], whole: true, long: true },
-  ask: { size: [5, 4], needs: [[3, 4]] },
-  todo: { size: [4, 5], needs: [[3, 4]], long: true },
-  numbers: { size: [8, 4], needs: [[3, 5], [6, 4]], long: true },
-  notes: { size: [4, 5], needs: [[2, 4]], long: true },
-  links: { size: [4, 4], needs: [[2, 4]], long: true },
+  ask: { size: [4, 4], needs: [[3, 4]] },
+  todo: { size: [4, 4], needs: [[3, 3]], long: true },
+  numbers: { size: [8, 3], needs: [[3, 5], [6, 3]], long: true },
+  notes: { size: [4, 4], needs: [[2, 4]], long: true },
+  links: { size: [4, 3], needs: [[2, 3]], long: true },
 };
 
 /** A card this version doesn't know can be any size. */
@@ -52,4 +52,4 @@ export const usual = (type: string, w: number): number => (of(type).fixed ? lowe
 /** The narrowest it is added in, to fit a gap. */
 export const tightest = (type: string): number => (of(type).whole ? of(type).size[0] : Math.max(narrowest(type), Math.min(4, of(type).size[0])));
 /** Higher than anyone would make it by hand. */
-export const tooTall = (type: string, h: number): boolean => h > (of(type).long ? 24 : of(type).size[1] + 6);
+export const tooTall = (type: string, h: number): boolean => h > (of(type).long ? 24 : of(type).size[1] + 7);

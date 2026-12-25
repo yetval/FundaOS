@@ -147,7 +147,7 @@ test("every starting layout is one the server accepts, and SaaS stays as the dem
     assert.ok(ws.panels.every((p) => PANEL_BY_TYPE[p.type] && b.fits(p.config)));
     assert.equal(buildWorkspace(id, "ceo").panels.length, ws.panels.length);
   }
-  assert.deepEqual(buildWorkspace("saas").panels.map((p) => p.type), ["brief", "runway", "inbox", "meetings", "metrics", "github", "investors", "systems", "todo"]);
+  assert.deepEqual(buildWorkspace("saas").panels.map((p) => p.type), ["brief", "runway", "inbox", "meetings", "metrics", "systems", "investors", "github", "todo"]);
 });
 
 test("a first board opens on what needs the founder, wide enough to read, and never on an empty terminal", () => {
@@ -172,12 +172,47 @@ test("the list of a starting board is in the order it is read", () => {
     }
 });
 
-test("the demo finds Runway beside the brief, and the first screen shows mail, meetings and money whole", () => {
-  const { panels, layout } = buildWorkspace("saas", "ceo");
-  const spot = (type: string) => layout.find((l) => l.i === panels.find((p) => p.type === type)!.id)!;
-  assert.deepEqual([spot("brief").x + spot("brief").w, spot("brief").y], [spot("runway").x, spot("runway").y]);
-  // 860 high: the first card starts at 128, and a card ends 16 above the next row.
-  for (const type of ["brief", "runway", "inbox", "meetings", "metrics"]) assert.ok(128 + (spot(type).y + spot(type).h) * 52 - 16 <= 860, type);
+/** Where a card ends in the window. The first one starts at 96, a row is 52 with the gap under it, and the gap is 16. */
+const ends = (l: { y: number; h: number }) => 96 + (l.y + l.h) * 52 - 16;
+
+test("every CEO finds Runway beside the brief, as the demo needs it, and both end on one line", () => {
+  for (const { id } of BUSINESS_TYPES) {
+    const { panels, layout } = buildWorkspace(id, "ceo");
+    const [brief, runway] = ["brief", "runway"].map((type) => layout.find((l) => l.i === panels.find((p) => p.type === type)!.id)!);
+    assert.deepEqual([[brief.x, brief.y, brief.w], [runway.x, runway.y, runway.w], runway.h], [[0, 0, 8], [8, 0, 4], brief.h], id);
+  }
+});
+
+test("the window the app opens in, 860 high, shows the cards that matter whole", () => {
+  const first: Record<string, string[]> = {
+    saas: ["inbox", "meetings", "metrics", "systems", "investors"],
+    devtools: ["inbox", "meetings", "systems", "metrics"],
+    ai: ["inbox", "meetings", "metrics", "systems"],
+    marketplace: ["inbox", "metrics", "meetings", "numbers", "investors"],
+    ecommerce: ["numbers", "systems", "inbox", "meetings", "links"],
+    hardware: ["numbers", "investors", "inbox", "meetings", "notes"],
+    services: ["numbers", "todo", "inbox", "meetings", "notes"],
+    other: ["inbox", "meetings", "todo"],
+    engineer: ["issues", "terminal", "systems", "github"],
+    gtm: ["leads", "inbox", "metrics", "raise", "numbers"],
+  };
+  for (const [name, wanted] of Object.entries(first)) {
+    const { panels, layout } = name === "engineer" || name === "gtm" ? buildWorkspace("saas", name) : buildWorkspace(name as "saas", "ceo");
+    const whole = panels.filter((p) => ends(layout.find((l) => l.i === p.id)!) <= 860).map((p) => p.type);
+    for (const type of ["brief", ...wanted]) assert.ok(whole.includes(type), `${name} ${type}`);
+  }
+});
+
+test("starting boards stand on one line: two thirds and a third, or thirds", () => {
+  for (const { id } of BUSINESS_TYPES)
+    for (const role of ["ceo", "engineer", "gtm"] as const)
+      for (const l of buildWorkspace(id, role).layout) assert.ok([4, 8].includes(l.w) && l.x % 4 === 0, `${id} ${role} ${l.i} ${l.x} ${l.w}`);
+});
+
+test("a card is called what its page is called", () => {
+  assert.deepEqual([PANEL_BY_TYPE.raise.name, PANEL_BY_TYPE.investors.name], ["Investors", "Investor update"]);
+  // A name is only saved when the founder typed it, so theirs stays.
+  assert.ok(buildWorkspace("saas", "ceo").panels.every((p) => p.title === null));
 });
 
 test("each role opens on the panels for its job", () => {

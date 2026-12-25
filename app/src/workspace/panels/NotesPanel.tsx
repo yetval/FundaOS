@@ -9,7 +9,7 @@ export function NotesPanel({ panel, setConfig }: PanelProps) {
       onChange={(e) => setConfig({ text: e.target.value })}
       aria-label="Notes"
       placeholder="Write anything"
-      className="h-full w-full resize-none bg-transparent px-6 pb-4 text-sm leading-relaxed text-fg outline-none transition-colors duration-150 placeholder:text-subtle focus-visible:bg-[rgb(var(--bg-3)/0.6)]"
+      className="h-full w-full resize-none overflow-y-scroll bg-transparent pb-5 pl-6 pr-4 text-sm leading-relaxed text-fg outline-none transition-colors duration-150 placeholder:text-subtle focus-visible:bg-[rgb(var(--bg-3)/0.6)]"
     />
   );
 }
