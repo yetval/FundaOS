@@ -9,6 +9,7 @@ from app.agent import llm
 from app.config import get_settings
 from app.db import SessionLocal
 from app.integrations.demo import SAMPLE_DRAFT
+from app.main import app
 from app.models import Check, Email, Incident, Monitor, User
 from app.services import inbox as inbox_service
 from app.services import metrics, uptime
@@ -461,13 +462,26 @@ def test_the_token_from_the_docs_only_works_on_this_computer(client, monkeypatch
     """A web page can point a name of its own at 127.0.0.1, and then knows everything but the token."""
     settings = get_settings()
     monkeypatch.setattr(settings, "dev_token", "dev")
-    ask = lambda host, token="dev": client.get("/me", headers={"Authorization": f"Bearer {token}", "Host": host})  # noqa: E731
+
+    def ask(host, token="dev", client="127.0.0.1", server="127.0.0.1", **headers):
+        async def get():
+            over = httpx.ASGITransport(app=app, client=(client, 1))
+            async with httpx.AsyncClient(transport=over, base_url=f"http://{server}:8000") as http:
+                return await http.get("/me", headers={"Authorization": f"Bearer {token}", "Host": host, **headers})
+
+        return asyncio.run(get())
+
     assert ask("localhost:8000").status_code == ask("127.0.0.1:8000").status_code == ask("[::1]:8000").status_code == 200
     refused = ask("evil.example:8000")
     assert refused.status_code == 401 and "DEV_TOKEN" in refused.json()["detail"]
     assert "DEV_TOKEN" not in ask("evil.example:8000", "guess").text
+    # The name is written by whoever asks. Where they ask from isn't.
+    assert ask("localhost", client="192.168.1.30").status_code == 401
+    assert ask("localhost", client="172.18.0.1", server="172.18.0.2").status_code == 401  # through Docker
+    assert ask("localhost", **{"X-Forwarded-For": "203.0.113.9"}).status_code == 401
+    assert ask("localhost", "a-real-one", client="192.168.1.30").status_code == 401
     monkeypatch.setattr(settings, "dev_token", "a-real-one")
-    assert ask("fundaos.example", "a-real-one").status_code == 200
+    assert ask("fundaos.example", "a-real-one", client="192.168.1.30").status_code == 200
 
 
 def test_a_token_in_other_letters_is_only_a_wrong_token(client):
