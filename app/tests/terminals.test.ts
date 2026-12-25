@@ -65,3 +65,9 @@ test("typing in or resizing a terminal that has just ended is no error", async (
   process.off("unhandledRejection", note);
   assert.deepEqual([asked, lost], [["pty_write", "pty_resize"], []]);
 });
+
+test("what a founder typed never runs by itself when the app opens again", () => {
+  assert.ok(terminals.startsAgain({ preset: "claude", autostart: true }) && terminals.startsAgain({ preset: "shell", autostart: true }));
+  assert.ok(!terminals.startsAgain({ preset: "custom", autostart: true }));
+  assert.ok(!terminals.startsAgain({ preset: "claude", autostart: false }) && !terminals.startsAgain({}));
+});

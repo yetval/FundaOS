@@ -140,7 +140,7 @@ export default function Updates() {
               </Card>
             )}
             {!generating && current && (
-              <Editor key={current.id} update={current} fresh={current.id === fresh} investors={investors} plan={plan} />
+              <Editor key={current.id} update={current} fresh={current.id === fresh} investors={investors} plan={plan} demo={Boolean(me?.server?.demo_mode)} />
             )}
             {!generating && !current && updates?.length === 0 && (
               <Card className="p-6">
@@ -156,7 +156,7 @@ export default function Updates() {
   );
 }
 
-function Editor({ update, fresh, investors, plan }: { update: InvestorUpdate; fresh: boolean; investors: Investor[]; plan: Plan | null }) {
+function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; update: InvestorUpdate; fresh: boolean; investors: Investor[]; plan: Plan | null }) {
   const draft = useUpdateDraft(update.id);
   const { subject, body, to } = textOf(update, draft);
   const [confirming, setConfirming] = useState(false);
@@ -315,7 +315,7 @@ function Editor({ update, fresh, investors, plan }: { update: InvestorUpdate; fr
           )}
           {sent ? (
             <span ref={done} tabIndex={-1} className="flex items-center gap-1.5 text-sm font-medium text-good outline-none">
-              <CheckCircle2 className="h-4 w-4" /> Sent {update.sent_at ? new Date(update.sent_at).toLocaleString() : ""}
+              <CheckCircle2 className="h-4 w-4" /> {demo ? "This is the sample company, so nothing was sent." : `Sent ${update.sent_at ? new Date(update.sent_at).toLocaleString() : ""}`}
             </span>
           ) : draft.sending ? (
             <Button variant="primary" loading>

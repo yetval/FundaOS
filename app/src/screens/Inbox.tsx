@@ -132,7 +132,7 @@ export default function Inbox() {
   const selected = visible.findIndex((e) => e.id === selectedId);
 
   function changePlace(next: Place) {
-    if (next === place && !searching) return;
+    if (next === place && !searching && !selectedId) return;
     setQuery("");
     setPlace(next);
     select(null);

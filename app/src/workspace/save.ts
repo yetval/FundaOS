@@ -34,7 +34,7 @@ export interface Handlers {
 const newRev = () => Math.random().toString(36).slice(2, 12);
 
 /** `place` names the server and account that requests go to right now. */
-export function createSaver(put: (ws: Workspace) => Promise<{ workspace: Workspace }>, store: Store, place: () => string = () => "") {
+export function createSaver(put: (ws: Workspace, known?: (string | null)[]) => Promise<{ workspace: Workspace }>, store: Store, place: () => string = () => "") {
   let unsaved: Unsaved | null = null;
   let known: (string | null)[] = [];
   let knownFor = "";
@@ -74,8 +74,8 @@ export function createSaver(put: (ws: Workspace) => Promise<{ workspace: Workspa
     return found?.known.includes(me.workspace?.rev ?? null) ? found : null;
   }
 
-  async function send(ws: Workspace): Promise<Workspace> {
-    const { workspace } = await put(ws);
+  async function send(ws: Workspace, known_?: (string | null)[]): Promise<Workspace> {
+    const { workspace } = await put(ws, known_);
     if (ws.boards?.length && !workspace.boards) {
       remember(null);
       throw new Error("Your FundaOS server is an older version that keeps only the first board. Update the server to save the others.");
@@ -94,7 +94,7 @@ export function createSaver(put: (ws: Workspace) => Promise<{ workspace: Workspa
       const sending: Unsaved = { ...unsaved, known };
       keep(sending);
       try {
-        const saved = await send(sending.ws);
+        const saved = await send(sending.ws, sending.known);
         if (unsaved === sending) keep(null);
         else if (unsaved?.place === sending.place && unsaved.user === sending.user) keep({ ...unsaved, known });
         told?.onSaved(saved);

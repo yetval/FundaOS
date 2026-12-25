@@ -70,7 +70,14 @@ export default function Systems() {
     await reload();
     setRemoved((m) => (m?.id === now.id ? null : m));
   }, [reload]);
-  useEffect(() => () => void finish(), [finish]);
+  useEffect(() => {
+    const now = () => void finish(); // closed before the time to undo was up
+    window.addEventListener("pagehide", now);
+    return () => {
+      window.removeEventListener("pagehide", now);
+      now();
+    };
+  }, [finish]);
 
   async function remove(m: Monitor) {
     await finish();
@@ -220,7 +227,7 @@ export default function Systems() {
           </div>
         )}
       </div>
-      <UndoToast label={removed && `Stopped watching ${removed.name}`} onUndo={putBack} />
+      <UndoToast label={removed && `Stopped monitoring ${removed.name}`} onUndo={putBack} />
     </div>
   );
 }

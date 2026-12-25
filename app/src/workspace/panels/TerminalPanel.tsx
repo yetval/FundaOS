@@ -5,7 +5,7 @@ import { api } from "../../lib/api";
 import { useAsync } from "../../lib/useAsync";
 import { Button } from "../../components/ui";
 import { cn } from "../../lib/utils";
-import { AGENTS } from "../agents";
+import { AGENTS, installed } from "../agents";
 import { isDesktop } from "../catalog";
 import * as terminals from "../terminals";
 import { allow, mayRun, plainly } from "../trust";
@@ -29,13 +29,14 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
   const desktop = isDesktop();
   // Until the stack is known, or when the server is away, the usual ones are enough.
   const market = useAsync("market", () => api.market());
-  const presets = terminals.presets(market.data?.stack ?? []);
+  const here = useAsync("installed", installed);
+  const presets = terminals.presets(market.data?.stack ?? [], here.data?.programs);
   const label = cfg.preset && cfg.preset !== "custom" ? AGENTS.find((a) => a.id === cfg.preset)?.name ?? "Shell" : null;
 
   useEffect(() => {
     if (!host.current) return;
     terminals.attach(panel.id, host.current);
-    if (cfg.autostart && terminals.status(panel.id).status === "idle" && desktop && mayRun(panel.id, cfg.command, cfg.cwd)) {
+    if (terminals.startsAgain(cfg) && terminals.status(panel.id).status === "idle" && desktop && mayRun(panel.id, cfg.command, cfg.cwd)) {
       void terminals.start(panel.id, { command: cfg.command, cwd: cfg.cwd });
       // A fix runs when it is asked for, not again every time the app opens.
       if (cfg.once) setConfig({ autostart: false });
@@ -52,8 +53,8 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
 
   /** The command saved with the card. When a server somewhere else saved it, the founder sees it first. */
   function again() {
-    if (mayRun(panel.id, cfg.command, cfg.cwd)) return void terminals.start(panel.id, { command: cfg.command, cwd: cfg.cwd });
     setConfig({ autostart: true });
+    if (mayRun(panel.id, cfg.command, cfg.cwd)) return void terminals.start(panel.id, { command: cfg.command, cwd: cfg.cwd });
     void terminals.reset(panel.id);
   }
 
@@ -63,6 +64,11 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
   useEffect(() => {
     if (!running) setLeaving(false);
   }, [running]);
+  // Ended or stopped is how it stays, also after the app was closed.
+  const over = status === "exited" && cfg.autostart;
+  useEffect(() => {
+    if (over) setConfig({ autostart: false });
+  }, [over]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Back to the list of what can be started here. Whatever runs is stopped first. */
   function back() {

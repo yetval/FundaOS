@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -102,13 +103,15 @@ async def _models(provider: str, key: str) -> list[dict[str, str]]:
 
 
 class Key(BaseModel):
-    key: str = Field(min_length=8, max_length=500, pattern=r"^[!-~]+$")
+    key: str = Field(min_length=8, max_length=500)
 
 
 @router.put("/keys/{provider}")
 async def save_key(provider: ProviderId, body: Key, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """Try a key by listing its models, and save it unless the provider says it's wrong."""
     checked = True
+    if not re.fullmatch(r"[!-~]+", body.key):
+        raise HTTPException(status_code=422, detail="That doesn't look like a key. Copy it again, without spaces.")
     if body.key == setup.SIGNED_IN:  # stands for a sign-in on this computer, and isn't something to type
         raise HTTPException(status_code=400, detail="That isn't a key.")
     try:

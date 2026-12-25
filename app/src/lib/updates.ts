@@ -7,6 +7,8 @@ export type UpdateFacts = Partial<Metrics> & {
   mrr_before?: { mrr: number; on: string; change_pct: number | null };
   /** Work a customer still reports as broken, so it isn't claimed. */
   held_back?: { title: string; who: string | null; email_id: string }[];
+  /** What the founder tracks by hand. */
+  own_numbers?: { name: string; value: string }[];
 };
 
 /** What only the founder can write in an investor update. The server puts these in, and won't send while one is left (api/app/services/updates.py). */
@@ -71,6 +73,7 @@ export function numbersUsed(body: string, m: UpdateFacts): [string, string][] {
   if (m.churned_30d != null && used(/churn|\bleft\b|\blost\b|cancel/i, m.churned_30d ? [String(m.churned_30d)] : ["no", "none", "0"])) out.push(["Churn, 30 days", String(m.churned_30d)]);
   if (m.cash_on_hand != null && used(/cash|bank/i, waysToWrite(m.cash_on_hand))) out.push(["Cash", money(m.cash_on_hand)]);
   if (m.runway_months != null && used(/runway|months?\b/i, m.runway_months > CAP_MONTHS ? ["10+ years"] : oneDecimal(m.runway_months))) out.push(["Runway, today's path", monthsText(m.runway_months)]);
+  for (const n of m.own_numbers ?? []) if (body.includes(n.name) && body.includes(n.value)) out.push([n.name, n.value]);
   return out;
 }
 

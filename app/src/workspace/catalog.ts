@@ -46,7 +46,7 @@ export const PANELS: PanelDef[] = [
   { type: "systems", name: "Systems", description: "Uptime and open incidents.", icon: Activity, w: 4, h: 5, minW: 3, minH: 3 },
   { type: "github", name: "Shipping", description: "Merged pull requests and commits.", icon: GitPullRequest, w: 5, h: 7, minW: 3, minH: 4 },
   { type: "investors", name: "Investor update", description: "This month's update.", icon: Send, w: 4, h: 4, minW: 3, minH: 4 },
-  { type: "raise", name: "Raising", description: "Your round, and who is likely to invest.", icon: Handshake, w: 5, h: 8, minW: 3, minH: 5 },
+  { type: "raise", name: "Raise", description: "Your round, and who is likely to invest.", icon: Handshake, w: 5, h: 8, minW: 3, minH: 5 },
   { type: "leads", name: "Leads", description: "People asking about price, a demo or a bigger plan.", icon: UserPlus, w: 7, h: 8, minW: 3, minH: 4 },
   { type: "issues", name: "Issues", description: "Sites down, customer bugs and GitHub issues.", icon: Bug, w: 7, h: 9, minW: 3, minH: 4 },
   { type: "ai_usage", name: "AI tokens", description: "Tokens used this month, by model.", icon: Coins, w: 5, h: 9, minW: 3, minH: 5 },

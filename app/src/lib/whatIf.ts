@@ -92,7 +92,10 @@ function changeOf(phrase: string, today: Date): Change {
   const plain = phrase.replace(/^(?:(?:if|with|when|after|assuming|that|also|then) )+/, "").replace(/^(?:we|i)(?: (?:were to|can|could|should|would|will|also|just))? (?!grow|shrink)/, "").trim();
   if (re("(?:(?:our|the|my) )?(?:saved |current )?plan").test(plain)) return { kind: "plan" };
 
-  const { rest, from } = takeWhen(plain, today);
+  const when = takeWhen(plain, today);
+  const from = when.from;
+  // "Spend $20k more on ads every month" says the same as "every month on ads".
+  const rest = when.rest.replace(new RegExp(`^((?:spend|spending|pay|paying) ${MONEY}(?: (?:more|extra))?)( on [a-z][a-z -]{0,40}?)(${PERIOD})$`), (_all, sum: string, _amount: string, on: string, period: string) => `${sum}${period}${on}`);
   let m: RegExpExecArray | null;
 
   // Costs. Before raising and hiring, since "raise costs" and "add $5k a month" are neither.
@@ -171,6 +174,20 @@ const ASKS = [
 const OPENS = new RegExp(`^(?:${ASKS.join("|")}|${CASH}(?= (?:if|with|when|after)\\b))(?= |$)`);
 const ENDS = new RegExp(`(?:^| )(?:${ASKS.join("|")})$`);
 const ABOUT_MONEY = /\b(hir(?:e|ing)|rais(?:e|ing)|runway|cash|burn|costs?|spend(?:ing)?|revenue|mrr|round|series|plan|grow(?:s|th|ing)?)\b/;
+
+const JUST_WHEN = /^(?:for |by |per )?(?:(once|one[- ]?off|one time)|(?:a|the|each|every|per)? ?(month|year)|(monthly|yearly|annually))[.!]?$/i;
+
+/** The question again with what was asked back filled in: "for a month or for a year?", and "a month". Null when it isn't such an answer. */
+export function answered(question: string, asked: string, answer: string): string | null {
+  const said = JUST_WHEN.exec(answer.trim());
+  if (!said || !/^Is \$[\d,.]+ (for a month or for a year|once, or every month)\?/.test(asked)) return null;
+  const word = said[1] ? "once" : /^y|^ann/i.test(said[2] ?? said[3]) ? "a year" : "a month";
+  const sum = new RegExp(`${MONEY}(?: (?:more|extra))?`, "i").exec(question.replace(/(\d),(?=\d{3}(?!\d))/g, "$1"));
+  if (!sum) return null;
+  const plain = question.replace(/(\d),(?=\d{3}(?!\d))/g, "$1");
+  const amount = said[1] ? sum[0].replace(/ (?:more|extra)$/i, "") : sum[0];
+  return `${plain.slice(0, sum.index)}${amount} ${word}${plain.slice(sum.index + sum[0].length)}`;
+}
 
 /** What a question asks to try out, or null when it isn't this kind of question at all. No changes means today's path. */
 export function readWhatIf(question: string, today: Date): Read | null {

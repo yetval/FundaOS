@@ -69,7 +69,7 @@ export function trim(numbers: OwnNumber[]): OwnNumber[] {
 
 export function format(value: number, unit: Unit): string {
   const abs = Math.abs(value);
-  const text = new Intl.NumberFormat(undefined, abs >= 1e7 ? { notation: "compact", maximumFractionDigits: 1 } : { maximumFractionDigits: 2 }).format(abs);
+  const text = new Intl.NumberFormat(undefined, abs >= 1e7 ? { notation: "compact", maximumFractionDigits: 1 } : { maximumFractionDigits: 2, minimumFractionDigits: unit !== "%" && unit && abs % 1 ? 2 : 0 }).format(abs);
   return `${value < 0 ? "−" : ""}${unit === "%" ? `${text}%` : `${unit}${text}`}`;
 }
 

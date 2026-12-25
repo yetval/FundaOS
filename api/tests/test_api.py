@@ -191,6 +191,21 @@ def test_investor_update_flow(client):
     assert sent["status"] == "sent"
 
 
+def test_a_board_changed_in_another_window_is_not_overwritten(client):
+    before = client.get("/me", headers=AUTH).json()["workspace"]
+    save = lambda **kw: client.put("/me/workspace", headers=AUTH, json={"panels": [{"id": "a", "type": "notes"}], "layout": [], **kw})  # noqa: E731
+    try:
+        assert save(rev="one").status_code == 200  # an older app doesn't say what it follows
+        assert save(rev="two", known=["one"]).json()["workspace"]["rev"] == "two"
+        late = save(rev="three", known=["one", None])
+        assert late.status_code == 409 and "another window" in late.json()["detail"]
+        now = client.get("/me", headers=AUTH).json()["workspace"]
+        assert now["rev"] == "two" and "known" not in now
+        assert save(rev="three", known=["one", "two"]).status_code == 200
+    finally:
+        client.put("/me/workspace", headers=AUTH, json=before or {"panels": [], "layout": []})
+
+
 def test_workspace_roundtrip(client):
     me = client.get("/me", headers=AUTH).json()
     assert me["business_type"] == "saas"

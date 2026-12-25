@@ -527,7 +527,7 @@ function Details({
             there !== true &&
             (!inStack || desktop) && (
               <Button variant="primary" onClick={() => void add()} loading={running && job.add} disabled={running || (desktop && !command)}>
-                {inStack || has.length ? "Install" : "Add to tech stack"}
+                {inStack || has.length ? "Install" : "Add and install"}
               </Button>
             )
           )}

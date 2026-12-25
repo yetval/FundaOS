@@ -20,11 +20,17 @@ export interface TerminalPreset {
 const SHELL: TerminalPreset = { id: "shell", label: "Shell", command: "" };
 const ALWAYS = ["claude", "codex", "antigravity"];
 
-/** What a terminal can start: the three best-known agents, the ones in the founder's stack, and a plain shell. */
-export const presets = (stack: string[]): TerminalPreset[] => [
-  ...agentsFor(onWindows()).filter((a) => ALWAYS.includes(a.id) || stack.includes(a.id)).map((a) => ({ id: a.id, label: a.name, command: a.program })),
+/** What a terminal can start: the three best-known agents, the ones that are installed or in the founder's stack, and a plain shell. */
+export const presets = (stack: string[], programs: string[] = []): TerminalPreset[] => [
+  ...agentsFor(onWindows()).filter((a) => ALWAYS.includes(a.id) || stack.includes(a.id) || programs.includes(a.program)).map((a) => ({ id: a.id, label: a.name, command: a.program })),
   SHELL,
 ];
+
+/**
+ * Whether what was open when the app closed may start by itself the next time. An agent or a shell waits to be told what to
+ * do. A command of the founder's own could be a deploy, so it is only filled in.
+ */
+export const startsAgain = (config: { preset?: unknown; autostart?: unknown }) => Boolean(config.autostart) && config.preset !== "custom";
 
 type PtyEvent = { event: "output"; data: string } | { event: "exit"; data: number | null };
 

@@ -616,7 +616,8 @@ export const api = {
   checkKeys: async (values: Partial<Record<ServerKey, string>>) =>
     (await request<{ results: Partial<Record<ServerKey, KeyResult>> }>("POST", "/connections/check", { values })).results,
   metrics: () => request<Metrics>("GET", "/metrics"),
-  saveWorkspace: (ws: Workspace) => request<{ workspace: Workspace }>("PUT", "/me/workspace", ws),
+  /** `known` are the versions this change follows. With any other on the server, another window was there first. */
+  saveWorkspace: (ws: Workspace, known?: (string | null)[]) => request<{ workspace: Workspace }>("PUT", "/me/workspace", { ...ws, known }),
   githubActivity: (days = 7) => request<GithubActivity>("GET", `/github/activity?days=${days}`),
   meetingsToday: () => request<{ connected: boolean; events: MeetingPrep[] }>("GET", `/calendar/today?tz_offset=${tzOffset()}`),
   meetingBrief: (id: string) =>

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bone, Button, Card, CardTitle, ErrorNote, PageHeader } from "../components/ui";
 import UndoToast from "../components/UndoToast";
+import { useReconnect } from "../lib/online";
 import { api, isOffline, type Investor, type Raise as RaiseData, type Round, type Stage } from "../lib/api";
 import { useApp } from "../lib/app";
 import { useKeys } from "../lib/keys";
@@ -90,6 +91,7 @@ export default function Raise() {
   const metrics = useAsync("metrics", () => api.metrics());
   const saved = useAsync("runway-plan", loadPlan);
   const [saveError, setSaveError] = useState<Error | null>(null);
+  useReconnect(() => setSaveError((e) => (isOffline(e) ? null : e)));
   const [adding, setAdding] = useState(false);
   const today = useMemo(() => new Date(), []);
 

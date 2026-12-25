@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Metrics, Raise } from "../src/lib/api.ts";
 import { EMPTY_PLAN, forecast, monthKey, monthsInWords, round1, startingPoint, type Plan } from "../src/lib/runway.ts";
-import { answerWhatIf, EXAMPLE, readWhatIf, type Change } from "../src/lib/whatIf.ts";
+import { answered, answerWhatIf, EXAMPLE, readWhatIf, type Change } from "../src/lib/whatIf.ts";
 
 const today = new Date(2026, 11, 24);
 const m = { connected: true, error: null, mrr: 18_420, currency: "usd", cash_on_hand: 1_450_000, monthly_expenses: 112_000, net_burn: 93_580, runway_months: 15.5, cash_source: "mercury" } as Metrics;
@@ -97,4 +97,21 @@ test("a long line of nonsense is read at once", () => {
   readWhatIf(`what if we hire ${"a ".repeat(1900)}people?`, today);
   assert.ok(performance.now() - began < 1000);
   assert.equal(monthKey(today), "2026-12");
+});
+
+test("what was asked back can be answered in two words", () => {
+  const q = "what if we hire 3 engineers at 15k";
+  const asked = readWhatIf(q, today) as { problem: string };
+  assert.match(asked.problem, /for a month or for a year/);
+  assert.equal(answered(q, asked.problem, "a month"), "what if we hire 3 engineers at 15k a month");
+  assert.equal(answered(q, asked.problem, "Yearly"), "what if we hire 3 engineers at 15k a year");
+  assert.equal(answered(q, asked.problem, "what is our MRR?"), null);
+  assert.equal(answered(q, "12.3 months.", "a month"), null);
+  assert.equal(answered("what if we spend $20,000 more on ads", "Is $20,000 once, or every month?", "once"), "what if we spend $20000 once on ads");
+  assert.match(answer(answered(q, asked.problem, "a month")!), /Counts 3 engineers\. Assumes \$15,000 a month is for each/);
+});
+
+test("the period can come after what the money is for", () => {
+  assert.equal(answer("what if we spend 20k more on ads every month from february"), answer("what if we spend 20k more every month on ads from february"));
+  assert.match(answer("what if we spend 20k more on ads every month from february"), /costs up \$20,000 a month from February 2027/);
 });

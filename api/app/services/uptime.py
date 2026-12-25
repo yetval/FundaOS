@@ -33,6 +33,18 @@ def _offline(url: str) -> bool:
     return True
 
 
+def _why(exc: Exception) -> str:
+    """What went wrong, for the founder first. What the network said comes after it, for whoever fixes it."""
+    said = " ".join(str(exc).split())[:160]
+    if isinstance(exc, httpx.TimeoutException):
+        return f"No answer in {TIMEOUT:.0f} seconds"
+    if "SSL" in said or "certificate" in said.lower():
+        return f"No secure connection ({said})"
+    if isinstance(exc, httpx.ConnectError):
+        return f"Couldn't connect ({said})" if said else "Couldn't connect"
+    return f"{exc.__class__.__name__}: {said}"
+
+
 async def probe(url: str) -> tuple[bool, int | None, int, str | None]:
     if get_settings().demo_mode:
         from ..integrations.demo import demo_probe
@@ -48,7 +60,7 @@ async def probe(url: str) -> tuple[bool, int | None, int, str | None]:
         return ok, resp.status_code, latency, None if ok else f"HTTP {resp.status_code} {resp.reason_phrase}"
     except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
         latency = int((time.monotonic() - start) * 1000)
-        return False, None, latency, f"{exc.__class__.__name__}: {str(exc)[:200]}"
+        return False, None, latency, _why(exc)
 
 
 def _log_entry(c: Check) -> dict:

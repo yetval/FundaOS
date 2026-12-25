@@ -71,7 +71,8 @@ def own_numbers(workspace: dict[str, Any] | None, today: date) -> list[dict[str,
                     name, unit = str(n["name"]).strip(), n.get("unit") or ""
                     if not name or (today - date.fromisoformat(day)).days > OWN_NUMBER_DAYS:
                         continue
-                    text = f"{abs(value):,.2f}".rstrip("0").rstrip(".")
+                    whole = f"{abs(value):,.2f}"
+                    text = whole if unit and unit != "%" and not whole.endswith(".00") else whole.rstrip("0").rstrip(".")
                 except (KeyError, IndexError, TypeError, ValueError, AttributeError):
                     continue
                 shown = f"{'-' if value < 0 else ''}{text}%" if unit == "%" else f"{'-' if value < 0 else ''}{unit}{text}"
@@ -248,7 +249,7 @@ async def generate(db: AsyncSession, user: User) -> InvestorUpdate:
         subject=draft.subject,
         body=draft.body,
         # Kept with the numbers it was written from, for the founder and never in the text.
-        metrics=json.loads(json.dumps({**metrics, "held_back": held_back}, default=str)),
+        metrics=json.loads(json.dumps({**metrics, "held_back": held_back, "own_numbers": data["own_numbers"]}, default=str)),
         recipients=list(user.investor_emails or []),
         status="draft",
     )

@@ -43,6 +43,8 @@ interface Deps {
 
 const EMPTY: DraftState = { text: null, unsaved: false, save: "", error: null, sending: false, sendError: null };
 const RETRY_MS = 3000;
+/** How long after the last key what was typed is saved. */
+export const IDLE_MS = 1000;
 const LONGEST_MS = 60_000;
 
 export const typedFrom = (u: InvestorUpdate): Typed => ({ subject: u.subject, body: u.body, to: u.recipients.join(", ") });
@@ -130,6 +132,8 @@ export function createDrafts({ patch, send: sendNow, onRow, refresh, place, tell
     type(u: InvestorUpdate, change: Partial<Typed>) {
       const key = keyOf(u.id);
       set(key, { text: { ...textOf(u, stateOf(key)), ...change }, unsaved: true, save: "", sendError: null });
+      clearTimeout(timers.get(key));
+      timers.set(key, setTimeout(() => key === keyOf(u.id) && void save(u.id), IDLE_MS));
     },
     save,
 

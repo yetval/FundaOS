@@ -120,6 +120,9 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
   const channelsOf = (network: string) => (accounts?.channels ?? []).filter((c) => c.network === network && c.ok);
 
   const change = (patch: Partial<Desk>) => desk.change(patch);
+  // The post that was taken away last, with what was typed in it.
+  const [gone, setGone] = useState<{ draft: Draft; at: number } | null>(null);
+  const goneFrom = gone && !drafts.some((d) => d.network === gone.draft.network) ? byId.get(gone.draft.network)?.name : null;
 
   async function write(byHand: boolean) {
     setWriting(true);
@@ -127,6 +130,7 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
     try {
       const posts = byHand ? picked.map((network) => ({ network, text: note, added: [] })) : (await api.writePosts(note, picked)).posts;
       desk.write(posts);
+      setGone(null);
     } catch (e) {
       setError(e as Error);
     } finally {
@@ -223,12 +227,21 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
         )}
       </div>
 
+      {gone && goneFrom && (
+        <p role="status" className="mt-3 text-xs text-subtle">
+          The {goneFrom} post was removed.{" "}
+          <button type="button" onClick={() => (change({ drafts: [...drafts.slice(0, gone.at), gone.draft, ...drafts.slice(gone.at)] }), setGone(null))} className="text-muted underline underline-offset-4 hover:text-fg">
+            Undo
+          </button>
+        </p>
+      )}
+
       {drafts.length > 0 && (
         <div className="mt-6 grid gap-3">
           {drafts.map((d) => {
             const network = byId.get(d.network);
             if (!network) return null;
-            return <DraftBox key={d.network} network={network} draft={d} channels={channelsOf(d.network)} waitsFor={waitsFor.get(d.network) ?? null} onChange={(patch) => desk.edit(d.network, patch)} onRemove={() => change({ drafts: drafts.filter((x) => x.network !== d.network) })} />;
+            return <DraftBox key={d.network} network={network} draft={d} channels={channelsOf(d.network)} waitsFor={waitsFor.get(d.network) ?? null} onChange={(patch) => desk.edit(d.network, patch)} onRemove={() => (setGone({ draft: d, at: drafts.indexOf(d) }), change({ drafts: drafts.filter((x) => x.network !== d.network) }))} />;
           })}
           {ready.length > 0 && (
             <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -252,7 +265,8 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
               </select>
               {when === "at" && <input type="datetime-local" value={at} min={forInput(new Date())} onChange={(e) => setAt(e.target.value)} aria-label="Date and time" className={cn(fieldClass, "w-52")} />}
               <Button variant="primary" onClick={() => void post()} loading={posting} disabled={!going.length || writing || (when === "at" && !at)}>
-                {when === "now" ? "Post" : "Schedule"} to {inAccounts(posting ? drafts.filter((d) => d.posting).length : going.length)}
+                {when === "now" ? "Post" : "Schedule"}
+                {(posting || going.length > 0) && ` to ${inAccounts(posting ? drafts.filter((d) => d.posting).length : going.length)}`}
               </Button>
             </div>
           )}
@@ -526,6 +540,11 @@ function Mentions({ page }: { page: MediaPage }) {
   const [words, setWords] = useState(page.watch ?? me?.company_name ?? "");
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  function cancel() {
+    setWords(watch ?? "");
+    setError(null);
+    setEditing(false);
+  }
   const found = useAsync(`mentions-${watch ?? ""}`, () => api.mentions());
 
   async function save(next: string | null) {
@@ -554,6 +573,7 @@ function Mentions({ page }: { page: MediaPage }) {
       </Heading>
       {!watch || editing ? (
         <form
+          onKeyDown={(e) => e.key === "Escape" && watch && cancel()}
           onSubmit={(e) => {
             e.preventDefault();
             void save(words);
@@ -566,9 +586,14 @@ function Mentions({ page }: { page: MediaPage }) {
               Look for this
             </Button>
             {watch && (
-              <Button type="button" variant="ghost" onClick={() => void save(null)}>
-                Stop looking
-              </Button>
+              <>
+                <Button type="button" variant="ghost" onClick={cancel}>
+                  Cancel
+                </Button>
+                <Button type="button" variant="ghost" className="ml-auto" onClick={() => void save(null)}>
+                  Stop looking
+                </Button>
+              </>
             )}
           </div>
           <ErrorNote error={error} className="mt-3" />

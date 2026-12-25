@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { AppMark } from "../../components/AppPicker";
 import { TIERS } from "../../components/AiModels";
 import { Button, ErrorNote } from "../../components/ui";
+import { issueLike } from "../../lib/day";
 import { api, ApiError, type AiState, type Raise } from "../../lib/api";
 import { useApp } from "../../lib/app";
 import * as cache from "../../lib/cache";
@@ -47,16 +48,20 @@ export function IssuesPanel() {
         </button>
       ))}
       {d.reports.length > 0 && <div className={heading}>Reported by customers</div>}
-      {d.reports.map((r) => (
-        <button key={r.email_id} onClick={() => navigate(`/inbox?id=${encodeURIComponent(r.email_id)}`)} className={row}>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm text-fg">{r.subject || "No subject"}</span>
-            <span className="block truncate text-xs text-subtle">
-              {r.from} · {timeAgo(r.at)}
+      {d.reports.map((r) => {
+        const same = issueLike(r.subject, github.issues);
+        return (
+          <button key={r.email_id} onClick={() => navigate(`/inbox?id=${encodeURIComponent(r.email_id)}`)} className={row}>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm text-fg">{r.subject || "No subject"}</span>
+              <span className="block truncate text-xs text-subtle">
+                {r.from} · {timeAgo(r.at)}
+                {same && ` · #${same.number}, ${same.assignee ?? "nobody"} is on it`}
+              </span>
             </span>
-          </span>
-        </button>
-      ))}
+          </button>
+        );
+      })}
       <div className={heading}>{github.connected ? `GitHub${github.issues.length ? ", newest first" : ""}` : "GitHub isn't linked"}</div>
       <CardError error={github.error} retry={() => void issues.reload()} className="mx-3 mb-2" />
       {!github.connected && (
