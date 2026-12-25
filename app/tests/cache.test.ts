@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clear, load, peek, put, subscribe } from "../src/lib/cache.ts";
+import { clear, isFresh, load, peek, put, subscribe } from "../src/lib/cache.ts";
 
 function later<T>() {
   let resolve!: (value: T) => void;
@@ -53,4 +53,13 @@ test("a failed request keeps the last value and can be tried again", async () =>
   await assert.rejects(load("flaky", async () => Promise.reject(new Error("offline"))));
   assert.equal(peek("flaky"), 1);
   assert.equal(await load("flaky", async () => 2), 2);
+});
+
+test("what arrived a moment ago is fresh, and nothing is after everything was forgotten", async () => {
+  assert.equal(isFresh("facts", 30_000), false);
+  await load("facts", async () => 1);
+  assert.ok(isFresh("facts", 30_000));
+  assert.equal(isFresh("facts", 0), false); // a screen that doesn't say how old is fine always asks
+  clear();
+  assert.equal(isFresh("facts", 30_000), false);
 });

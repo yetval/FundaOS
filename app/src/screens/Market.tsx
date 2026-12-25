@@ -10,6 +10,7 @@ import { Button, Card, ErrorNote, IconButton, pickFieldClass, smallFieldClass, T
 import { CLOSE, OPEN } from "../lib/motion";
 import { api, isOffline, type Market as MarketData, type MarketItem } from "../lib/api";
 import { useDialogFocus } from "../lib/dialog";
+import { useKeptState } from "../lib/kept";
 import { AI } from "../lib/nav";
 import { useAsync } from "../lib/useAsync";
 import { cn, openExternal } from "../lib/utils";
@@ -59,10 +60,19 @@ export default function Market() {
   const [params, setParams] = useSearchParams();
   const asked = params.get("show");
   const [open, setOpen] = useState<string | null>(null);
-  const [typed, setTyped] = useState("");
-  const [topic, setTopic] = useState("");
-  const [shown, setShown] = useState(PAGE);
-  const [agent, setAgent] = useState("");
+  const [typed, setTyped] = useKeptState("market:typed", "");
+  const [topic, setTopic] = useKeptState("market:topic", "");
+  const [shown, setShown] = useKeptState("market:shown", PAGE);
+  const [agent, setAgent] = useKeptState("market:agent", "");
+  const [last, setLast] = useKeptState("market:kind", "");
+  // An address that asks for a tab shows all of it, whatever was searched before.
+  useEffect(() => {
+    if (!asked) return;
+    setLast(asked);
+    setTyped("");
+    setTopic("");
+    setAgent("");
+  }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
   const m = useMemo(() => market.data && { ...market.data, agents: market.data.agents.filter((a) => RUNS_HERE.has(a.id)) }, [market.data]);
 
   const everything = useMemo(() => new Map<string, Item>(m ? [...m.agents, ...m.skills].map((i) => [i.id, i]) : []), [m]);
@@ -115,14 +125,15 @@ export default function Market() {
     { id: "skills", name: "Skills", count: m.skills.length },
     ...(yours.length ? [{ id: "yours", name: "Yours", count: yours.length }] : []),
   ];
-  const kind = tabs.find((t) => t.id === asked)?.id ?? tabs[0].id;
+  const kind = tabs.find((t) => t.id === (asked ?? last))?.id ?? tabs[0].id;
   // A search looks everywhere, whichever tab is open.
   const found: Item[] = searching ? search([...everything.values()], typed) : kind === "agents" ? m.agents : kind === "skills" ? usable.filter((s) => !topic || s.topic === topic) : yours;
   const current = open ? everything.get(open) : undefined;
   const mine = agentsHere(m, here);
 
   function show(tab: string) {
-    setParams({ show: tab }, { replace: true });
+    setLast(tab);
+    if (asked) setParams({}, { replace: true });
     setTyped("");
     setShown(PAGE);
   }

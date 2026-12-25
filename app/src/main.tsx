@@ -12,6 +12,8 @@ import { AppProvider, useApp } from "./lib/app";
 import { AuthProvider, devToken, firebaseEnabled, setDevToken, signedInAs, useAuth } from "./lib/auth";
 import { apiUrl, findServer, forgetServer, localServer, openRemote, usingLocal } from "./lib/server";
 import { keepFocus } from "./lib/focus";
+import { forgetPlaces } from "./lib/kept";
+import { mayReload } from "./lib/quit";
 import { readySay } from "./lib/say";
 import { cn } from "./lib/utils";
 import Inbox from "./screens/Inbox";
@@ -32,10 +34,6 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./index.css";
 
-if (localStorage.getItem("fundaos.theme") === "light") {
-  document.documentElement.classList.remove("dark");
-}
-
 function Center({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-full items-center justify-center bg-base px-6">
@@ -43,6 +41,15 @@ function Center({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
+/** Says that the app is opening, but only once that takes a while. Most of the time the first screen is there before. */
+const opening = (title: string) => (
+  <Center>
+    <div className="appear" style={{ animationDelay: "400ms" }}>
+      <StatusPanel loading title={title} />
+    </div>
+  </Center>
+);
 
 /** In place of one screen, with the top bar still there, or of the whole window. */
 const broken = (error: Error, retry: () => void) => (
@@ -52,7 +59,7 @@ const broken = (error: Error, retry: () => void) => (
       title="This screen stopped working"
       detail={error.message}
       primaryAction={{ label: "Try again", onClick: retry }}
-      secondaryAction={{ label: "Reload FundaOS", onClick: () => window.location.reload() }}
+      secondaryAction={{ label: "Reload FundaOS", onClick: () => void mayReload().then((yes) => yes && window.location.reload()) }}
     />
   </Center>
 );
@@ -96,6 +103,7 @@ function Boot() {
   const account = signedInAs();
   useEffect(() => {
     setMe(null); // or the next account would open with this one's boards, and save them as its own
+    forgetPlaces();
     if (!auth.ready || !inside) return;
     let current = true;
     setError(null);
@@ -126,11 +134,7 @@ function Boot() {
   }, [error]);
 
   if (!auth.ready) {
-    return (
-      <Center>
-        <StatusPanel loading title="Starting FundaOS" />
-      </Center>
-    );
+    return opening("Starting FundaOS");
   }
   if (!inside) return <SignIn onDemo={() => setDemo(true)} />;
   if (chosen === false) return <Welcome onReady={() => setAttempt((a) => a + 1)} />;
@@ -212,11 +216,7 @@ function Boot() {
     );
   }
   if (!me) {
-    return (
-      <Center>
-        <StatusPanel loading title="Loading your workspace" />
-      </Center>
-    );
+    return opening("Loading your workspace");
   }
   return (
     <AppProvider initialMe={me}>
@@ -230,13 +230,15 @@ keepFocus();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
-      <AuthProvider>
-        <HashRouter>
-          <Boundary instead={broken}>
-            <Boot />
-          </Boundary>
-        </HashRouter>
-      </AuthProvider>
+      <Boundary instead={broken}>
+        <AuthProvider>
+          <HashRouter>
+            <Boundary instead={broken}>
+              <Boot />
+            </Boundary>
+          </HashRouter>
+        </AuthProvider>
+      </Boundary>
     </MotionConfig>
   </StrictMode>,
 );

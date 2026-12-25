@@ -1,7 +1,7 @@
 import { AnimatePresence } from "framer-motion";
 import { LayoutGrid, Plus, Redo2, SlidersHorizontal, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import ReactGridLayout, { useContainerWidth, type Layout, type ResizeHandleAxis } from "react-grid-layout";
+import ReactGridLayout, { type Layout, type ResizeHandleAxis } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Boundary from "../components/Boundary";
@@ -27,6 +27,7 @@ import { tintOf, titleHidden, WIDTHS } from "../workspace/look";
 import { GAP, ROW, useArranging } from "../workspace/useArranging";
 import { carriedOver } from "../workspace/carry";
 import { lowest, usual } from "../workspace/sizes";
+import { useBoardWidth } from "../workspace/useBoardWidth";
 import { useMoreBelow } from "../workspace/useMoreBelow";
 import { BoardBar, NewBoard } from "../workspace/BoardBar";
 import {
@@ -261,7 +262,7 @@ export default function Home() {
   useToday(); // the date at the top
   const [sheet, setSheet] = useState<"panels" | "board" | null>(null);
   const [error, setError] = useState<Error | null>(null);
-  const { width, containerRef, mounted } = useContainerWidth();
+  const { width, containerRef } = useBoardWidth();
   const [customizing, setCustomizing] = useState(false);
   // The card that was just added or looked for, lit up for a moment.
   const [lit, setLit] = useState<string | null>(null);
@@ -434,6 +435,7 @@ export default function Home() {
 
   const { past, future } = useSyncExternalStore(steps.subscribe, steps.now);
   const can = { undo: past.length > 0, redo: future.length > 0 };
+  const removedAt = useRef(-Infinity);
   /** Remembers the board as it is, right before it changes. */
   const note = (added: string[] = [], offer?: number, before = activeBoard(docRef.current)) =>
     steps.set(history.record(steps.now(), { boardId: before.id, before, added, offer, at: performance.now() }));
@@ -646,7 +648,7 @@ export default function Home() {
       grip.tabIndex = -1;
       grip.ariaHidden = "true";
     });
-  }, [layout, mounted, containerRef]);
+  }, [layout, width, containerRef]);
 
   // ---- Boards ----
 
@@ -674,6 +676,7 @@ export default function Home() {
   }
 
   const several = doc.boards.length > 1;
+  // Drawn again by useToday above when the day changes.
   const date = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   // Closing Add card or New board gives the focus back to what opened it.
   const opener = useRef<HTMLElement | null>(null);
@@ -778,7 +781,7 @@ export default function Home() {
             </div>
           </div>
         )}
-        {mounted && (board.panels.length > 0 || carried?.layout) && (
+        {width > 0 && (board.panels.length > 0 || carried?.layout) && (
           <OnBoard value={types}>
           <ReactGridLayout
             key={board.id}
@@ -816,7 +819,12 @@ export default function Home() {
                   onMove={(to) => shift(p.id, to)}
                   onLook={() => note()}
                   sizing={hand.sizing?.id === p.id ? hand.sizing.w : undefined}
-                  onRemove={() => remove(p)}
+                  // The next card moves up, and its × is under the pointer. A second press so soon was meant for the first.
+                  onRemove={() => {
+                    if (performance.now() - removedAt.current < 400) return;
+                    removedAt.current = performance.now();
+                    remove(p);
+                  }}
                   onDuplicate={PANEL_BY_TYPE[p.type]?.multiple && !isFull(board) ? () => duplicate(p) : undefined}
                   onRename={(title) => patchPanel(p.id, (now) => ({ ...now, title: title || null }))}
                   setConfig={(patch) => setConfig(p.id, patch)}

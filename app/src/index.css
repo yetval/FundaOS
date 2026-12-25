@@ -85,6 +85,12 @@
     border-radius: 6px;
   }
 
+  /* Where a screen starts. It takes the focus for Tab and for a screen reader, and there is nothing to press. */
+  main:focus-visible,
+  main h1:focus-visible {
+    outline: none;
+  }
+
   /* A field sits inside its own box, so its ring hugs the edge. Bare fields draw their ring on the box around them. */
   input:focus-visible,
   textarea:focus-visible,
@@ -98,7 +104,7 @@
     text-wrap: balance;
   }
 
-  /* The arrow, as in other apps on a computer. Only a link that leaves FundaOS shows the hand. */
+  /* The arrow, as in other apps on a computer. Only a link in a text gets the hand. */
   a,
   button,
   select,
@@ -270,6 +276,9 @@ option, optgroup { background-color: rgb(var(--bg-3)); color: rgb(var(--fg)); }
 .react-grid-item.resizing > .react-resizable-handle { opacity: 1; }
 /* The line on a card's left is the right edge of the one before it, which already shows a grip. */
 .customizing .react-grid-item > .react-resizable-handle:not(.react-resizable-handle-w, .react-resizable-handle-sw) { opacity: 0.45; }
+
+/* A window that changes size takes the cards along at once. See useBoardWidth.ts. */
+[data-still] .react-grid-layout, [data-still] .react-grid-item { transition: none; }
 
 /* In the hand a card keeps its size, only smaller, and what is under it shows through. The numbers come from useArranging.ts. */
 .react-grid-item > .card { transition: scale 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms; }

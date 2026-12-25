@@ -346,7 +346,7 @@ function Meeting({ m, aiOn, past }: { m: MeetingPrep; aiOn: boolean; past: boole
             {m.title}
             {past && <span className="font-normal"> (over)</span>}
           </div>
-          <div className="truncate text-xs text-subtle">
+          <div title={who || undefined} className="truncate text-xs text-subtle">
             {m.kind !== "internal" ? `${KIND_LABEL[m.kind]} · ` : ""}
             {who || "Just your team"}
           </div>
@@ -432,7 +432,9 @@ export function SystemsPanel() {
         {d.monitors.map((m) => (
           <button key={m.id} onClick={() => navigate("/systems")} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left transition-colors duration-150 hover:bg-base-3">
             <StatusDot status={m.status} />
-            <span className="max-w-[60%] shrink-0 truncate text-sm text-fg">{m.name}</span>
+            <span title={m.name} className="max-w-[60%] shrink-0 truncate text-sm text-fg">
+              {m.name}
+            </span>
             <span className="tabular min-w-0 flex-1 truncate text-right text-xs text-subtle">
               {[m.status === "down" && "Down", uptimeText(m), m.latency_ms !== null && `${m.latency_ms}ms`].filter(Boolean).join(" · ")}
             </span>
@@ -482,7 +484,9 @@ export function GithubPanel() {
           className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left transition-colors duration-150 hover:bg-base-3"
         >
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm text-fg">{p.title}</div>
+            <div title={p.title} className="truncate text-sm text-fg">
+              {p.title}
+            </div>
             <div className="text-2xs text-subtle">
               #{p.number} · {p.repo} · {timeAgo(p.merged_at)}
             </div>

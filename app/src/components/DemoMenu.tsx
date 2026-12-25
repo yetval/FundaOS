@@ -2,6 +2,7 @@ import { LogOut, RotateCcw, Sparkle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../lib/app";
 import { ownName, restartDemo } from "../lib/demo";
+import { allowReload, mayReload } from "../lib/quit";
 import { leave, localServer } from "../lib/server";
 import { cn } from "../lib/utils";
 import { menuClass, MenuItem } from "./ui";
@@ -23,11 +24,13 @@ export default function DemoMenu() {
   }, [open]);
 
   async function run(work: () => Promise<void>) {
+    if (!(await mayReload())) return;
     setBusy(true);
     setProblem("");
     try {
       await work();
     } catch (e) {
+      void allowReload(false);
       setProblem((e as Error).message);
       setBusy(false);
     }

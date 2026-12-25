@@ -55,7 +55,7 @@ export function IssuesPanel() {
       {d.reports.map((r) => {
         const same = issueLike(r.subject, github.issues);
         return (
-          <button key={r.email_id} onClick={() => navigate(`/inbox?id=${encodeURIComponent(r.email_id)}`)} className={row}>
+          <button key={r.email_id} title={r.subject || undefined} onClick={() => navigate(`/inbox?id=${encodeURIComponent(r.email_id)}`)} className={row}>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm text-fg">{r.subject || "No subject"}</span>
               <span className="block truncate text-xs text-subtle">
@@ -75,7 +75,7 @@ export function IssuesPanel() {
       )}
       {github.connected && !github.error && !github.issues.length && <p className="px-3 text-sm text-subtle">No open issues.</p>}
       {github.issues.map((i) => (
-        <button key={`${i.repo}#${i.number}`} onClick={() => void openExternal(i.url)} className={row}>
+        <button key={`${i.repo}#${i.number}`} title={[i.title, i.labels.join(", ")].filter(Boolean).join("\n")} onClick={() => void openExternal(i.url)} className={row}>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm text-fg">{i.title}</span>
             <span className="block truncate text-xs text-subtle">
@@ -193,7 +193,9 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
                 {company && <AppMark app={company} className="h-6 w-6 rounded-md" />}
                 <div className="min-w-0 flex-1">
                 <div className="flex justify-between gap-3">
-                  <span className="truncate text-fg">{m.model}</span>
+                  <span title={m.model} className="truncate text-fg">
+                    {m.model}
+                  </span>
                   <span className="tabular shrink-0 text-muted">{tokens(all)}</span>
                 </div>
                 <div className="text-subtle">
@@ -261,7 +263,7 @@ export function LeadsPanel() {
     <div className="h-full overflow-y-auto px-3 pb-4">
       <div className={heading}>{waiting ? `${waiting} waiting for an answer` : "All answered"}</div>
       {list.map((l) => (
-        <button key={l.email_id} onClick={() => navigate(`/inbox?id=${encodeURIComponent(l.email_id)}`)} className={cn(row, !l.waiting && "opacity-60")}>
+        <button key={l.email_id} title={`${l.subject}\nAsks about ${l.wants.join(", ").toLowerCase()}`} onClick={() => navigate(`/inbox?id=${encodeURIComponent(l.email_id)}`)} className={cn(row, !l.waiting && "opacity-60")}>
           <span className={cn("mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full", !l.waiting ? "bg-transparent" : "bg-accent")} />
           <span className="min-w-0 flex-1">
             <span className="flex items-baseline justify-between gap-2">
@@ -344,7 +346,7 @@ export function RaisePanel() {
       <ul className="mt-1">
         {list.slice(0, 8).map((i) => (
           <li key={i.email} className="flex items-baseline justify-between gap-3 py-1.5 text-sm">
-            <span className="min-w-0 truncate text-fg">
+            <span title={[i.name || i.email, i.firm].filter(Boolean).join(" · ")} className="min-w-0 truncate text-fg">
               {i.name || i.email}
               {i.firm && <span className="text-subtle"> · {i.firm}</span>}
             </span>

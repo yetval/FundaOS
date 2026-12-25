@@ -1,6 +1,5 @@
-import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
-import "@xterm/xterm/css/xterm.css";
+import type { FitAddon } from "@xterm/addon-fit";
+import type { Terminal } from "@xterm/xterm";
 import { isOn, onChange } from "../lib/access";
 import { agentsFor, onWindows } from "./agents";
 import { isDesktop } from "./catalog";
@@ -8,6 +7,8 @@ import { isDesktop } from "./catalog";
 /*
  * Terminal sessions live outside React so a running CLI keeps going when you
  * switch to Inbox or another board and come back. A panel only borrows the view.
+ *
+ * The terminal itself is a large part of the app's code, so it is only read once a terminal is on screen.
  */
 
 export type TerminalStatus = "idle" | "starting" | "running" | "exited" | "error";
@@ -35,9 +36,15 @@ export const startsAgain = (config: { preset?: unknown; autostart?: unknown }) =
 
 type PtyEvent = { event: "output"; data: string } | { event: "exit"; data: number | null };
 
-interface Session {
+interface View {
   term: Terminal;
   fit: FitAddon;
+}
+
+interface Session {
+  /** Null until the terminal's code is here. */
+  view: View | null;
+  opening: Promise<View> | null;
   host: HTMLDivElement;
   ptyId: number | null;
   /** Counts the programs started here. What an earlier one still has to say is not about the one on screen. */
@@ -49,7 +56,7 @@ interface Session {
 }
 
 const sessions = new Map<string, Session>();
-onChange(() => sessions.forEach((s) => (s.term.options.screenReaderMode = isOn("screenReader"))));
+onChange(() => sessions.forEach((s) => s.view && (s.view.term.options.screenReaderMode = isOn("screenReader"))));
 
 function cssColor(name: string, alpha = 1): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -81,6 +88,15 @@ function session(panelId: string): Session {
   if (s) return s;
   const host = document.createElement("div");
   host.className = "h-full w-full";
+  s = { view: null, opening: null, host, ptyId: null, run: 0, status: "idle", error: null, listeners: new Set(), resizeObserver: null };
+  sessions.set(panelId, s);
+  return s;
+}
+
+const viewOf = (s: Session): Promise<View> => (s.opening ??= draw(s).catch((e) => ((s.opening = null), Promise.reject(e))));
+
+async function draw(current: Session): Promise<View> {
+  const [{ Terminal }, { FitAddon }] = await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit"), import("@xterm/xterm/css/xterm.css")]);
   const term = new Terminal({
     fontFamily: '"Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace',
     fontSize: 13,
@@ -93,17 +109,14 @@ function session(panelId: string): Session {
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
-  term.open(host);
-  s = { term, fit, host, ptyId: null, run: 0, status: "idle", error: null, listeners: new Set(), resizeObserver: null };
-  const current = s;
+  term.open(current.host);
   term.onData((data) => {
     if (current.ptyId !== null) void invokePty("pty_write", { id: current.ptyId, data }).catch(() => undefined); // it has just ended
   });
   term.onResize(({ cols, rows }) => {
     if (current.ptyId !== null) void invokePty("pty_resize", { id: current.ptyId, cols, rows }).catch(() => undefined);
   });
-  sessions.set(panelId, s);
-  return s;
+  return (current.view = { term, fit });
 }
 
 async function invokePty<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
@@ -125,7 +138,7 @@ export function subscribe(panelId: string, fn: () => void): () => void {
 function refit(s: Session) {
   if (!s.host.isConnected || s.host.clientWidth === 0) return;
   try {
-    s.fit.fit();
+    s.view?.fit.fit();
   } catch {
     /* not laid out yet */
   }
@@ -135,7 +148,10 @@ function refit(s: Session) {
 export function attach(panelId: string, container: HTMLElement) {
   const s = session(panelId);
   container.appendChild(s.host);
-  s.term.options.theme = theme();
+  void viewOf(s).then(({ term }) => {
+    term.options.theme = theme();
+    refit(s);
+  }, () => undefined); // starting one says what is wrong
   s.resizeObserver?.disconnect();
   s.resizeObserver = new ResizeObserver(() => refit(s));
   s.resizeObserver.observe(container);
@@ -152,7 +168,7 @@ export function detach(panelId: string) {
 }
 
 export function focus(panelId: string) {
-  sessions.get(panelId)?.term.focus();
+  sessions.get(panelId)?.view?.term.focus();
 }
 
 export async function start(panelId: string, opts: { command?: string; cwd?: string }) {
@@ -164,27 +180,30 @@ export async function start(panelId: string, opts: { command?: string; cwd?: str
   if (s.status === "running" || s.status === "starting") return;
   const run = ++s.run;
   setStatus(s, "starting");
-  refit(s);
   try {
+    const { term } = await viewOf(s);
+    refit(s);
     const { Channel } = await import("@tauri-apps/api/core");
     const channel = new Channel<PtyEvent>();
     let ended = false;
     channel.onmessage = (msg) => {
       if (run !== s.run) return;
-      if (msg.event === "output") s.term.write(msg.data);
+      if (msg.event === "output") term.write(msg.data);
       else {
         ended = true;
         const finished = s.ptyId;
         s.ptyId = null;
         if (finished !== null) void invokePty("pty_kill", { id: finished }).catch(() => undefined);
-        s.term.write("\r\n\x1b[2m[process exited]\x1b[0m\r\n");
+        term.write("\r\n\x1b[2m[process exited]\x1b[0m\r\n");
         setStatus(s, "exited");
       }
     };
-    s.term.reset();
+    // Removed, or back at the start, while all of that was read.
+    if (sessions.get(panelId) !== s || run !== s.run) return;
+    term.reset();
     const id = await invokePty<number>("pty_spawn", {
-      cols: s.term.cols,
-      rows: s.term.rows,
+      cols: term.cols,
+      rows: term.rows,
       cwd: opts.cwd?.trim() || null,
       command: opts.command?.trim() || null,
       onEvent: channel,
@@ -201,7 +220,7 @@ export async function start(panelId: string, opts: { command?: string; cwd?: str
     }
     s.ptyId = id;
     setStatus(s, "running");
-    s.term.focus();
+    term.focus();
   } catch (e) {
     if (run !== s.run) return;
     setStatus(s, "error", e instanceof Error ? e.message : String(e));
@@ -224,7 +243,7 @@ export async function reset(panelId: string) {
   if (!s) return;
   await stop(panelId);
   s.run++; // also lets go of one that was still starting
-  s.term.reset();
+  s.view?.term.reset();
   setStatus(s, "idle");
 }
 
@@ -234,6 +253,6 @@ export async function dispose(panelId: string) {
   if (!s) return;
   await stop(panelId);
   detach(panelId);
-  s.term.dispose();
+  void s.opening?.then(({ term }) => term.dispose(), () => undefined);
   sessions.delete(panelId);
 }

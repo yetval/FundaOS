@@ -116,7 +116,7 @@ function DemoLinks({ apps, linked, onAllLinked }: { apps: AppInfo[]; linked: () 
             control={
               a.state === "linked" ? (
                 <Button size="sm" variant="ghost" onClick={() => void run(a.id, () => unlinkSample(a.id))} disabled={busy !== null} aria-label={`Unlink ${a.name}`}>
-                  Unlink
+                  {busy === a.id ? "Unlinking…" : "Unlink"}
                 </Button>
               ) : (
                 <Button size="sm" className="w-full" data-link onClick={() => void run(a.id, () => linkSample(a.id, !onAllLinked))} loading={busy === a.id} disabled={busy !== null} aria-label={`Link ${a.name}`}>
@@ -201,7 +201,7 @@ export default function LinkApps({
   // One Google sign-in is Gmail and the calendar, so taking away either ends the mail too.
   const holdsMail = (app: AppInfo) => app.id === "gmail" || (app.id === "calendar" && data.apps.some((a) => a.id === "gmail" && a.via === "signin"));
   const [asking, setAsking] = useState<{ app: AppInfo; emails: number } | null>(null);
-  const [unlinking, setUnlinking] = useState(false);
+  const [unlinking, setUnlinking] = useState<string | null>(null);
 
   async function startUnlink(app: AppInfo) {
     setError(null);
@@ -216,7 +216,7 @@ export default function LinkApps({
   }
 
   async function unlink(app: AppInfo, deleteCopy: boolean) {
-    setUnlinking(true);
+    setUnlinking(app.id);
     try {
       await api.unlinkApp(app.id);
       // After the sign-in has ended, or the next sync would bring the mail back.
@@ -228,7 +228,7 @@ export default function LinkApps({
       setError({ id: app.id, error: e as Error });
     } finally {
       setAsking(null);
-      setUnlinking(false);
+      setUnlinking(null);
       await linked();
     }
   }
@@ -276,8 +276,8 @@ export default function LinkApps({
                 control={
                   a.state === "linked" ? (
                     (a.how !== "core" || a.via === "signin") && (
-                      <Button size="sm" variant="ghost" onClick={() => void startUnlink(a)} disabled={unlinking} aria-label={`Unlink ${a.name}`}>
-                        Unlink
+                      <Button size="sm" variant="ghost" onClick={() => void startUnlink(a)} disabled={unlinking !== null} aria-label={`Unlink ${a.name}`}>
+                        {unlinking === a.id ? "Unlinking…" : "Unlink"}
                       </Button>
                     )
                   ) : waiting === a.id ? (
@@ -298,7 +298,7 @@ export default function LinkApps({
                   <>
                     {a.how === "key" && a.state !== "linked" && tokenFor.includes(a.id) && <TokenField app={a} onTyped={markTyped} onSaved={linked} />}
                     {asking?.app.id === a.id && (
-                      <UnlinkMail emails={asking.emails} both={a.id === "calendar" || data.apps.some((x) => x.id === "calendar" && x.via === "signin")} busy={unlinking} onUnlink={(copy) => void unlink(a, copy)} onCancel={() => setAsking(null)} />
+                      <UnlinkMail emails={asking.emails} both={a.id === "calendar" || data.apps.some((x) => x.id === "calendar" && x.via === "signin")} busy={unlinking !== null} onUnlink={(copy) => void unlink(a, copy)} onCancel={() => setAsking(null)} />
                     )}
                     <ErrorNote error={error?.id === a.id ? error.error : null} className="mb-2" />
                   </>

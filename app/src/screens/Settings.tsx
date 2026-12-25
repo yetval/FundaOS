@@ -13,6 +13,7 @@ import { useOpenSettingsPart } from "../lib/settings";
 import * as cache from "../lib/cache";
 import { setDark, useDark } from "../lib/theme";
 import { turn, useChoice } from "../lib/access";
+import { allowReload, mayReload } from "../lib/quit";
 import { say } from "../lib/say";
 import { cn, parseAmount, parseEmails } from "../lib/utils";
 import { restartDemo } from "../lib/demo";
@@ -168,12 +169,14 @@ export default function Settings() {
   }
 
   async function switchTo(change: () => Promise<void>) {
+    if (!(await mayReload())) return;
     setSwitching(true);
     setServerError(null);
     try {
       await change();
       window.location.reload();
     } catch (e) {
+      void allowReload(false);
       setServerError(e as Error);
       setSwitching(false);
     }
