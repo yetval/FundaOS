@@ -52,6 +52,17 @@ export default function Notices() {
               {n.action.label}
             </button>
           )}
+          {n.retry && (
+            <button
+              onClick={() => {
+                dismiss(n.key);
+                n.retry!();
+              }}
+              className="shrink-0 rounded-md px-2 py-1 font-medium text-fg hover:bg-base-4"
+            >
+              Retry
+            </button>
+          )}
           {n.undo && (
             <button onClick={() => undo(n)} className="flex shrink-0 items-center gap-2 rounded-md px-2 py-1 font-medium text-fg hover:bg-base-4">
               Undo {keys && next === n && <Kbd>Z</Kbd>}

@@ -12,6 +12,8 @@ export interface Notice {
   /** Bad news stays until it is dismissed. Good news leaves by itself. "wait" stays until what it is about is over. */
   tone: "good" | "bad" | "wait";
   action?: { label: string; to: string };
+  /** Tries again what this says didn't work. */
+  retry?: () => void;
   /** Offers Undo, also on Z. `to` is where that leads. */
   undo?: { run: () => void; to?: string };
 }
