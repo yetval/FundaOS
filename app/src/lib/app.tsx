@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { api, type ChatTurn, type Me, type Role } from "./api";
 import * as cache from "./cache";
+import { forgetPlaces } from "./kept";
 import { answered } from "./whatIf";
 import { canLookUp, isWhatIf, lookUp } from "./lookup";
 import { saver } from "../workspace/saver";
@@ -52,6 +53,7 @@ export function AppProvider({ initialMe, children }: { initialMe: Me; children: 
       const updated = await api.updateMe({ role });
       undo.endAll(); // each role has its own boards, with the same ids
       cache.clear(); // the brief is written for the role
+      forgetPlaces();
       setMe((now) => ({ ...updated, server: now?.server }));
     },
     [me],

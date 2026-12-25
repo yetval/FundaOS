@@ -1,10 +1,11 @@
 import { Search, Settings } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type UIEvent } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api, type Monitor, type Role } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { loadInbox, retryDrafts, useInbox } from "../lib/inbox";
+import { keep, returnTo, startAt } from "../lib/kept";
 import { useAsync } from "../lib/useAsync";
 import { holds, navFor, PAGES, shortcutTarget } from "../lib/nav";
 import { useReachable, useReconnect } from "../lib/online";
@@ -97,10 +98,16 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   const outage = down.length > 0;
 
-  // One scroller holds every screen, so a new screen or view starts at its top.
+  // One scroller holds every screen. Each one opens where it was left, and at its top the first time.
   const main = useRef<HTMLElement>(null);
+  const returning = useRef(false);
+  useLayoutEffect(() => {
+    if (!main.current) return;
+    returning.current = true;
+    return returnTo(main.current, startAt(location.pathname, location.search), () => (returning.current = false));
+  }, [location.pathname, role]); // eslint-disable-line react-hooks/exhaustive-deps
+  const noteScroll = (e: UIEvent<HTMLElement>) => e.target === e.currentTarget && !returning.current && keep(`scroll:${location.pathname}`, e.currentTarget.scrollTop);
   useEffect(() => {
-    main.current?.scrollTo(0, 0);
     const page = PAGES.find((p) => p.to === location.pathname)?.label ?? (location.pathname === "/settings" ? "Settings" : "");
     document.title = page ? `${page} · FundaOS` : "FundaOS";
   }, [location.pathname, role]);
@@ -133,6 +140,8 @@ export default function Shell({ children }: { children: ReactNode }) {
                 <Link
                   key={place.label}
                   to={place.to}
+                  // The place the founder is already in goes back to its top.
+                  onClick={() => place.to === location.pathname && main.current?.scrollTo(0, 0)}
                   aria-current={on ? (place.to === location.pathname ? "page" : "true") : undefined}
                   title={`${place.label} (${modKey}${i + 1})`}
                   className={cn("flex items-center gap-1.5 text-sm transition-colors duration-150 -outline-offset-4", on ? "text-fg" : "text-subtle hover:text-fg")}
@@ -218,7 +227,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         {outage && <div className="absolute inset-x-0 -bottom-px h-0.5 bg-bad" />}
       </header>
 
-      <main ref={main} className="[scrollbar-gutter:stable] min-h-0 flex-1 overflow-y-auto">{children}</main>
+      <main ref={main} onScroll={noteScroll} className="[scrollbar-gutter:stable] min-h-0 flex-1 overflow-y-auto">{children}</main>
 
       <Notices />
       <CommandBar />

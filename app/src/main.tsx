@@ -12,6 +12,7 @@ import { AppProvider, useApp } from "./lib/app";
 import { AuthProvider, devToken, firebaseEnabled, setDevToken, signedInAs, useAuth } from "./lib/auth";
 import { apiUrl, findServer, forgetServer, localServer, openRemote, usingLocal } from "./lib/server";
 import { keepFocus } from "./lib/focus";
+import { forgetPlaces } from "./lib/kept";
 import { readySay } from "./lib/say";
 import { cn } from "./lib/utils";
 import Inbox from "./screens/Inbox";
@@ -96,6 +97,7 @@ function Boot() {
   const account = signedInAs();
   useEffect(() => {
     setMe(null); // or the next account would open with this one's boards, and save them as its own
+    forgetPlaces();
     if (!auth.ready || !inside) return;
     let current = true;
     setError(null);

@@ -14,6 +14,7 @@ import { ApiError, isOffline, type EmailSummary, type Lane, type SideView } from
 import { useChoice } from "../lib/access";
 import { useApp } from "../lib/app";
 import { changeEmail, fetchEmail, loadInbox, loadMail, placeOf, syncInbox, takeOut, useDraftState, useInbox, useMail, warmEmail, type EmailChange, type Place } from "../lib/inbox";
+import { useKeptState } from "../lib/kept";
 import { useKeys } from "../lib/keys";
 import { loadPromises } from "../lib/promiseStore";
 import { useReconnect } from "../lib/online";
@@ -46,10 +47,10 @@ export default function Inbox() {
   const [params, setParams] = useSearchParams();
   const emails = useInbox();
   const snoozed = useMail("snoozed");
-  const [place, setPlace] = useState<Place>("urgent");
+  const [place, setPlace] = useKeptState<Place>("inbox:place", "urgent");
   const side = SIDE.includes(place) ? (place as SideView) : null;
   const sideMail = useMail(side ?? "snoozed");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useKeptState("inbox:query", "");
   const { searching, results, error: searchError, again: searchAgain } = useSearch(query);
   const [problem, setProblem] = useState<{ error: Error; retry?: () => void } | null>(null);
   const error = problem?.error ?? null;
@@ -58,7 +59,8 @@ export default function Inbox() {
   // Whether new mail was really looked for. Without that an empty lane says nothing about the founder's mail.
   const [checked, setChecked] = useState(false);
   const [undo, setUndo] = useState<{ text: string; run: () => Promise<void> } | null>(null);
-  const [selectedId, select] = useState<string | null>(() => params.get("id"));
+  // An email that was handled somewhere else meanwhile isn't in its lane any more, and doesn't open again.
+  const [selectedId, select] = useKeptState<string | null>("inbox:open", null, (was) => params.get("id") ?? (side || query || !emails || emails.some((e) => e.id === was) ? was : null));
   const [snoozing, setSnoozing] = useState<string | null>(null);
   const fix = useFix(selectedId);
   const singleKeys = useChoice("singleKeys");

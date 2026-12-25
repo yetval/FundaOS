@@ -7,6 +7,7 @@ import SubTabs from "../components/SubTabs";
 import { Bone, Button, Card, CardTitle, ErrorNote, fieldClass, PageHeader, pickClass } from "../components/ui";
 import { api, isOffline, type Market as MarketData, type MarketItem } from "../lib/api";
 import { useDialogFocus } from "../lib/dialog";
+import { useKeptState } from "../lib/kept";
 import { AI } from "../lib/nav";
 import { useAsync } from "../lib/useAsync";
 import { cn, openExternal } from "../lib/utils";
@@ -55,11 +56,21 @@ export default function Market() {
   const { here, check } = useInstalled();
   const [params, setParams] = useSearchParams();
   const [open, setOpen] = useState<string | null>(null);
-  const [typed, setTyped] = useState("");
-  const [topic, setTopic] = useState("");
-  const [shown, setShown] = useState(PAGE);
-  const [agent, setAgent] = useState("");
-  const kind = params.get("show") === "skills" ? "skills" : "agents";
+  const [typed, setTyped] = useKeptState("market:typed", "");
+  const [topic, setTopic] = useKeptState("market:topic", "");
+  const [shown, setShown] = useKeptState("market:shown", PAGE);
+  const [agent, setAgent] = useKeptState("market:agent", "");
+  const asked = params.get("show");
+  const [last, setLast] = useKeptState<"agents" | "skills">("market:kind", "agents");
+  const kind = asked === "skills" || asked === "agents" ? asked : last;
+  // An address that asks for one of the two shows all of it, whatever was searched before.
+  useEffect(() => {
+    if (asked !== "agents" && asked !== "skills") return;
+    setLast(asked);
+    setTyped("");
+    setTopic("");
+    setAgent("");
+  }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
   const m = useMemo(() => market.data && { ...market.data, agents: market.data.agents.filter((a) => RUNS_HERE.has(a.id)) }, [market.data]);
 
   const everything = useMemo(() => new Map<string, Item>(m ? [...m.agents, ...m.skills].map((i) => [i.id, i]) : []), [m]);
@@ -148,7 +159,8 @@ export default function Market() {
                   role="tab"
                   aria-selected={kind === k}
                   onClick={() => {
-                    setParams(k === "skills" ? { show: "skills" } : {}, { replace: true });
+                    setLast(k);
+                    if (asked) setParams({}, { replace: true });
                     setShown(PAGE);
                   }}
                   className={cn("rounded-lg px-3 py-1.5 text-sm font-medium transition-colors", pickClass(kind === k))}
