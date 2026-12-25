@@ -362,8 +362,8 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
     <div className="mx-auto max-w-3xl px-8 py-7">
       <div className="flex flex-wrap items-start justify-end gap-x-4 gap-y-3">
         <div className="min-w-60 flex-1">
-          <h2 id="email-title" dir="auto" tabIndex={-1} className="text-2xl font-medium tracking-[-0.025em] text-fg outline-none [overflow-wrap:anywhere]">{email.subject || "(no subject)"}</h2>
-          <div className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">
+          <h2 id="email-title" dir="auto" tabIndex={-1} className="selectable text-2xl font-medium tracking-[-0.025em] text-fg outline-none [overflow-wrap:anywhere]">{email.subject || "(no subject)"}</h2>
+          <div className="selectable mt-1 text-sm text-muted [overflow-wrap:anywhere]">
             <bdi>{email.from_name}</bdi> <span className="text-subtle">&lt;{email.from_email}&gt;</span> · {timeAgo(email.received_at)}
           </div>
         </div>
@@ -395,7 +395,7 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
         <dl aria-label="What your other tools know" className="mt-5 flex flex-wrap gap-2">
           {facts.map((f) => (
             <div key={f.kind} className="relative min-w-0 rounded-xl bg-base-3 px-3.5 py-2.5 has-[button:hover]:bg-base-4">
-              <dt className="tabular text-sm font-medium text-fg">
+              <dt className="selectable tabular text-sm font-medium text-fg">
                 {f.url ? (
                   <button onClick={() => void openExternal(f.url!)} title="Opens in your browser" className="after:absolute after:inset-0 after:rounded-xl">
                     {f.value}
@@ -404,7 +404,7 @@ function Detail({ id, aiEnabled, reply = false, snoozing, setSnoozing, onDone, o
                   f.value
                 )}
               </dt>
-              <dd className="max-w-64 truncate text-xs text-subtle" title={f.note}>
+              <dd className="selectable max-w-64 truncate text-xs text-subtle" title={f.note}>
                 {f.note}
               </dd>
             </div>
