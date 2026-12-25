@@ -20,7 +20,7 @@ from ..config import get_settings
 from ..integrations import calendar, github, stripe
 from ..integrations.client import NotConnected, ProviderError, connection_status
 from ..models import Brief, Email, Incident, Monitor, User
-from . import inbox
+from . import inbox, promises
 from .metrics import business_metrics
 from .spending import months_text
 from .uptime import outage
@@ -401,6 +401,14 @@ async def _write(db: AsyncSession, user: User, offset: int, ai: bool) -> Brief:
 
 
 async def still_open(db: AsyncSession, user: User, b: Brief) -> tuple[str, list[dict[str, Any]]]:
+    """The brief as it stands now. It never calls the day quiet while a customer waits to hear about their problem."""
+    headline, items = await _still_open(db, user, b)
+    if any(i["priority"] == "high" for i in items):
+        return headline, items
+    return await promises.waiting_line(db, user) or headline, items
+
+
+async def _still_open(db: AsyncSession, user: User, b: Brief) -> tuple[str, list[dict[str, Any]]]:
     """The brief without mail that was answered, done or snoozed since it was written."""
     ids = {ref for i in b.items if i["kind"] == "email" for ref in i.get("refs") or [i.get("ref_id")] if ref}
     stored = select(Email.id, Email.from_name, Email.from_email, Email.lane).where(Email.user_id == user.id, Email.id.in_(ids))
