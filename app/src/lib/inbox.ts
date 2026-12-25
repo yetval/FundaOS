@@ -1,11 +1,10 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { api, type EmailFull, type EmailSummary, type Lane, type SideView, type Synced } from "./api";
-import { signedInAs } from "./auth";
 import * as cache from "./cache";
 import { withOwn } from "./claims";
 import { createDrafts, withTyped, type Typed } from "./drafts";
+import { place } from "./place";
 import { createReplaced } from "./replaced";
-import { serverName } from "./server";
 
 /* The lists of mail, shared by the top bar, the Home panel and the Inbox. "open" is what still needs the founder. */
 
@@ -121,7 +120,6 @@ export function keepEmail(email: EmailFull) {
   }
 }
 
-export const place = () => `${serverName()}:${signedInAs()}`;
 const FOLLOW_UP = "follow-up:";
 const drafts = createDrafts(
   (key, { text, sources }) => {
@@ -139,6 +137,9 @@ export const isFollowUp = (e: Pick<EmailFull, "promise">) => Boolean(e.promise?.
 
 /** Where the text being written in an email is saved. */
 export const replyKey = (e: Pick<EmailFull, "id" | "promise">) => (isFollowUp(e) ? `${FOLLOW_UP}${e.promise!.id}` : e.id);
+
+/** What isn't settled about the reply that is written there now. */
+export const markOf = (e: Pick<EmailFull, "send" | "promise">) => (isFollowUp(e) ? e.promise!.send : e.send) ?? null;
 
 /** The text being written in an email. A follow-up starts from the reply that never went out, when there is one. */
 export function replyIn(e: EmailFull): Typed {
@@ -164,6 +165,15 @@ export const saveDraft = (id: string, draft: Typed) => drafts.save(id, draft);
 
 /** For a reply that was sent or replaced: what was typed before must not be saved over it. */
 export const dropDraft = (id: string) => drafts.drop(id);
+
+/** The boxes that are open to write in. What was typed there a moment ago isn't saved yet. */
+const boxes = new Set<() => void>();
+export function writesIn(keep: () => void) {
+  boxes.add(keep);
+  return () => void boxes.delete(keep);
+}
+/** Saves what is being typed now, for what needs the newest text. */
+export const keepTyped = () => boxes.forEach((keep) => keep());
 
 /** Waits for a reply that is being saved, whether or not that works. */
 export const settleDraft = (id: string) => drafts.flush(id).catch(() => undefined);

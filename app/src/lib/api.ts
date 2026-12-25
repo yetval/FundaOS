@@ -165,8 +165,10 @@ export interface EmailFull extends EmailSummary {
   reply_to: string | null;
   /** Who else got it, by name. A reply leaves them out. Left out by older servers, like `sending`. */
   cc?: string[];
-  /** A reply is on its way at this moment. */
+  /** The same as `send`, from before it said more. */
   sending?: boolean;
+  /** A reply that isn't settled. Null: none is on its way, and none may have gone out. Left out by servers that don't write that down. */
+  send?: SendMark | null;
   draft: string | null;
   draft_sources: string[];
   /** What was sent after the first reply, oldest first. Left out by older servers, like `promise`. */
@@ -176,6 +178,14 @@ export interface EmailFull extends EmailSummary {
 }
 
 /** A customer who reported a problem and hasn't heard that it is over. */
+/** An email that was given to Gmail and doesn't count as sent yet. See api/app/services/sending.py. */
+export interface SendMark {
+  /** On its way now, given to Gmail without an answer, or out but not written down as sent. */
+  state: "sending" | "unknown" | "went_out";
+  at: string | null;
+  body: string | null;
+}
+
 export interface CustomerPromise {
   id: number;
   fix_email_id: string | null;
@@ -192,6 +202,8 @@ export interface CustomerPromise {
   /** The merged pull request that holds it. Merged isn't live: only the founder says that. */
   pr: { number: number; title: string; url: string } | null;
   told_at: string | null;
+  /** A follow-up that isn't settled, as in EmailFull. */
+  send?: SendMark | null;
   /** The follow-up. Null until there was one. */
   draft: string | null;
   draft_sources: string[];
@@ -593,6 +605,8 @@ export interface InvestorUpdate {
   recipients: string[];
   status: "draft" | "sent";
   sent_at: string | null;
+  /** As in EmailFull. */
+  send?: SendMark | null;
 }
 
 export type Provider = "gmail" | "stripe" | "github" | "mercury" | "calendar";
@@ -702,7 +716,9 @@ export const api = {
   leaveFix: (id: string, holder: string) => request<{ ok: boolean }>("POST", `/fix-claims/${encodeURIComponent(id)}/release`, { holder }),
   joinFix: (id: string, holder: string, email_id: string) => request<{ ok: boolean }>("POST", `/fix-claims/${encodeURIComponent(id)}/customers`, { holder, email_id }),
   /** With `bug`, the email reads like a bug report, and its sender stays on Home until it is fixed. */
-  send: (id: string, body: string, bug = false) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/send`, { body, bug }),
+  send: (id: string, body: string, bug: boolean, again: boolean) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/send`, { body, bug, again }),
+  /** The founder says that a reply nobody could say about went out. */
+  wentOut: (id: string) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/went-out`),
 
   promises: () => request<Promises>("GET", "/promises", undefined, ["promises"]),
   fixNews: (holder: string, email_id: string, news: "started" | "ready" | "undone" | "stopped", commits: string[] = [], files = 0) =>
@@ -712,7 +728,8 @@ export const api = {
   patchPromise: (id: number, patch: { fixed?: boolean; commits?: string[]; files?: number; shipped?: boolean; dropped?: boolean; seen?: true; draft?: string; draft_sources?: string[] }) =>
     request<Promises>("PATCH", `/promises/${id}`, patch),
   draftFollowUp: (id: number, email_id: string, fix?: FixChanges) => request<EmailFull>("POST", `/promises/${id}/draft`, { email_id, fix }),
-  tell: (id: number, email_id: string, body: string) => request<EmailFull>("POST", `/promises/${id}/tell`, { email_id, body }),
+  tell: (id: number, email_id: string, body: string, again: boolean) => request<EmailFull>("POST", `/promises/${id}/tell`, { email_id, body, again }),
+  toldThem: (id: number) => request<Promises>("POST", `/promises/${id}/went-out`),
 
   systems: () => request<{ monitors: Monitor[]; incidents: Incident[] }>("GET", "/systems", undefined, ["monitors", "incidents"]),
   addMonitor: (name: string, url: string) => request<Monitor & { known?: boolean }>("POST", "/systems/monitors", { name, url }),
@@ -783,5 +800,6 @@ export const api = {
     request<InvestorUpdate>("PATCH", `/updates/${id}`, patch),
   /** Only a draft. What was sent stays on record. */
   deleteUpdate: (id: number) => request<{ ok: boolean }>("DELETE", `/updates/${id}`),
-  sendUpdate: (id: number) => request<InvestorUpdate>("POST", `/updates/${id}/send`),
+  sendUpdate: (id: number, again: boolean) => request<InvestorUpdate>("POST", `/updates/${id}/send`, { again }),
+  updateWentOut: (id: number) => request<InvestorUpdate>("POST", `/updates/${id}/went-out`),
 };

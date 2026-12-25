@@ -73,7 +73,17 @@ fn place(saved: Spot, screens: &[Screen]) -> Option<(Spot, usize)> {
   // Saved on a bigger screen, or by a version that allowed less.
   let width = saved.width.min(on.spot.width).max(least_width);
   let height = saved.height.min(on.spot.height).max(least_height);
-  Some((Spot { width, height, ..saved }, at))
+  let x = moved(saved.x, saved.width, width, on.spot.x, on.spot.width);
+  let y = moved(saved.y, saved.height, height, on.spot.y, on.spot.height);
+  Some((Spot { x, y, width, height }, at))
+}
+
+/// Where a side of the window starts, now that it is `length` long. The part that was on the screen can be the part that
+/// was cut off, so a window that got another size goes all the way onto the screen. One that keeps its size stays where the
+/// founder left it, also when it hangs over the edge. When the screen has no room for all of it, it starts at the edge, so
+/// its top left corner is there to take hold of.
+fn moved(start: f64, before: f64, length: f64, edge: f64, room: f64) -> f64 {
+  if length == before && length <= room { start } else { start.min(edge + room - length).max(edge) }
 }
 
 fn read(file: &Path) -> Saved {
@@ -226,6 +236,56 @@ mod tests {
     let size = |s: Spot| place(s, &one).map(|(s, _)| (s.width, s.height)).unwrap();
     assert_eq!(size(at(0.0, 30.0, 400.0, 300.0)), (1024.0, 600.0));
     assert_eq!(size(at(0.0, 30.0, 2400.0, 1300.0)), (1512.0, 982.0));
+  }
+
+  /// How much of the window is on the screen, across and down.
+  fn on_screen(w: Spot, s: Spot) -> (f64, f64) {
+    ((w.x + w.width).min(s.x + s.width) - w.x.max(s.x), (w.y + w.height).min(s.y + s.height) - w.y.max(s.y))
+  }
+
+  #[test]
+  fn a_window_that_has_to_shrink_is_moved_onto_the_screen() {
+    let one = screens(&[LAPTOP]);
+    let opens = |s: Spot| place(s, &one).unwrap().0;
+    // Only the right end of it was on the laptop, and that is the end that goes.
+    assert_eq!(opens(at(-1700.0, 60.0, 1900.0, 900.0)), at(0.0, 60.0, 1512.0, 900.0));
+    assert_eq!(opens(at(-2200.0, 60.0, 2400.0, 900.0)), at(0.0, 60.0, 1512.0, 900.0));
+    assert_eq!(opens(at(300.0, 60.0, 2400.0, 900.0)), at(0.0, 60.0, 1512.0, 900.0));
+    // Taller than the screen. Its place across stays.
+    assert_eq!(opens(at(100.0, 500.0, 1300.0, 1400.0)), at(100.0, 0.0, 1300.0, 982.0));
+    // It has to grow, at the edge.
+    assert_eq!(opens(at(1380.0, 940.0, 400.0, 300.0)), at(488.0, 382.0, 1024.0, 600.0));
+    // Nothing about its size changes, so it hangs over the edge as it was left.
+    let over = at(-900.0, 500.0, 1100.0, 900.0);
+    assert_eq!(opens(over), over);
+    // On a screen that doesn't start at zero.
+    let desk = screens(&[LAPTOP, DESK]);
+    assert_eq!(place(at(-3000.0, -200.0, 2700.0, 1500.0), &desk), Some((at(-2560.0, -300.0, 2560.0, 1440.0), 1)));
+  }
+
+  #[test]
+  fn on_a_screen_smaller_than_the_smallest_window_its_corner_is_there_to_take_hold_of() {
+    let small = at(200.0, 100.0, 800.0, 500.0);
+    let one = screens(&[small]);
+    for saved in [at(-900.0, 300.0, 1300.0, 900.0), at(250.0, 140.0, 1024.0, 600.0), at(850.0, 550.0, 700.0, 400.0)] {
+      assert_eq!(place(saved, &one), Some((at(200.0, 100.0, 1024.0, 600.0), 0)), "{saved:?}");
+    }
+  }
+
+  #[test]
+  fn wherever_it_was_saved_enough_of_it_is_on_a_screen() {
+    let sizes = [300.0, 1024.0, 1100.0, 1512.0, 1900.0, 2600.0, 5000.0];
+    let small = at(1512.0, 100.0, 800.0, 500.0);
+    for spots in [vec![LAPTOP], vec![LAPTOP, DESK], vec![LAPTOP, small]] {
+      let there = screens(&spots);
+      for (x, y) in (-60..60).flat_map(|x| (-20..30).map(move |y| (x as f64 * 100.0, y as f64 * 60.0))) {
+        for (width, height) in sizes.iter().flat_map(|w| sizes.iter().map(move |h| (*w, *h))) {
+          let Some((opens, on)) = place(at(x, y, width, height), &there) else { continue };
+          let (across, down) = on_screen(opens, spots[on]);
+          assert!(across >= HOLD_WIDTH && down >= HOLD_HEIGHT && opens.y >= spots[on].y, "{:?} opens at {opens:?}", (x, y, width, height));
+        }
+      }
+    }
   }
 
   #[test]

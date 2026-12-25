@@ -216,3 +216,158 @@ test("closing the app sends what is held first, or keeps it, and says when one c
   done();
   assert.equal(await all, true);
 });
+
+test("while the founder is asked, nothing goes out, however long that takes, and Cancel gives the whole time to undo", async (t) => {
+  clock(t);
+  const storage = disk();
+  const { box, sent, said } = open(storage, "a");
+  box.send(priya);
+  t.mock.timers.tick(HOLD_MS - 1);
+  box.pause();
+  box.pause(); // asked again meanwhile
+  t.mock.timers.tick(5 * 60_000);
+  await settle();
+  assert.deepEqual([sent, said, box.all()[0].going], [[], ["held"], "held"]);
+  box.resume();
+  t.mock.timers.tick(HOLD_MS - 1);
+  await settle();
+  assert.deepEqual(sent, []);
+  assert.equal(box.undo("1"), true);
+  box.send(priya);
+  t.mock.timers.tick(HOLD_MS);
+  await settle();
+  assert.deepEqual([sent, storage.map.size], [["On it"], 0]);
+});
+
+test("a window that crashes while it asks leaves the reply to the next one, and no other window sends it before", async (t) => {
+  for (const ask of ["with a way to ask", "without one"]) {
+    const storage = disk();
+    clock(t);
+    const gone = new Set<string>();
+    const more = ask === "without one" ? { ifGone: null } : {};
+    const first = open(storage, "a", gone, more);
+    first.box.send(priya);
+    const beside = open(storage, "b", gone, more);
+    await beside.box.restore();
+    first.box.pause();
+    t.mock.timers.tick(20 * 60_000);
+    await settle();
+    assert.deepEqual([beside.sent, beside.said, first.sent, storage.map.size], [[], [], [], 1], ask);
+    // Gone, with its timers.
+    const left = new Map(storage.map);
+    first.box.takeBack();
+    left.forEach((v, k) => storage.map.set(k, v));
+    gone.add("a");
+    const next = open(storage, "c", gone, more);
+    await next.box.restore();
+    t.mock.timers.tick(ask === "without one" ? 4 * 60_000 : 0);
+    await settle();
+    assert.equal([...beside.said, ...next.said].filter((k) => k === "held").length, 1, ask);
+    t.mock.timers.tick(HOLD_MS);
+    await settle();
+    assert.deepEqual([...beside.sent, ...next.sent], ["On it"], ask);
+    t.mock.timers.reset();
+  }
+});
+
+test("a question that was open for long leaves a draft, unless the answer is to send", async (t) => {
+  clock(t);
+  for (const answer of ["cancel", "send"]) {
+    const { box, sent, said } = open(disk(), "a");
+    box.send(priya);
+    box.pause();
+    t.mock.timers.tick(11 * 60_000);
+    if (answer === "send") assert.equal(await box.sendNow(), true);
+    box.resume();
+    t.mock.timers.tick(HOLD_MS * 2);
+    await settle();
+    assert.deepEqual([sent, said.at(-1)], answer === "send" ? [["On it"], "sent"] : [[], "late"]);
+  }
+});
+
+test("taking everything back says so when one is on its way already", async (t) => {
+  clock(t);
+  let done = () => {};
+  const { box, said } = open(disk(), "a", new Set(), { deliver: () => new Promise((r) => (done = r)) });
+  box.send(priya);
+  t.mock.timers.tick(HOLD_MS);
+  box.send({ ...priya, key: "2", text: "Two" });
+  assert.equal(box.takeBack(), false);
+  assert.deepEqual([said.at(-1), box.all().map((o) => o.key)], ["undone", ["1"]]);
+  done();
+  await settle();
+  assert.equal(box.takeBack(), true);
+});
+
+test("each of two windows holds its own reply to one email, and Undo in one leaves the other's", async (t) => {
+  clock(t);
+  const storage = disk();
+  const a = open(storage, "a");
+  const b = open(storage, "b");
+  a.box.send(priya);
+  t.mock.timers.tick(1000);
+  b.box.send({ ...priya, text: "Second" });
+  assert.equal(storage.map.size, 2);
+  assert.equal(b.box.undo("1"), true);
+  t.mock.timers.tick(HOLD_MS);
+  await settle();
+  assert.deepEqual([a.sent, a.said, b.sent, b.said, storage.map.size], [["On it"], ["held", "sending", "sent"], [], ["held", "undone"], 0]);
+});
+
+test("a reply left behind isn't lost to another one to the same email", async (t) => {
+  clock(t);
+  const storage = disk();
+  const gone = new Set<string>();
+  const a = open(storage, "a", gone);
+  a.box.send({ ...priya, text: "Left behind" });
+  const left = new Map(storage.map);
+  a.box.takeBack();
+  left.forEach((v, k) => storage.map.set(k, v));
+  gone.add("a");
+  const b = open(storage, "b", gone);
+  b.box.send(priya);
+  await b.box.restore();
+  await settle();
+  assert.deepEqual(b.box.all().map((o) => o.text), ["On it"]);
+  b.box.undo("1");
+  t.mock.timers.tick(1);
+  await settle();
+  assert.deepEqual([b.box.all().map((o) => o.text), b.said], [["Left behind"], ["held", "undone", "held"]]);
+});
+
+test("what the server knows about a reply the app closed on is told", async (t) => {
+  clock(t);
+  const error = new Error("Not sent");
+  const s = disk();
+  s.setItem(`${OUTBOX_KEY}server:me|1`, JSON.stringify({ ...priya, due: Date.now(), going: "sending", owner: "a", at: "server:me" })); // as an earlier version wrote it
+  const news: unknown[] = [];
+  const w = open(s, "b", new Set(["a"]), { wentOut: async () => ({ kind: "failed", error }), tell: (_, n) => void news.push(n) });
+  await w.box.restore();
+  await settle();
+  assert.deepEqual([news, s.map.size], [[{ kind: "failed", error }], 0]);
+});
+
+test("a reply that waits for its account isn't overwritten by one that is taken over", async (t) => {
+  clock(t);
+  const storage = disk();
+  let where = "server:me";
+  const gone = new Set<string>();
+  const a = open(storage, "a", gone);
+  a.box.send({ ...priya, text: "First" });
+  const left = new Map(storage.map);
+  a.box.takeBack();
+  left.forEach((v, k) => storage.map.set(k, v));
+  const b = open(storage, "b", gone, { place: () => where });
+  b.box.send({ ...priya, text: "Second" });
+  where = "demo:";
+  t.mock.timers.tick(HOLD_MS);
+  await settle();
+  gone.add("a");
+  where = "server:me";
+  await b.box.restore();
+  for (let i = 0; i < 4; i++) {
+    t.mock.timers.tick(HOLD_MS);
+    await settle();
+  }
+  assert.deepEqual([b.sent, storage.map.size], [["First", "Second"], 0]);
+});

@@ -20,6 +20,7 @@ from ..agent.agent import run_agent, system_prompt
 from ..config import get_settings
 from ..integrations import gmail
 from ..models import Email, User, utcnow
+from . import sending
 
 Lane = Literal["urgent", "reply", "fyi"]
 View = Literal["open", "snoozed", "sent", "done"]
@@ -40,6 +41,12 @@ def in_view(view: View):
     if view == "snoozed":
         return and_(Email.status.in_(OPEN), Email.snoozed_until > now)
     return and_(Email.status.in_(OPEN), or_(Email.snoozed_until.is_(None), Email.snoozed_until <= now))
+
+
+def only_opened():
+    """The condition for investor mail that was opened from the raise page before a sync brought it (older_mail.py). It lies
+    with the done mail, but nobody answered it, marked it done or sorted it."""
+    return and_(Email.status == "archived", Email.done_at.is_(None), Email.lane == "fyi", Email.reason.is_(None))
 
 
 def view_order(view: View):
@@ -261,7 +268,8 @@ async def _sync(db: AsyncSession, user: User) -> int:
     """Newest first, back to the last time everything was here. After a break there is more than one batch, and none of it
     may be left behind: a sync that runs out of time goes on where it stopped the next time."""
     started, now = time.monotonic(), utcnow()
-    known = {_gmail_id(i) for i in (await db.execute(select(Email.id).where(Email.user_id == user.id))).scalars()}
+    # Mail that was only opened still counts as new, or having looked at it would keep it out of its lane.
+    known = {_gmail_id(i) for i, opened in await db.execute(select(Email.id, only_opened()).where(Email.user_id == user.id)) if not opened}
     if user.mail_synced_at is None:  # from before this was kept. Written down first, because the newest mail arrives first
         user.mail_synced_at = await _newest(db, user)
     since = user.mail_synced_at
@@ -317,35 +325,50 @@ async def _ids(db: AsyncSession, user: User, news: list[gmail.RawEmail]) -> dict
     return {i: own_id(user, i) if i in taken else i for i in wanted}
 
 
+def as_stored(user: User, r: gmail.RawEmail, stored_id: str, **more: str) -> Email:
+    """An email from Gmail the way it is kept, whether a sync or the founder brought it here."""
+    return Email(
+        id=stored_id,
+        user_id=user.id,
+        thread_id=r.thread_id,
+        message_id_header=r.message_id_header,
+        from_name=r.from_name,
+        from_email=r.from_email,
+        to=r.to,
+        cc=r.cc,
+        reply_to=r.reply_to,
+        subject=r.subject,
+        snippet=r.snippet,
+        body=r.body,
+        received_at=r.received_at,
+        draft_sources=[],
+        **more,
+    )
+
+
 async def _store(db: AsyncSession, user: User, news: list[gmail.RawEmail]) -> int:
-    """Save new mail and sort it, along with any that an earlier sync left unsorted."""
+    """Save new mail and sort it, along with any that an earlier sync left unsorted. Says how much of it wasn't here before."""
     me = (user.email or "").lower()
     fresh: list[Email] = []
+    back: list[Email] = []
     ids = await _ids(db, user, news)
+    opened = {_gmail_id(e.id): e for e in (await db.execute(select(Email).where(Email.user_id == user.id, only_opened()))).scalars()} if news else {}
     for r in news:
         if me and r.from_email == me:
             continue
-        e = Email(
-            id=ids[r.id],
-            user_id=user.id,
-            thread_id=r.thread_id,
-            message_id_header=r.message_id_header,
-            from_name=r.from_name,
-            from_email=r.from_email,
-            to=r.to,
-            cc=r.cc,
-            reply_to=r.reply_to,
-            subject=r.subject,
-            snippet=r.snippet,
-            body=r.body,
-            received_at=r.received_at,
-            status="new",
-            draft_sources=[],
-        )
+        if e := opened.get(r.id) or opened.get(gmail.same_mail(r.id)):
+            e.cc = e.cc or r.cc
+            if await _is_answered(db, e):
+                e.done_at = e.received_at  # settled, and in the same place among the done mail
+            else:
+                e.status, e.lane = "drafted" if e.draft else "new", None
+                back.append(e)
+            continue
+        e = as_stored(user, r, ids[r.id], status="new")
         db.add(e)
         fresh.append(e)
     newest: dict[str, datetime] = {}
-    for e in fresh:
+    for e in [*fresh, *back]:
         if e.thread_id and e.received_at:
             newest[e.thread_id] = max(e.received_at, newest.get(e.thread_id, e.received_at))
     for thread, at in newest.items():  # a new reply brings the snoozed mail in its thread back early
@@ -358,9 +381,9 @@ async def _store(db: AsyncSession, user: User, news: list[gmail.RawEmail]) -> in
     await db.commit()
     # Mail that was saved but never sorted, because an earlier sync stopped halfway.
     unsorted = (
-        await db.execute(select(Email).where(Email.user_id == user.id, Email.lane.is_(None), Email.id.not_in([e.id for e in fresh])).limit(50))
+        await db.execute(select(Email).where(Email.user_id == user.id, Email.lane.is_(None), Email.id.not_in([e.id for e in [*fresh, *back]])).limit(50))
     ).scalars().all()
-    await triage(db, user, [*fresh, *unsorted])
+    await triage(db, user, [*fresh, *back, *unsorted])
     return len(fresh)
 
 
@@ -571,35 +594,41 @@ async def rewrite(user: User, e: Email, text: str, how: str, instruction: str = 
     return result
 
 
-_sending: set[str] = set()
-
-
-class AlreadySent(RuntimeError):
-    pass
-
-
-async def send(db: AsyncSession, user: User, e: Email, body: str, bug: bool = False) -> Email:
-    """Send the reply. With `bug`, the email reads like a bug report, and its sender stays on Home until it is fixed."""
-    from . import promises
-
+async def send(db: AsyncSession, user: User, e: Email, body: str, bug: bool = False, again: bool | None = None) -> Email:
+    """Send the reply. With `bug`, the email reads like a bug report, and its sender stays on Home until it is fixed.
+    With `again`, the founder knows that an earlier try may have gone out."""
     if not e.from_email:
         raise ValueError("This email has no sender address to reply to")
-    if e.id in _sending:
-        raise AlreadySent("This reply is already being sent")
-    _sending.add(e.id)
-    try:
+
+    async def fresh() -> None:
+        await db.refresh(user)
+        await db.refresh(e)
+
+    with sending.only(e, busy="This reply is already being sent"):
         await db.refresh(e)
         if e.status == "sent":
-            raise AlreadySent("Already sent")
-        await deliver(user, e, body)
-        async with promises._locks[user.id]:
-            await db.refresh(e)  # typing may have been saved meanwhile, and what was sent has to win
-            mark_sent(e, body)
-            await _answer_older(db, e)
-            await promises.replied(db, user, e, bug)
-            await db.commit()
-    finally:
-        _sending.discard(e.id)
+            raise sending.AlreadySent("Already sent")
+        sending.may_go(e, again)
+        await sending.through(db, e, {"body": body, "bug": bug}, lambda: deliver(user, e, body), lambda at: _save_sent(db, user, e, body, bug, at), fresh)
+    return e
+
+
+async def _save_sent(db: AsyncSession, user: User, e: Email, body: str, bug: bool, at: datetime) -> None:
+    from . import promises
+
+    async with promises._locks[user.id]:
+        await db.refresh(e)  # typing may have been saved meanwhile, and what was sent has to win
+        mark_sent(e, body, at)
+        await _answer_older(db, e)
+        await promises.replied(db, user, e, bug)
+        await db.commit()
+
+
+async def went_out(db: AsyncSession, user: User, e: Email) -> Email:
+    """The founder found the reply in Sent, or knows from us that it went out."""
+    with sending.only(e, busy="This reply is still being sent"):
+        await db.refresh(e)
+        await sending.settle(e, lambda mark, at: _save_sent(db, user, e, mark["body"], bool(mark.get("bug")), at))
     return e
 
 
@@ -614,20 +643,29 @@ async def deliver(user: User, e: Email, body: str) -> None:
     )
 
 
+async def _is_answered(db: AsyncSession, e: Email) -> bool:
+    """Whether a reply to it, or to a later email in the conversation, went out from here."""
+    if not e.thread_id or not e.received_at:
+        return False
+    q = select(Email.id).where(Email.user_id == e.user_id, Email.thread_id == e.thread_id, Email.status == "sent", Email.received_at >= e.received_at)
+    return (await db.execute(q.limit(1))).first() is not None
+
+
 async def _answer_older(db: AsyncSession, e: Email) -> None:
     """A reply answers the emails before it in the conversation too. They go to Done, and a newer one keeps waiting."""
     if not e.thread_id or not e.received_at:
         return
-    older = select(Email).where(Email.user_id == e.user_id, Email.thread_id == e.thread_id, Email.id != e.id, Email.status.in_(OPEN), Email.received_at <= e.received_at)
+    older = select(Email).where(Email.user_id == e.user_id, Email.thread_id == e.thread_id, Email.id != e.id, or_(Email.status.in_(OPEN), only_opened()), Email.received_at <= e.received_at)
     for o in (await db.execute(older)).scalars():
         o.status, o.done_at, o.snoozed_until = "archived", datetime.now(timezone.utc), None
 
 
-def mark_sent(e: Email, body: str) -> None:
+def mark_sent(e: Email, body: str, at: datetime) -> None:
     e.draft = body
     e.status = "sent"
-    e.sent_at = datetime.now(timezone.utc)
+    e.sent_at = at
     e.snoozed_until = None
+    e.sending = None
 
 
 FIX_BODY_LIMIT = 2500

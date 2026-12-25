@@ -5,7 +5,7 @@ import { count, monthName, shortDay, when } from "../lib/format";
 import { useToday } from "../lib/fresh";
 import { plainError, relinkPart } from "../lib/relink";
 import { settingsLink, type SettingsPart } from "../lib/settings";
-import { textOf } from "../lib/updateDrafts";
+import { textOf, unsettled } from "../lib/updateDrafts";
 import { drafts, useUpdateDraft } from "../lib/updateSaver";
 import { blank, numbersUsed, partsLeft, standing, unfilled } from "../lib/updates";
 import { useAsync } from "../lib/useAsync";
@@ -94,13 +94,14 @@ function Draft({ update, variant, before, now, onOpen }: { update: InvestorUpdat
   const left = unfilled(body).length;
   const { valid, invalid } = parseEmails(to);
   const missing = blank(subject, body) ?? (left ? `${partsLeft(left)}.` : invalid.length ? `Not an email address: ${invalid.join(", ")}.` : valid.length ? null : "Choose who gets it.");
-  const problem = state.sendError?.message ?? (state.conflict ? "It was changed in another window too. Open it to choose which text stays." : state.save === "waiting" ? "Not saved yet. It saves when the server answers." : state.save === "refused" ? `Not saved. ${state.error?.message}` : null);
+  const open = unsettled(update, state);
+  const problem = state.sendError?.message ?? open?.text ?? (state.conflict ? "It was changed in another window too. Open it to choose which text stays." : state.save === "waiting" ? "Not saved yet. It saves when the server answers." : state.save === "refused" ? `Not saved. ${state.error?.message}` : null);
   // Last month's draft stands in the way of this month's update.
   const current = update.period === `${monthName(now)} ${now.getFullYear()}`;
   return (
-    <Card title={`${update.period.replace(` ${now.getFullYear()}`, "")} update`} fact={before ?? "None sent yet"}>
+    <Card title={`${update.period.replace(` ${now.getFullYear()}`, "")} update`} fact={before ?? (open ? undefined : "None sent yet")}>
       <Halves numbers={<Used body={body} update={update} />}>
-        <Said subject={subject}>{state.sending ? null : missing ?? `Ready to send to ${people(valid.length)}.`}</Said>
+        <Said subject={subject}>{state.sending || open ? null : missing ?? `Ready to send to ${people(valid.length)}.`}</Said>
         {problem && !state.sending && (
           <p role="alert" className="-mt-2 mb-4 text-xs text-bad">
             {problem}
@@ -111,7 +112,7 @@ function Draft({ update, variant, before, now, onOpen }: { update: InvestorUpdat
         ) : (
           <div className="flex flex-wrap gap-2">
             <Button data-lead="" variant={variant} onClick={onOpen}>
-              {state.sendError ? "Open it" : missing ? "Finish it" : "Review and send"}
+              {state.sendError || open ? "Open it" : missing ? "Finish it" : "Review and send"}
             </Button>
             {!current && (
               <Button variant="ghost" onClick={() => navigate("/updates?new=1")}>

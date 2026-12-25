@@ -130,10 +130,10 @@ def configure(data_dir: Path, mode: str, token: str) -> None:
     name = (who or {}).get("name") or account_name()
     if mode == "company":
         os.environ.setdefault("DEV_USER_NAME", name)
+        # Also a personal one, or the founder would pass for someone else in their own mail and meetings. That not everyone
+        # at gmail.com is a colleague is known where that matters (services/meetings.py).
         address = (who or {}).get("email", "").strip().lower() or os.environ.get("GMAIL_ADDRESS", "").strip().lower()
-        # Everyone at the founder's domain counts as a colleague, which would be wrong for a personal address.
-        personal = address.endswith(("@gmail.com", "@googlemail.com"))
-        os.environ.setdefault("DEV_USER_EMAIL", "" if personal else address)
+        os.environ.setdefault("DEV_USER_EMAIL", address)
     elif name:
         os.environ.setdefault("DEV_USER_NAME", name)
 

@@ -2,6 +2,8 @@
  * Asks before the app quits, or its page is drawn anew, while something still runs in a terminal. Quitting and opening
  * another company also ask while a reply waits out its time to undo, because it would stay behind. The desktop part
  * (src-tauri/src/quit.rs) decides when. It is on top of everything and apart from React, so it also works when a screen has failed.
+ *
+ * While it asks, no reply goes out by itself, so what it says stays true for as long as it is open.
  */
 
 export type Why = "quit" | "reload" | "go on";
@@ -10,12 +12,6 @@ const WORDS: Record<Why, { title: string; act: string; no: string; yes: string }
   reload: { title: "Reload FundaOS?", act: "Reloading", no: "Don't reload", yes: "Reload" },
   "go on": { title: "Stop the terminal?", act: "This", no: "Keep it running", yes: "Stop it" },
 };
-
-/** What would be lost: how many terminals work, and who the replies that haven't gone out are for. */
-interface Losing {
-  working: number;
-  held: string[];
-}
 
 /** What the question says. */
 export const running = (count: number, why: Why = "quit") =>
@@ -27,74 +23,118 @@ const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join
 export const heldBack = (names: string[]) =>
   names.length === 1 ? `Your reply to ${names[0]} hasn't gone out yet.` : `Your replies to ${list(names)} haven't gone out yet.`;
 
+/** What is said of replies that are past their time to undo. Whether they arrive isn't known yet. */
+export const onTheWay = (names: string[]) =>
+  names.length === 1 ? `Your reply to ${names[0]} is being sent right now.` : `Your replies to ${list(names)} are being sent right now.`;
+
 interface Waiting {
-  /** Who the replies that haven't gone out are for. */
+  /** Who the replies are for that haven't gone out and can be taken back. */
   held: () => string[];
-  /** True once all of them went out. */
+  /** Who the replies are for that are on their way. */
+  going: () => string[];
+  /** Sends what is held, and waits for the rest. True once all of them went out. */
   send: () => Promise<boolean>;
-  /** Keeps them as drafts. */
-  drop: () => void;
+  /** Keeps what is held as drafts. False when one is on its way already. */
+  drop: () => boolean;
+  /** Nothing goes out by itself until `resume`. */
+  pause: () => void;
+  resume: () => void;
 }
 let waiting: Waiting | null = null;
+let follow: (fn: () => void) => () => void = () => () => undefined;
 
 /** Told by what sends replies, so this doesn't need the rest of the app. The desktop part hears of each change, because at quitting time it has to know. */
-export function beforeQuitting(what: Waiting, subscribe: (fn: () => void) => void) {
+export function beforeQuitting(what: Waiting, subscribe: (fn: () => void) => () => void) {
   waiting = what;
+  follow = subscribe;
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
-  const say = () => void import("@tauri-apps/api/core").then(({ invoke }) => invoke("quit_held", { names: what.held() })).catch(() => undefined);
+  const say = () => void import("@tauri-apps/api/core").then(({ invoke }) => invoke("quit_held", { names: [...what.held(), ...what.going()] })).catch(() => undefined);
   subscribe(say);
 }
 
 const BUTTON = "rounded-lg px-3.5 py-2 text-sm font-medium";
 
-let open: HTMLDialogElement | null = null;
+/** Answers the question that is open with no. */
+let close: (() => void) | null = null;
 
-/** One question for everything that would be lost, so nothing is answered without being seen. */
-function ask({ working, held }: Losing, why: Why, answer: (yes: boolean) => void) {
-  open?.remove();
+/**
+ * One question for everything that would be lost, so nothing is answered without being seen. What it says of the replies
+ * is how they are now: one can be past taking back when it opens, and arrive while it is open.
+ */
+function ask(working: number, why: Why, answer: (yes: boolean) => void) {
+  close?.();
+  const replies = why === "reload" ? null : waiting; // they are kept through a reload, and go out after it
+  waiting?.pause();
   const box = document.createElement("dialog");
-  open = box;
   box.className = "m-auto w-[380px] max-w-[92vw] rounded-2xl bg-base-2 p-6 text-fg shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] outline-none backdrop:bg-black/45";
   box.setAttribute("aria-labelledby", "quit-title");
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true"); // Z behind it must not undo anything
   const title = document.createElement("h2");
   title.id = "quit-title";
   title.className = "text-lg font-medium";
-  title.textContent = why !== "go on" ? WORDS[why].title : held.length ? "Before you go on" : working > 1 ? `Stop ${working} terminals?` : WORDS[why].title;
   const text = document.createElement("p");
   text.className = "mt-2 text-sm leading-relaxed text-muted";
-  text.textContent = [...(held.length ? [heldBack(held)] : []), ...(working ? [running(working, why)] : [])].join(" ");
   const buttons = document.createElement("div");
-  buttons.className = "mt-5 flex gap-2";
-  const button = (label: string, look: string, quit: boolean) => {
+  buttons.className = "mt-5 flex flex-wrap gap-2";
+  const button = (label: string, look: string, run: (b: HTMLButtonElement) => void) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = `${BUTTON} ${look}`;
     b.textContent = label;
-    b.onclick = () => done(quit);
+    b.onclick = () => run(b);
     return b;
   };
-  /** Quits once the replies are out. When one couldn't go out, the app stays open, and its notice says why. */
+  let sending = false;
+  /** Goes on once the replies are out. When one couldn't go out, the app stays open, and its notice says why. */
   async function sendFirst(b: HTMLButtonElement) {
-    if (b.disabled) return;
+    if (sending) return;
+    sending = true;
     b.disabled = true;
     b.textContent = "Sending…";
-    const out = await waiting!.send().catch(() => false);
-    if (open === box) done(out);
+    const out = await replies!.send().catch(() => false);
+    if (box.isConnected) done(out);
   }
-  function done(quit: boolean) {
+  function done(yes: boolean) {
+    unfollow();
     box.close();
     box.remove();
-    open = null;
-    answer(quit);
+    close = null;
+    waiting?.resume();
+    answer(yes);
   }
-  const [first, second] = ["bg-fg text-bg hover:opacity-90", "bg-base-3 text-fg hover:bg-base-4"];
-  if (held.length && waiting) {
-    const send = button(`Send and ${why}`, first, false);
-    send.onclick = () => void sendFirst(send);
-    const drop = button("Don't send", second, true);
-    drop.onclick = () => (waiting!.drop(), done(true));
-    buttons.append(send, drop, button("Cancel", "text-muted hover:text-fg", false));
-  } else buttons.append(button(WORDS[why].no, first, false), button(WORDS[why].yes, second, true));
+  let drawn = "";
+  function draw(tooLate = false) {
+    const [held, going] = [replies?.held() ?? [], replies?.going() ?? []];
+    const now = JSON.stringify([held, going]);
+    if (sending || (now === drawn && !tooLate)) return;
+    const again = drawn !== "";
+    drawn = now;
+    const left = held.length + going.length;
+    title.textContent = why !== "go on" ? WORDS[why].title : left || !working ? "Before you go on" : working > 1 ? `Stop ${working} terminals?` : WORDS[why].title;
+    text.textContent = [
+      ...(held.length ? [heldBack(held)] : []),
+      ...(going.length ? [`${tooLate ? "It's too late to take it back. " : ""}${onTheWay(going)}`] : []),
+      ...(working ? [running(working, why)] : []),
+      ...(left || working ? [] : ["Nothing is waiting any more."]),
+    ].join(" ");
+    const [first, second, quiet] = ["bg-fg text-bg hover:opacity-90", "bg-base-3 text-fg hover:bg-base-4", "text-muted hover:text-fg"];
+    const no = () => done(false);
+    const yes = () => done(true);
+    if (left) {
+      const act = why === "quit" ? "Quit" : "Go on";
+      buttons.replaceChildren(
+        button(held.length ? `Send and ${why}` : `${act} once it's sent`, first, (b) => void sendFirst(b)),
+        ...(held.length ? [button("Don't send", second, () => (replies!.drop() ? yes() : draw(true)))] : []),
+        button("Cancel", quiet, no),
+      );
+    } else if (working || why !== "go on") buttons.replaceChildren(button(WORDS[why].no, first, no), button(WORDS[why].yes, second, yes));
+    else buttons.replaceChildren(button("Go on", first, yes), button("Cancel", quiet, no));
+    if (again) buttons.querySelector("button")?.focus();
+  }
+  const unfollow = replies ? follow(() => draw()) : () => undefined;
+  close = () => done(false);
+  draw();
   box.append(title, text, buttons);
   // Escape changes nothing. The screen behind has keys of its own, and must not get any of these.
   box.addEventListener("keydown", (e) => {
@@ -111,6 +151,9 @@ function ask({ working, held }: Losing, why: Why, answer: (yes: boolean) => void
   box.showModal();
 }
 
+/** Whether a reply is held or on its way. */
+const replying = () => Boolean(waiting && (waiting.held().length || waiting.going().length));
+
 const desktop = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 const tell = async (command: string, args?: Record<string, unknown>) => (await import("@tauri-apps/api/core")).invoke<number>(command, args);
 
@@ -121,8 +164,7 @@ const tell = async (command: string, args?: Record<string, unknown>) => (await i
  */
 export async function mayReload(why: Why = "go on"): Promise<boolean> {
   const working = desktop() ? await tell("terminals_working").catch(() => 0) : 0;
-  const held = why === "reload" ? [] : (waiting?.held() ?? []);
-  if ((working || held.length) && !(await new Promise<boolean>((done) => ask({ working, held }, why, done)))) return false;
+  if ((working || (why !== "reload" && replying())) && !(await new Promise<boolean>((done) => ask(working, why, done)))) return false;
   await allowReload();
   return true;
 }
@@ -139,8 +181,10 @@ export function keepsMenu(target: Pick<Element, "closest"> | null, selected: str
 
 if (desktop()) {
   void import("@tauri-apps/api/event").then(({ listen }) => {
-    void listen<Losing>("quit-asked", (e) => ask(e.payload, "quit", (quit) => void tell("quit_answer", { quit })));
-    void listen<number>("reload-asked", (e) => ask({ working: e.payload, held: [] }, "reload", (yes) => void allowReload(yes).then(() => yes && window.location.reload())));
+    const answer = (quit: boolean) => void tell("quit_answer", { quit });
+    // What the desktop part knew of the replies can be a moment old.
+    void listen<{ working: number }>("quit-asked", ({ payload: { working } }) => (working || replying() ? ask(working, "quit", answer) : answer(true)));
+    void listen<number>("reload-asked", (e) => ask(e.payload, "reload", (yes) => void allowReload(yes).then(() => yes && window.location.reload())));
   });
   if (!import.meta.env.DEV)
     window.addEventListener("contextmenu", (e) => {

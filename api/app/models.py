@@ -87,6 +87,7 @@ class Email(Base):
     sent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     done_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     snoozed_until: Mapped[datetime | None] = mapped_column(UtcDateTime)  # in the past: back from snooze
+    sending: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))  # {"at", "body", "bug"}: a reply that Gmail was given, until that is settled. See services/sending.py
 
 
 class Promise(Base):
@@ -112,6 +113,7 @@ class Promise(Base):
     draft_sources: Mapped[list[str] | None] = mapped_column(JSON)
     told_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     told_email_id: Mapped[str | None] = mapped_column(String(128))
+    sending: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))  # {"at", "body", "email_id"}: the follow-up, as in Email
     seen_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # Home has said that the customer was told
     dropped_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
@@ -197,6 +199,7 @@ class InvestorUpdate(Base):
     recipients: Mapped[list[str]] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(16), default="draft")  # draft | sent
     sent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    sending: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))  # {"at", "subject", "body", "recipients"}, as in Email
 
 
 class Credential(Base):

@@ -1,4 +1,6 @@
 import { api, ApiError, type CustomerPromise, type FixClaim } from "./api";
+import { place } from "./place";
+import { createRecords } from "./records";
 import { apiUrl, usingLocal } from "./server";
 
 /*
@@ -7,7 +9,6 @@ import { apiUrl, usingLocal } from "./server";
  */
 
 const HOLDER = "fundaos.computer";
-const OWN = "fundaos.claims";
 const NAME = "fundaos.fixName";
 
 export function holder(): string {
@@ -20,22 +21,12 @@ export function holder(): string {
 }
 
 /** The claims this computer took, by the email each was for. */
-function own(): Record<string, string> {
-  try {
-    return JSON.parse(localStorage.getItem(OWN) ?? "{}") as Record<string, string>;
-  } catch {
-    return {};
-  }
-}
-const keep = (claims: Record<string, string>) => localStorage.setItem(OWN, JSON.stringify(claims));
-export const claimOf = (emailId: string): string | null => own()[emailId] ?? null;
-export function forgetClaim(emailId: string) {
-  const { [emailId]: _, ...rest } = own();
-  keep(rest);
-}
+export const ownClaims = createRecords<string>("fundaos.claims", () => localStorage, place);
+export const claimOf = ownClaims.get;
+export const forgetClaim = (emailId: string) => ownClaims.put(emailId, null);
 
 /** The server doesn't say whose the other claims are, only their names. */
-export const withOwn = <T extends CustomerPromise | null | undefined>(p: T): T => (p?.claim ? { ...p, claim: { ...p.claim, mine: Object.values(own()).includes(p.claim.id) } } : p);
+export const withOwn = <T extends CustomerPromise | null | undefined>(p: T): T => (p?.claim ? { ...p, claim: { ...p.claim, mine: Object.values(ownClaims.all()).includes(p.claim.id) } } : p);
 
 const loopback = () => /^https?:\/\/(localhost|127(\.\d+){3}|\[::1\])(:|\/|$)/.test(apiUrl());
 /** Others can only see a name on a server they share. There it is asked for once. */
@@ -65,7 +56,7 @@ export interface Asked {
 export async function take(emailId: string, { issue, insteadOf }: Asked = {}): Promise<void> {
   try {
     const { claim } = await api.takeFix({ email_id: emailId, holder: holder(), who: who(), issue: issue && { repo: issue.repo, number: issue.number }, instead_of: insteadOf });
-    keep({ ...own(), [emailId]: claim.id });
+    ownClaims.put(emailId, claim.id);
   } catch (e) {
     if (e instanceof ApiError && e.claim) throw new Held(e.claim);
     if (e instanceof ApiError && e.status === 404 && e.message === "Not Found") return; // a server from before claims

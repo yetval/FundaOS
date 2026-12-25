@@ -26,7 +26,7 @@ from typing import Any, TypeVar
 import httpx
 
 from ..config import get_settings
-from .client import ProviderError, Rejected, Unreachable, unreachable
+from .client import MayHaveGone, ProviderError, Rejected, Unreachable, unreachable
 from .gmail import MOST_LISTED, WIRE, Batch, RawEmail, _strip_html, decode_text, is_known, recent_query, reply_address, sender_of, without_text
 
 IMAP = ("imap.gmail.com", 993)
@@ -409,7 +409,7 @@ async def send(acct: Account, name: str, msg: EmailMessage, to: list[str]) -> di
             if not smtp.handed_over:
                 raise unreachable("Gmail") from None
             if not await _arrived(acct, message_id):
-                raise ProviderError(UNKNOWN) from None
+                raise MayHaveGone(UNKNOWN) from None
         finally:
             smtp.close()
         _SENT[message_id] = None

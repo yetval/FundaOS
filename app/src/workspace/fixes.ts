@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
-import { api, type FixChanges } from "../lib/api";
+import { api, type FixChanges, type FixClaim } from "../lib/api";
 import * as cache from "../lib/cache";
 import { claimOf, forgetClaim, Held, holder, leave, lostTo, take } from "../lib/claims";
 import { notify } from "../lib/notices";
@@ -8,7 +8,7 @@ import { loadPromises, peekPromises, sendFixNews, stillFixed } from "../lib/prom
 import { clock } from "../lib/utils";
 import { agentPulse, type Pulse } from "./agentPulse";
 import { isDesktop } from "./catalog";
-import { changedBy, endFix, fixFor, theFix } from "./fixRecord";
+import { changedBy, endFix, fixFor, sayFixed, theFix } from "./fixRecord";
 import * as terminals from "./terminals";
 
 /*
@@ -75,6 +75,7 @@ export async function startAgain(emailId: string) {
   const fix = open.get(emailId);
   if (!fix) return;
   await terminals.reset(fixTerminal(emailId));
+  sayFixed(emailId, undefined); // it wasn't after all, so once this one is done they are asked again
   openFix(emailId, { ...fix, config: { ...fix.config, autostart: true } });
 }
 
@@ -155,11 +156,13 @@ export const changedWords = (seen: FixSeen) => (seen === "changed" ? "Files chan
 
 export const useFixesSeen = (): ReadonlyMap<string, FixSeen> => useSyncExternalStore(subscribe, () => seen);
 
-function lose(emailId: string, { who, started_at }: { who: string; started_at: string }) {
+function lose(emailId: string, { who, started_at, mine }: FixClaim) {
   if (lost.has(emailId)) return;
   lost.add(emailId);
   forgetClaim(emailId);
   see(emailId, null);
+  // The founder started it again from a newer email in the conversation. That one tells the news from now on.
+  if (mine) return;
   void loadPromises(true).catch(() => undefined); // so it says who is on it now
   const cwd = fixFor(emailId)?.cwd ?? open.get(emailId)?.config.cwd;
   notify({ key: `fix:${emailId}`, text: `${who} took this fix over at ${clock(started_at)}.${cwd ? ` Your changes are still in ${String(cwd)}.` : ""}`, tone: "bad", action: { label: "View", to: `/inbox?id=${encodeURIComponent(emailId)}` } });

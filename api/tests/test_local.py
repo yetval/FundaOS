@@ -68,3 +68,10 @@ def test_reads_gmail_and_calendar_values_exactly(tmp_path):
     )
     out = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=API, capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(API)})
     assert out.stdout.split() == [url, "abcdefghijklmnop", "ada@lumenlabs.dev"], out.stderr
+
+
+def test_a_personal_gmail_address_is_the_founders_own_too(tmp_path):
+    (tmp_path / "keys.env").write_text("GMAIL_ADDRESS=Ada@gmail.com\nGMAIL_APP_PASSWORD=abcdefghijklmnop\n")
+    process, http = start(tmp_path, "company")
+    assert http.get("/me").json()["email"] == "ada@gmail.com"
+    quit_app(process)

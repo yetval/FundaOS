@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import current_user
 from ..db import get_db
 from ..models import Email, Promise, User
-from ..services import claims, inbox, promises
+from ..services import claims, inbox, promises, sending
 from ..trouble import Body, Id
 from .inbox import _get as get_email
 from .inbox import email_full, email_out, promise_out
@@ -112,6 +112,7 @@ async def draft(promise_id: Id, req: FollowUpDraft, user: User = Depends(current
 class FollowUp(Body):
     email_id: str = Field(max_length=128)
     body: str = Field(max_length=20000, pattern=r"\S")
+    again: bool | None = None  # see may_go in services/sending.py
 
 
 @router.post("/{promise_id}/tell")
@@ -120,9 +121,20 @@ async def tell(promise_id: Id, req: FollowUp, user: User = Depends(current_user)
     p = await _get(db, user, promise_id)
     e = await _mail(db, user, p, req.email_id)
     try:
-        await promises.tell(db, user, p, e, req.body)
+        await promises.tell(db, user, p, e, req.body, req.again)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except inbox.AlreadySent as exc:
+    except sending.AlreadySent as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return await email_full(db, e)
+
+
+@router.post("/{promise_id}/went-out")
+async def went_out(promise_id: Id, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """The founder says that a follow-up nobody could say about went out."""
+    p = await _get(db, user, promise_id)
+    try:
+        await promises.went_out(db, p)
+    except (sending.AlreadySent, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return await _listed(db, user)

@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..integrations import github
 from ..integrations.client import NotConnected, ProviderError
 from ..models import Email, FixClaim, Promise, User
-from . import claims, inbox
+from . import claims, inbox, sending
 from .meetings import keywords
 
 # Two windows can report the same start at once.
@@ -192,37 +192,50 @@ def _same(a: str | None, b: str) -> bool:
     return " ".join((a or "").split()) == " ".join(b.split())
 
 
-async def tell(db: AsyncSession, user: User, p: Promise, e: Email, body: str) -> None:
-    """Send the follow-up, in the same conversation. The first reply stays as it was."""
+async def tell(db: AsyncSession, user: User, p: Promise, e: Email, body: str, again: bool | None = None) -> None:
+    """Send the follow-up, in the same conversation. The first reply stays as it was. `again` as in inbox.send."""
     if not e.from_email:
         raise ValueError("This email has no sender address to reply to")
-    keys = {e.id, f"promise-{p.id}"}
-    if keys & inbox._sending:
-        raise inbox.AlreadySent("This reply is already being sent")
-    inbox._sending.update(keys)
-    try:
+
+    async def fresh() -> None:
+        for row in (user, p, e):
+            await db.refresh(row)
+
+    with sending.only(p, e, busy="This reply is already being sent"):
         await db.refresh(p)
         await db.refresh(e)
         if p.told_at:
-            raise inbox.AlreadySent("Already sent")
+            raise sending.AlreadySent("Already sent")
         if p.dropped_at or not p.shipped_at:
             raise ValueError("This was changed in another window. Open the email again.")
+        sending.may_go(p, again)
         # Gmail tells two emails apart by what they say, so this one would pass for the first and never go out.
         if e.status == "sent" and any(_same(text, body) for text in [e.draft, *(f["body"] for f in await follow_ups(db, e))]):
             raise ValueError("Not sent. It says the same as the reply you already sent.")
-        await inbox.deliver(user, e, body)
+        await sending.through(db, p, {"body": body, "email_id": e.id}, lambda: inbox.deliver(user, e, body), lambda at: _save_told(db, p, e, body, at), fresh)
+
+
+async def _save_told(db: AsyncSession, p: Promise, e: Email, body: str, at: datetime) -> None:
+    await db.refresh(p)
+    await db.refresh(e)
+    p.told_at, p.told_email_id, p.sending = at, e.id, None
+    await claims.settle(db, p)
+    if e.status == "sent":
+        p.draft = body
+    else:
+        inbox.mark_sent(e, body, at)
+        p.draft = None
+    await db.commit()
+
+
+async def went_out(db: AsyncSession, p: Promise) -> None:
+    """The founder found the follow-up in Sent, or knows from us that it went out."""
+    with sending.only(p, busy="This reply is still being sent"):
         await db.refresh(p)
-        await db.refresh(e)
-        p.told_at, p.told_email_id = _now(), e.id
-        await claims.settle(db, p)
-        if e.status == "sent":
-            p.draft = body
-        else:
-            inbox.mark_sent(e, body)
-            p.draft = None
-        await db.commit()
-    finally:
-        inbox._sending.difference_update(keys)
+        e = await db.get(Email, (p.sending or {}).get("email_id") or p.email_id)
+        if e is None:
+            raise ValueError("The email it answers is gone")
+        await sending.settle(p, lambda mark, at: _save_told(db, p, e, mark["body"], at))
 
 
 async def follow_ups(db: AsyncSession, e: Email) -> list[dict[str, Any]]:
@@ -248,6 +261,8 @@ async def waiting_line(db: AsyncSession, user: User) -> str | None:
         return f"{len(people)} customers are still waiting on a fix."
     name = next(iter(people.values()))
     if all(p.shipped_at for p, _ in left):
+        if any(sending.state(p) for p, _ in left):
+            return f"{name} may not have heard that it's fixed."
         return f"{name} hasn't heard that it's fixed."
     return f"{name} is still waiting on {'a fix' if len(left) == 1 else f'{len(left)} fixes'}."
 

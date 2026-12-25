@@ -14,7 +14,7 @@ import { settingsLink } from "../lib/settings";
 import { useReconnect } from "../lib/online";
 import type { Plan } from "../lib/runway";
 import { loadPlan } from "../lib/runwayPlan";
-import { textOf, type Typed } from "../lib/updateDrafts";
+import { textOf, unsettled, type Typed } from "../lib/updateDrafts";
 import { drafts, dropUpdate, putUpdate, useUpdateDraft } from "../lib/updateSaver";
 import { blank, cashLines, hasCash, nextPart, numbersMissing, numbersUsed, partsLeft, suggested, undecided, unfilled, withCash, withoutCash, type UpdateFacts } from "../lib/updates";
 import { useAsync } from "../lib/useAsync";
@@ -164,6 +164,9 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
   const [confirming, setConfirming] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const sent = update.status === "sent";
+  // An earlier try that isn't settled.
+  const open = unsettled(update, draft);
+  const locked = sent || draft.sending || draft.writing || open?.how === "not_saved";
   const { valid: list, invalid } = parseEmails(to);
   const left = sent ? [] : unfilled(body);
   const empty = sent ? null : blank(subject, body);
@@ -174,7 +177,7 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
   const missing = sent ? [] : numbersMissing(facts, cashIn);
   const cash = sent ? null : cashLines(facts, plan, new Date(update.created_at));
   const heldBack = facts.held_back ?? [];
-  const offers = sent ? [] : suggested(investors, list);
+  const offers = locked ? [] : suggested(investors, list);
   const deciding = sent ? [] : undecided(investors, list);
   const type = (change: Partial<Typed>) => drafts.type(update, change);
   /** Saves when a field is left. Nothing happens when nothing changed. */
@@ -253,7 +256,8 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
       setDeleting(e as Error);
     }
   }
-  const problem = draft.sendError?.message ?? (draft.save === "waiting" ? "Not saved yet. It saves when the server answers." : draft.save === "refused" ? `Not saved. ${draft.error?.message}` : null);
+  const notSent = draft.sendError?.message;
+  const problem = (notSent && open && notSent !== open.text ? `${notSent} ${open.text}` : notSent ?? open?.text) ?? (draft.save === "waiting" ? "Not saved yet. It saves when the server answers." : draft.save === "refused" ? `Not saved. ${draft.error?.message}` : null);
   const id = (name: string) => `update-${update.id}-${name}`;
   const label = "mb-1.5 block text-xs font-medium text-subtle";
   const leftOut = heldBack.length > 0 && (
@@ -300,7 +304,7 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
                   <input
                     type="checkbox"
                     checked={cashIn}
-                    disabled={draft.sending}
+                    disabled={locked}
                     onChange={(e) => {
                       type({ body: e.target.checked ? withCash(body, cash) : withoutCash(body) });
                       leave();
@@ -331,7 +335,7 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
         value={subject}
         onChange={(e) => type({ subject: e.target.value })}
         onBlur={leave}
-        disabled={sent || draft.sending}
+        disabled={locked}
         className={cn(fieldClass, "text-lg font-medium")}
       />
       <label htmlFor={id("to")} className={cn(label, "mt-5")}>
@@ -344,7 +348,7 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
         value={to}
         onChange={(e) => type({ to: e.target.value })}
         onBlur={leave}
-        disabled={sent || draft.sending}
+        disabled={locked}
         placeholder="dana@fund.vc, alex@angel.com"
         className={fieldClass}
       />
@@ -380,7 +384,7 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
           leave();
         }}
         aria-describedby={left.length ? id("keys") : undefined}
-        disabled={sent || draft.sending}
+        disabled={locked}
         rows={18}
         // The box is as wide as the card, and a line in it is never longer than 720px.
         className={cn(areaClass, "min-h-48 resize-none py-3 pr-[max(12px,calc(100%-732px))] text-base leading-[26px] [field-sizing:content]")}
@@ -388,11 +392,11 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
       {/* Stays in view at the bottom of the window, however long the text is. */}
       <div className="sticky bottom-0 -mx-6 -mb-5 rounded-b-2xl bg-base-2 px-6 pb-5 pt-4">
         <ErrorNote error={deleting instanceof Error ? deleting : null} className="mb-3" />
-        <ErrorNote error={problem} action={fix ? { label: fix.label, run: () => navigate(settingsLink(fix.part)) } : draft.sendError ? undefined : draft.conflict ? { label: "Keep mine", run: () => void drafts.save(update.id, true) } : { label: "Try now", run: leave }} className="mb-3" />
+        <ErrorNote error={problem} action={fix ? { label: fix.label, run: () => navigate(settingsLink(fix.part)) } : draft.sendError || open ? undefined : draft.conflict ? { label: "Keep mine", run: () => void drafts.save(update.id, true) } : { label: "Try now", run: leave }} className="mb-3" />
         {/* Everyone it goes to, however many there are, and the buttons stay in the window. */}
         {confirming && (
           <p className="selectable mb-3 max-h-24 max-w-[720px] overflow-y-auto text-sm text-muted [overflow-wrap:anywhere]">
-            Send “{subject.trim()}” to {list.join(", ")}?
+            Send “{subject.trim()}” {open && "again "}to {list.join(", ")}?
           </p>
         )}
         <div className="flex items-center gap-3">
@@ -412,21 +416,32 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
           ) : confirming ? (
             <>
               <Button autoFocus onClick={cancel} onKeyDown={(e) => e.key === "Escape" && cancel()}>Cancel</Button>
-              <Button variant="primary" onClick={() => (setConfirming(false), void drafts.send(update.id, demo))} onKeyDown={(e) => e.key === "Escape" && cancel()} disabled={!ready}>
+              <Button variant="primary" onClick={() => (setConfirming(false), void drafts.send(update.id, demo, Boolean(open)))} onKeyDown={(e) => e.key === "Escape" && cancel()} disabled={!ready}>
                 <Send className="h-4 w-4" /> Yes, send
               </Button>
             </>
-          ) : (
-            <Button ref={sendButton} variant="primary" onClick={() => setConfirming(true)} disabled={!ready}>
-              <Send className="h-4 w-4" /> Send update
+          ) : open?.how === "not_saved" ? (
+            <Button ref={sendButton} variant="primary" onClick={() => void drafts.wentOut(update.id)} loading={draft.writing}>
+              Write it down
             </Button>
+          ) : (
+            <>
+              <Button ref={sendButton} variant="primary" onClick={() => setConfirming(true)} disabled={!ready || draft.writing}>
+                <Send className="h-4 w-4" /> {open ? "Send again" : "Send update"}
+              </Button>
+              {open && (
+                <Button onClick={() => void drafts.wentOut(update.id)} loading={draft.writing}>
+                  It went out
+                </Button>
+              )}
+            </>
           )}
           {!draft.sending && !confirming && (
             <Button variant="ghost" onClick={() => void navigator.clipboard.writeText(`${subject}\n\n${body}`).then(() => setCopied(true))} onBlur={() => setCopied(false)}>
               {copied ? "Copied" : "Copy"}
             </Button>
           )}
-          {!sent && !draft.sending && !confirming && (
+          {!locked && !confirming && (
             // Pressed with the mouse, Safari's engine takes the focus away first, which would take the question back.
             <Button variant="ghost" onMouseDown={(e) => e.preventDefault()} loading={deleting === "busy"} onClick={() => (deleting === "asking" ? void remove() : setDeleting("asking"))} onBlur={() => deleting === "asking" && setDeleting(null)}>
               {deleting === "asking" ? "Delete for good?" : "Delete draft"}

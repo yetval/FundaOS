@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 
 from ..config import get_settings
-from .client import ProviderClient, ProviderError, Rejected, client_or_pasted, get_client, unreachable
+from .client import MayHaveGone, ProviderClient, ProviderError, Rejected, client_or_pasted, get_client, unreachable
 
 API = "/gmail/v1/users/me"
 
@@ -145,6 +145,14 @@ def reply_address(header: str | None, sender: str) -> str | None:
         return None
     found = list(dict.fromkeys(found))
     return found[0] if len(found) == 1 and len(found[0]) <= 320 and found[0].lower() != sender.lower() else None
+
+
+def mailbox(address: str | None) -> str:
+    """An address the way Gmail tells mailboxes apart, so a.da+x@googlemail.com is ada@gmail.com. Only for comparing."""
+    name, _, domain = (address or "").strip().lower().rpartition("@")
+    if domain not in ("gmail.com", "googlemail.com"):
+        return f"{name}@{domain}" if name else ""
+    return f"{name.partition('+')[0].replace('.', '')}@gmail.com"
 
 
 def parse_message(msg: dict[str, Any]) -> RawEmail:
@@ -365,7 +373,7 @@ async def _send_api(client: ProviderClient, msg: EmailMessage, to: list[str], th
             with suppress(ProviderError, httpx.HTTPError):
                 if await _in_sent(client, mark, thread_id):
                     return {"id": mark}
-        raise ProviderError(gmail_imap.UNKNOWN)
+        raise MayHaveGone(gmail_imap.UNKNOWN)
 
 
 async def _send_pasted(user_id: str, msg: EmailMessage, to: list[str]) -> dict[str, Any]:
