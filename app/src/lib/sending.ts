@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { api, ApiError, type EmailFull } from "./api";
 import { NOT_SAVED, sendProblem } from "./drafts";
-import { dropDraft, fetchEmail, keepEmail, peekEmail, refreshMail, replaced, setAway, takeOut } from "./inbox";
+import { dropDraft, fetchEmail, keepEmail, keepTyped, markOf, peekEmail, refreshMail, replaced, replyIn, replyKey, setAway, takeOut } from "./inbox";
 import { dismiss, notify } from "./notices";
 import { onBack } from "./online";
 import { createOutbox, type Going, type News, type Outgoing } from "./outbox";
@@ -119,6 +119,20 @@ export async function wentOut({ key, email, promiseId }: Pick<Outgoing, "key" | 
   refreshMail();
 }
 
+/** Sends a reply that didn't go out once more, unless the founder changed it since. Then they read it first. */
+async function sendAgain(o: Outgoing) {
+  const key = `reply:${o.key}`;
+  notify({ key, text: `Sending to ${o.name}`, tone: "wait" });
+  keepTyped();
+  const now = await fetchEmail(o.email.id).catch(() => null);
+  if (outbox.all().some((e) => e.key === o.key)) return;
+  const answered = now && o.promiseId === null && now.status === "sent";
+  if (now && !answered && !markOf(now) && replyKey(now) === o.key && replyIn(now).text === o.text) return void outbox.send(o);
+  const link = `/inbox?id=${encodeURIComponent(o.email.id)}`;
+  if (answered) return notify({ key, text: `${o.name} has a reply already, so this one wasn't sent.`, tone: "bad", action: { label: "View", to: link } });
+  notify({ key, text: now ? `Your reply to ${o.name} was changed since, so it wasn't sent. Read it, then press Send.` : `Your reply to ${o.name} wasn't sent. It's still a draft.`, tone: "bad", action: { label: "Open reply", to: `${link}&reply=1` } });
+}
+
 const putBack = new Map<string, () => void>();
 
 function tell(o: Outgoing, news: News) {
@@ -148,7 +162,7 @@ function tell(o: Outgoing, news: News) {
     const { error } = news;
     if (!(error instanceof Ended)) return notify({ key, text: sendProblem(error, o.name), tone: "bad", action: open });
     if (error.how === "other") return notify({ key, text: `An earlier reply to ${o.name} had already gone out, so this one wasn't sent.`, tone: "bad", action: { label: "View", to: link } });
-    if (error.how === "no") return notify({ key, text: `Your reply to ${o.name} wasn't sent. It's still a draft.`, tone: "bad", action: { label: "Send now", run: () => void outbox.send(o) } });
+    if (error.how === "no") return notify({ key, text: `Your reply to ${o.name} wasn't sent. It's still a draft.`, tone: "bad", action: { label: "Send now", run: () => void sendAgain(o) } });
     if (error.how === "not_saved") {
       const write = () => void wentOut(o).then(sent, () => tell(o, news));
       return notify({ key, text: `Your reply to ${o.name} ${NOT_SAVED}`, tone: "bad", action: { label: "Write it down", run: write } });

@@ -166,6 +166,15 @@ export const saveDraft = (id: string, draft: Typed) => drafts.save(id, draft);
 /** For a reply that was sent or replaced: what was typed before must not be saved over it. */
 export const dropDraft = (id: string) => drafts.drop(id);
 
+/** The boxes that are open to write in. What was typed there a moment ago isn't saved yet. */
+const boxes = new Set<() => void>();
+export function writesIn(keep: () => void) {
+  boxes.add(keep);
+  return () => void boxes.delete(keep);
+}
+/** Saves what is being typed now, for what needs the newest text. */
+export const keepTyped = () => boxes.forEach((keep) => keep());
+
 /** Waits for a reply that is being saved, whether or not that works. */
 export const settleDraft = (id: string) => drafts.flush(id).catch(() => undefined);
 

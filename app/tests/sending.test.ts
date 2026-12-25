@@ -25,6 +25,7 @@ globalThis.fetch = (async (url: string, init?: { method?: string; body?: string 
 loadsTheApp();
 const { sendReply } = await import("../src/lib/sending.ts");
 const { current, dismiss } = await import("../src/lib/notices.ts");
+const { saveDraft, writesIn } = await import("../src/lib/inbox.ts");
 
 const settle = async () => {
   for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r));
@@ -83,6 +84,20 @@ test("when nothing was on its way, it says so after a second look, and Send now 
   await after(9000);
   assert.deepEqual(sends().map((s) => s.body), ["Yes, we do", "Yes, we do"]);
   assert.equal(notice()!.text, "Reply sent to Jordan Kim");
+});
+
+test("Send now never sends a text that was changed since", async () => {
+  server.onSend = drops;
+  sendReply(reply);
+  await after(21_000);
+  const close = writesIn(() => void saveDraft("e1", { text: "Yes, from Monday", sources: [] }).catch(() => undefined)); // still being typed
+  server.email.draft = "Yes, from Monday";
+  notice()!.action!.run!();
+  await after(10_000);
+  close();
+  assert.equal(sends().length, 1);
+  assert.match(notice()!.text, /was changed since, so it wasn't sent/);
+  assert.equal(notice()!.action!.to, "/inbox?id=e1&reply=1");
 });
 
 test("an error of the server's own is looked into, and not called a failure", async () => {

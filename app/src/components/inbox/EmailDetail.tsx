@@ -5,7 +5,7 @@ import { useApp } from "../../lib/app";
 import { useKnown } from "../../lib/known";
 import { factsFor, looksLikeBug, reportsBug } from "../../lib/day";
 import { autosaveIn, draftLabels, NOT_SAVED, sourcesAfter } from "../../lib/drafts";
-import { dropDraft, fetchEmail, isFollowUp, keepEmail, markOf, peekEmail, placeOf, replaced, replyIn, replyKey, saveDraft, settleDraft, useDraftState, useKept, withReply, type Place } from "../../lib/inbox";
+import { dropDraft, fetchEmail, isFollowUp, keepEmail, markOf, peekEmail, placeOf, replaced, replyIn, replyKey, saveDraft, settleDraft, useDraftState, useKept, withReply, writesIn, type Place } from "../../lib/inbox";
 import { isTyping } from "../../lib/keys";
 import { useReconnect } from "../../lib/online";
 import { firstName } from "../../lib/promises";
@@ -149,7 +149,11 @@ function Detail({ id, aiEnabled, reply = false, fixing, snoozing, setSnoozing, o
   }, [draft, keep]);
   useEffect(() => {
     window.addEventListener("pagehide", keep);
-    return () => window.removeEventListener("pagehide", keep);
+    const done = writesIn(keep);
+    return () => {
+      window.removeEventListener("pagehide", keep);
+      done();
+    };
   }, [keep]);
 
   const mounted = useRef(true);
