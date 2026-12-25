@@ -21,14 +21,20 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | Marketplace | 21 AI agents for your terminal and over 300 skills, with the ones that fit your role and your linked apps first. Adding one installs it, in a terminal you can see | Your computer |
 | 20 apps to link | Pick them as tiles in setup or Settings, then sign in or paste a key. Agents read from them to answer questions | See below |
 | Meeting prep | Today's meetings, each with who they are (investor, customer), their open emails, their Stripe plan and related PRs. One click for an AI briefing | Google Calendar, Gmail, Stripe, GitHub |
-| Email to fix | On a bug report, "Fix with AI" opens a coding agent beside the email, in the folder you pick, with the report, the customer, and related PRs and issues as context. It says so when a teammate may already be on it. Works with Claude Code, Codex, GitHub Copilot CLI, Gemini CLI, Qwen Code and Mistral Vibe, each started in the mode that asks you before it changes something. When the fix is done, "Reply with the fix" drafts the answer to the customer from what changed | Gmail, Stripe, GitHub, your computer |
-| Promises kept | Whoever reported a bug stays on Home after your first reply, with one next step: the fix, "Shipped?", then "Tell Priya", which drafts the news in the same thread. A merged pull request only counts when it clearly holds the fix | Gmail, Stripe, GitHub, your computer |
+| Email to fix | On a bug report, "Fix with AI" opens a coding agent beside the email, in the folder you pick, with the report, the customer, and related PRs and issues as context. It asks which open issue it is, says who is assigned and which pull requests are open, and stops you when someone else is already fixing it. Works with Claude Code, Codex, GitHub Copilot CLI, Gemini CLI, Qwen Code and Mistral Vibe, each started in the mode that asks you before it changes something. When you say it is fixed, "Reply with the fix" drafts the answer to the customer from what changed | Gmail, Stripe, GitHub, your computer |
+| Promises kept | Whoever reported a bug stays on Home after your first reply, with one next step: the fix, "Is it fixed?", "Shipped?", then "Tell Priya", which drafts the news in the same thread. The app sees that files changed, or that a pull request was merged. Whether it works and whether it is live is for you to say | Gmail, Stripe, GitHub, your computer |
 | Systems | Uptime checks every minute, incidents explained in plain English | Your website URL |
 | Investor update | Drafts the monthly update from real data and sends it to your list | Stripe, GitHub, Gmail |
 
 Trust rule: nothing leaves the app (an email, an update, a post) without one human click.
 
-"Fix with AI" hands text a customer wrote to a coding agent on your computer. The report is labelled as data and edits and commands that could change something need your approval, which lowers the risk of a malicious email but does not remove it. Read what you approve. While a fix is open, the app tells your FundaOS server its commit titles and how many files changed. "Reply with the fix" and "Tell Priya" send the change (up to 12,000 characters of diff) to that server, and from there to the AI model when one is set up.
+"Fix with AI" hands text a customer wrote to a coding agent on your computer. The report is labelled as data and edits and commands that could change something need your approval, which lowers the risk of a malicious email but does not remove it. Read what you approve. While a fix is open, the app tells your FundaOS server who is on it, its commit titles and how many files changed. "Reply with the fix" and "Tell Priya" send the change you said is the fix (up to 12,000 characters of diff) to that server, and from there to the AI model when one is set up.
+
+### Two people on one bug
+
+- **On one FundaOS server**, a fix belongs to whoever starts it first. Everyone else sees "Sam is fixing this" and can take over. A fix that isn't heard from for 10 minutes can be taken over too. This works for people who use the same account there. Separate accounts don't share anything yet.
+- **On one computer**, only one fix at a time can be open in a repo, because their changes would mix.
+- **When you only share GitHub**, FundaOS can warn you but not stop you. It reads who is assigned, open pull requests and branches with the issue's number, and asks again when you press Start. "Assign to me on GitHub" opens the issue in your browser. FundaOS itself never writes to GitHub.
 
 ### Linking apps
 
@@ -209,7 +215,7 @@ To rehearse again with every email unanswered, press **Demo** at the top right a
 The demo account opens on the B2B SaaS board. Runway is at the top right, beside the brief. Install Claude Code, sign in, and open it once in `~/lumen-app` to accept its folder prompt.
 
 1. **Runway (30 seconds).** Runway is 15.5 months, from the bank balance and burn. Press + to plan a hire and watch it drop to 13.7.
-2. **Bug to reply (2 minutes).** Open Priya's email: Brightpath can't export its data, and pays $799 a month. Press "Fix with AI", choose `~/lumen-app`, press **Start**, and approve the change. Back in the email, press "Reply with the fix", read the draft, and send. Home keeps Priya until she knows it works: press "Shipped?", then "Tell Priya".
+2. **Bug to reply (2 minutes).** Open Priya's email: Brightpath can't export its data, and pays $799 a month. Press "Fix with AI", choose `~/lumen-app`, press **Start anyway**, and approve the change. Back in the email, press "Is it fixed?" and "Reply with the fix", read the draft, and send. Home keeps Priya until she knows it works: press "Shipped?", then "Tell Priya".
    - To show the bug first, run `npm run export -- brightpath` in the terminal. It times out after 5 seconds. PR #142 only raised the limit.
 3. **Investor reply (30 seconds).** Dana asks for revenue and runway. The draft has today's numbers from Stripe and Mercury. Send it.
 

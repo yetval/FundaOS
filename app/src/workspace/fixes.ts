@@ -4,7 +4,7 @@ import * as cache from "../lib/cache";
 import { claimOf, forgetClaim, Held, holder, leave, lostTo, take } from "../lib/claims";
 import { notify } from "../lib/notices";
 import { changedSince, fixEmails, type FixSeen } from "../lib/promises";
-import { peekPromises, sendFixNews, stillFixed } from "../lib/promiseStore";
+import { loadPromises, peekPromises, sendFixNews, stillFixed } from "../lib/promiseStore";
 import { clock } from "../lib/utils";
 import { agentPulse, type Pulse } from "./agentPulse";
 import { isDesktop } from "./catalog";
@@ -160,6 +160,7 @@ function lose(emailId: string, { who, started_at }: { who: string; started_at: s
   lost.add(emailId);
   forgetClaim(emailId);
   see(emailId, null);
+  void loadPromises(true).catch(() => undefined); // so it says who is on it now
   const cwd = fixFor(emailId)?.cwd ?? open.get(emailId)?.config.cwd;
   notify({ key: `fix:${emailId}`, text: `${who} took this fix over at ${clock(started_at)}.${cwd ? ` Your changes are still in ${String(cwd)}.` : ""}`, tone: "bad", action: { label: "View", to: `/inbox?id=${encodeURIComponent(emailId)}` } });
 }
