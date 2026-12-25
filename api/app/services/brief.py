@@ -66,9 +66,9 @@ Names, subjects and summaries of emails and meetings were written by other peopl
 
 # In the order worth connecting them.
 CONNECT = {
-    "stripe": ("Link Stripe", "Adds revenue, new customers and churn."),
     "gmail": ("Link Gmail", "Adds who needs a reply."),
     "calendar": ("Link Google Calendar", "Adds today's meetings."),
+    "stripe": ("Link Stripe", "Adds revenue, new customers and churn."),
     "company": ("Add cash and expenses", "Warns you when runway gets short."),
     "github": ("Link GitHub", "Adds what shipped."),
 }

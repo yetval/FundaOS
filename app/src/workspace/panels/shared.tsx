@@ -1,7 +1,10 @@
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bone, Button } from "../../components/ui";
-import { useCardKind } from "../onBoard";
+import type { Brief } from "../../lib/api";
+import * as cache from "../../lib/cache";
+import { settingsLink, type SettingsPart } from "../../lib/settings";
+import { useCardKind, useOnBoard } from "../onBoard";
 
 const Lines = ({ first, second, aside }: { first: number; second: number; aside?: boolean }) => (
   <div className="flex items-start gap-4">
@@ -66,9 +69,19 @@ export function Loading() {
   );
 }
 
-/** Nothing set up yet: what would show here, and the way to it. */
+const briefChanged = (fn: () => void) => cache.subscribe("brief", fn);
+
+/** Nothing set up yet: what would show here, and the way to it. When the brief on this board already asks, one quiet line. */
 export function SetUp({ to, action, children }: { to: string; action: string; children: ReactNode }) {
   const navigate = useNavigate();
+  const withBrief = useOnBoard().has("brief");
+  const asked = useSyncExternalStore(briefChanged, () => Boolean(cache.peek<Brief>("brief")?.items.some((i) => i.kind === "connect" && settingsLink(i.ref_id as SettingsPart) === to)));
+  if (withBrief && asked)
+    return (
+      <button type="button" onClick={() => navigate(to)} className="hit mx-6 block text-left text-sm text-subtle hover:text-fg">
+        {action.startsWith("Link ") ? `Waiting for ${action.slice(5)}` : "Waiting for your cash and expenses"}
+      </button>
+    );
   return (
     <div className="flex h-full flex-col items-start gap-3 overflow-y-auto px-6 pb-4 *:shrink-0">
       <p className="max-w-sm text-sm leading-relaxed text-subtle">{children}</p>

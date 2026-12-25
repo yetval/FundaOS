@@ -1,10 +1,11 @@
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { inOrder } from "../lib/appOrder";
 import { api, ApiError, type AppInfo, type Apps, type Provider } from "../lib/api";
 import * as cache from "../lib/cache";
 import { localServer, usingLocal } from "../lib/server";
 import { useSignInWait } from "../lib/signin";
-import { cn, openExternal } from "../lib/utils";
+import { openExternal } from "../lib/utils";
 import { AppMark } from "./AppPicker";
 import Keys, { KEY_APPS } from "./Keys";
 import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
@@ -147,6 +148,8 @@ export default function LinkApps({
   onAllLinked?: () => void;
 }) {
   const [withKey, setWithKey] = useState<string[]>([]);
+  /** Making a token takes a few steps at the other company, so its form opens when it is asked for. */
+  const [tokenFor, setTokenFor] = useState<string[]>([]);
   const [error, setError] = useState<{ id: string; error: Error } | null>(null);
   const [typed, setTyped] = useState<Record<string, boolean>>({});
   const local = usingLocal();
@@ -215,7 +218,7 @@ export default function LinkApps({
     }
   }
 
-  const apps = data.apps.filter((a) => ids.includes(a.id));
+  const apps = inOrder(data.apps.filter((a) => ids.includes(a.id)));
   // On this computer, the apps FundaOS reads itself can take keys, saved together in one form. Signing in comes first.
   const takesKey = (a: AppInfo) => local && !data.nango_enabled && a.id in KEY_APPS;
   const pasted = apps.filter((a) => takesKey(a) && a.via !== "signin" && (!a.signin || a.state === "linked" || withKey.includes(a.id)));
@@ -224,8 +227,12 @@ export default function LinkApps({
   if (data.demo) return <DemoLinks apps={apps} linked={linked} onAllLinked={onAllLinked} />;
   if (apps.length === 0) return <p className="text-sm text-muted">No apps picked yet.</p>;
 
+  const keys = pasted.length > 0 && <Keys apps={pasted} saved={localServer().keys} onTyped={keysTyped} onSaved={linked} />;
+  const keysFirst = pasted.some((a) => a.id === "gmail" && a.state !== "linked");
+
   return (
-    <div>
+    <div className="grid gap-7">
+      {keysFirst && keys}
       {rows.length > 0 && (
         <div className="grid gap-5">
           {rows.map((a) => (
@@ -265,13 +272,17 @@ export default function LinkApps({
                       {a.state === "expired" ? "Sign in again" : "Sign in"} <ExternalLink className="h-3.5 w-3.5" />
                     </Button>
                   </span>
+                ) : a.how === "key" && !tokenFor.includes(a.id) ? (
+                  <Button onClick={() => setTokenFor((ids) => [...ids, a.id])} aria-label={`Use a token for ${a.name}`}>
+                    Use a token
+                  </Button>
                 ) : a.how === "core" ? (
                   <span className="max-w-56 text-right text-xs text-subtle">
                     Set <code className="font-mono">{SETTING[a.id]}</code> on the server
                   </span>
                 ) : null}
               </div>
-              {a.how === "key" && a.state !== "linked" && <TokenField app={a} onTyped={markTyped} onSaved={linked} />}
+              {a.how === "key" && a.state !== "linked" && tokenFor.includes(a.id) && <TokenField app={a} onTyped={markTyped} onSaved={linked} />}
               {asking?.app.id === a.id && (
                 <UnlinkMail emails={asking.emails} both={a.id === "calendar" || data.apps.some((x) => x.id === "calendar" && x.via === "signin")} busy={unlinking} onUnlink={(copy) => void unlink(a, copy)} onCancel={() => setAsking(null)} />
               )}
@@ -280,11 +291,7 @@ export default function LinkApps({
           ))}
         </div>
       )}
-      {pasted.length > 0 && (
-        <div className={cn(rows.length > 0 && "mt-7")}>
-          <Keys apps={pasted} saved={localServer().keys} onTyped={keysTyped} onSaved={linked} />
-        </div>
-      )}
+      {!keysFirst && keys}
     </div>
   );
 }
@@ -318,7 +325,7 @@ function TokenField({ app, onSaved, onTyped }: { app: AppInfo; onSaved: () => Pr
     >
       <label htmlFor={`token-${app.id}`}>{app.key_label}</label>
       <div className="mt-1 flex gap-2">
-        <input id={`token-${app.id}`} type="password" autoComplete="off" spellCheck={false} className={input} value={token} onChange={(e) => setToken(e.target.value)} aria-describedby={`token-${app.id}-hint`} />
+        <input autoFocus id={`token-${app.id}`} type="password" autoComplete="off" spellCheck={false} className={input} value={token} onChange={(e) => setToken(e.target.value)} aria-describedby={`token-${app.id}-hint`} />
         <Button type="submit" loading={busy} disabled={token.trim().length < 8}>
           Save
         </Button>

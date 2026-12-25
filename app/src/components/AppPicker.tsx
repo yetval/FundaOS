@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import type { AppInfo } from "../lib/api";
+import { inOrder } from "../lib/appOrder";
 import { cn } from "../lib/utils";
 import { pickClass } from "./ui";
 
@@ -16,7 +17,7 @@ export function AppMark({ app, className }: { app: { name: string; logo: string 
 export default function AppPicker({ apps, picked, onChange }: { apps: AppInfo[]; picked: string[]; onChange: (ids: string[]) => void }) {
   return (
     <div className="grid grid-cols-3 gap-2" role="group" aria-label="Apps">
-      {apps.map((a) => {
+      {inOrder(apps).map((a) => {
         const linked = a.state !== "off";
         const on = linked || picked.includes(a.id);
         return (

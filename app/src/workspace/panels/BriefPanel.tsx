@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import FixButton from "../../components/inbox/FixButton";
 import { Bone, Button, ErrorNote } from "../../components/ui";
 import { api, isOffline, type BriefItem } from "../../lib/api";
+import { ranked } from "../../lib/facts";
 import { useKnown } from "../../lib/known";
 import { type Decision, type Fact, factsFor, headline, looksLikeBug, people, planDay } from "../../lib/day";
 import { useInbox, warmEmail } from "../../lib/inbox";
@@ -43,10 +44,11 @@ function RowLine({ title, onOpen, onHover, about, stage, more, children }: Line)
     <li className="group/row flex flex-wrap items-center gap-x-5 gap-y-2.5 rounded-xl px-3 py-3.5 transition-colors duration-150 row-hover">
       <Text onClick={onOpen} onMouseEnter={onHover} className="min-w-56 flex-1 rounded-md text-left">
         <span className="block truncate text-base font-medium text-fg">{title}</span>
-        {/* One line high: a fact that doesn't fit wraps out of sight whole. All of them are in the title and in the email. */}
-        <span className="tabular mt-0.5 flex h-5 flex-wrap gap-x-4 overflow-hidden text-sm leading-5 text-subtle" title={more}>
-          {about.map((fact) => (
-            <span key={fact} className={cn("max-w-full truncate", fact === stage && "text-muted")}>
+        {/* One line. What matters most is first, and dots say when there is more. All of it is in the title and in the email. */}
+        <span className="tabular mt-0.5 block truncate text-sm leading-5 text-subtle" title={more}>
+          {about.map((fact, i) => (
+            <span key={fact} className={cn(fact === stage && "text-muted")}>
+              {i > 0 && " · "}
               {fact}
             </span>
           ))}
@@ -63,7 +65,7 @@ function Row({ d, first }: { d: Decision; first: boolean }) {
   const navigate = useNavigate();
   const go = target(d.item);
   // The facts other tools hold about this person, in one quiet line.
-  const about = (d.email ? [d.from, ...d.facts.map(inWords)] : [d.detail]).filter(Boolean);
+  const about = (d.email ? [d.from, ...ranked(d.facts).map(inWords)] : [d.detail]).filter(Boolean);
   return (
     <RowLine title={d.title} about={about} more={inFull(d.from, d.facts)} onOpen={go ? () => navigate(go.to) : undefined} onHover={() => d.email && warmEmail(d.email.id)}>
       {d.email && looksLikeBug(d.email) && <FixButton email={d.email} />}
@@ -85,7 +87,7 @@ function PromiseRow({ row, facts, first }: { row: PromisedRow; facts: Fact[]; fi
   return (
     <RowLine
       title={email.subject || nameOf(email)}
-      about={[nameOf(email), stage.words, ...said.map(inWords)]}
+      about={[nameOf(email), stage.words, ...ranked(said).map(inWords)]}
       stage={stage.words}
       more={inFull(`${nameOf(email)}\n${stage.words}${pr ? `: ${pr.title}` : ""}`, said)}
       onOpen={() => navigate(to)}

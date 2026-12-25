@@ -116,7 +116,7 @@ The app never talks to Gmail or Stripe directly. It asks the API; the API's agen
 
 The installers include the server. The first screen has three ways in:
 
-- **Continue with Google**: an account on this computer. Google only says who you are. Each account has its own company, keys and data, in a folder of its own. It keeps companies apart in the app and is not a lock: whoever can use your computer account can read the files.
+- **Continue with Google**, when FundaOS is registered with Google (see above): an account on this computer. Google only says who you are. Each account has its own company, keys and data, in a folder of its own. It keeps companies apart in the app and is not a lock: whoever can use your computer account can read the files.
 - **Skip, show me the demo**: a sample company with made-up data. Nothing to connect, and nothing is sent. **Demo** at the top right starts it over, or runs setup for a new company, as often as you like.
 - **Continue without an account**: starts empty. Pick your apps, then sign in or paste a key. Each one is checked before it is saved. If the computer is offline, it is saved and the app says it wasn't checked.
 

@@ -122,7 +122,8 @@ test("urgent mail that came after the brief still counts, and the waiting line f
 test("the headline never calls a day quiet that wasn't checked", () => {
   const known = { headline: "Written by the server.", checked: [] as string[], missing: ["gmail", "stripe"], failed: [] as string[] };
   assert.equal(headline(0, 0, known), "Nothing is linked yet");
-  assert.equal(headline(0, 0, { ...known, checked: ["revenue", "cash"], missing: ["gmail"] }), "Nothing urgent in your revenue and cash. Email isn't linked");
+  assert.equal(headline(0, 0, { ...known, checked: ["revenue", "cash"], missing: ["gmail"] }), "Nothing urgent in your revenue. Email isn't linked yet");
+  assert.equal(headline(0, 0, { ...known, checked: ["cash"], missing: ["gmail"] }), "Email isn't linked yet");
   assert.equal(headline(0, 1, { ...known, checked: ["revenue"], missing: [], failed: ["Gmail", "Mercury"] }), "Gmail and Mercury didn't answer, so this may be incomplete");
   assert.equal(headline(1, 1, { ...known, failed: ["Gmail"] }), "1 thing needs you today");
   // A server from before this was kept: its own words, not a guess.

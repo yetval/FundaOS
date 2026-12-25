@@ -61,7 +61,7 @@ export function NumbersPanel({ panel, setConfig, offerUndo }: PanelProps) {
 
   return (
     <div ref={scroller} tabIndex={-1} className="h-full overflow-y-auto px-6 pb-4 pt-px outline-none">
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-6 gap-y-6">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-x-4 gap-y-6">
         {numbers.map((n) => (
           <NumberTile
             key={n.id}

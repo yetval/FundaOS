@@ -7,7 +7,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import Boundary from "../components/Boundary";
 import { Button, cardTitle, ErrorNote, pickClass } from "../components/ui";
 import UndoToast from "../components/UndoToast";
-import { api, isOffline, type BusinessType, type WorkspacePanel } from "../lib/api";
+import { api, ApiError, isOffline, type BusinessType, type WorkspacePanel } from "../lib/api";
 import { useApp } from "../lib/app";
 import { useToday } from "../lib/fresh";
 import { isTyping, useKeys } from "../lib/keys";
@@ -24,6 +24,7 @@ import * as steps from "../workspace/steps";
 import { keepTyped } from "../workspace/typed";
 import { tintOf, titleHidden, WIDTHS } from "../workspace/look";
 import { GAP, ROW, useArranging } from "../workspace/useArranging";
+import { carriedOver } from "../workspace/carry";
 import { lowest, usual } from "../workspace/sizes";
 import { useMoreBelow } from "../workspace/useMoreBelow";
 import { BoardBar, NewBoard } from "../workspace/BoardBar";
@@ -66,6 +67,9 @@ const sameLayout = (a: Board["layout"], b: Board["layout"]) => {
     return !was || (was.x === l.x && was.y === l.y && was.w === l.w && was.h === l.h);
   });
 };
+
+/** The same boards when nothing in them is different, so nothing is saved for it. */
+const sameContent = (now: Boards, next: Boards) => (JSON.stringify(now) === JSON.stringify(next) ? now : next);
 
 /** Scrolls just enough to show a card, without gliding for someone who asked for less motion. */
 const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
@@ -296,12 +300,38 @@ export default function Home() {
   useEffect(() => {
     const owner = meRef.current;
     if (owner) {
+      const left = saver.left(owner);
       saver.resume(owner, handlers);
+      // Typed here, and another window saved first. It goes back into the boards that are there now.
+      if (left) update((d) => sameContent(d, carriedOver(toWorkspace(d), left.ws, left.before)));
       if (!saver.current(owner)) saver.schedule(owner, toWorkspace(docRef.current), handlers);
     }
     return () => void saver.flush();
-  }, [handlers]);
+  }, [handlers, update]);
   useReconnect(() => void saver.flush());
+
+  /** The boards as another window saved them, with what was typed here put back in. */
+  async function loadLatest() {
+    try {
+      const before = saver.typedBefore(meRef.current!);
+      let latest = await api.me();
+      // Another view was opened there. This window goes on with its own.
+      if (roleOf(latest) !== role) latest = { ...latest, ...(await api.updateMe({ role })) };
+      const mine = toWorkspace(docRef.current);
+      saver.forget(latest.id);
+      const doc = latest.workspace ? carriedOver(latest.workspace, mine, before) : docRef.current;
+      ownRev.current = latest.workspace?.rev;
+      meRef.current = { ...latest, server: meRef.current?.server };
+      setMe(meRef.current);
+      steps.clear(); // it is about boards that are gone
+      docRef.current = doc;
+      setDoc(doc);
+      saver.schedule(meRef.current, toWorkspace(doc), handlers);
+      setError(null);
+    } catch (e) {
+      setError(e as Error);
+    }
+  }
 
   // Saved by something other than this screen, such as "Fix with AI" adding a terminal. Without this,
   // the next change here would save the older boards over it.
@@ -699,6 +729,8 @@ export default function Home() {
           </Button>
           <Button
             variant={customizing ? "primary" : "ghost"}
+            // As wide either way, so Add card stays under the pointer.
+            className="min-w-[7.5rem]"
             aria-pressed={customizing}
             onClick={() => {
               setCustomizing(!customizing);
@@ -722,7 +754,7 @@ export default function Home() {
       )}
       {sheet === "board" && <NewBoard onCreate={createBoard} onClose={closeSheet} />}
       {/* Offline changes are kept and saved later, and the top bar already says so. */}
-      <ErrorNote error={isOffline(error) ? null : error} className="mb-3" />
+      <ErrorNote error={isOffline(error) ? null : error} action={error instanceof ApiError && error.status === 409 ? { label: "Load the latest", run: () => void loadLatest() } : undefined} className="mb-3" />
 
       <div ref={containerRef} id="board" className="select-none" {...(several && { role: "tabpanel", "aria-labelledby": `tab-${board.id}` })}>
         {board.panels.length === 0 && !carried?.layout && (

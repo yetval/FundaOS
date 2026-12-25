@@ -52,7 +52,7 @@ function LoadingNumbers({ count }: { count: number }) {
 
 function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: React.ReactNode; tone?: "bad" }) {
   return (
-    <div className="min-w-[140px] flex-1 px-6">
+    <div className="min-w-[112px] flex-1">
       <div className="text-xs text-subtle">{label}</div>
       <div className={cn("tabular mt-1 text-2xl font-medium tracking-[-0.03em] text-fg", tone === "bad" && "text-bad")}>{value}</div>
       {sub && <div className="mt-0.5 truncate text-xs text-subtle">{sub}</div>}
@@ -83,11 +83,11 @@ export function MetricsPanel() {
     return (
       <div className="h-full overflow-y-auto pb-3">
         <CardError error={m.error} retry={() => void metrics.reload()} />
-        {runway}
+        <div className="px-6">{runway}</div>
       </div>
     );
   return (
-    <div className="flex h-full flex-wrap content-start gap-y-4 overflow-y-auto pb-3">
+    <div className="flex h-full flex-wrap content-start gap-x-4 gap-y-4 overflow-y-auto px-6 pb-3">
       <Tile
         label="MRR"
         value={money(m.mrr, m.currency)}
@@ -111,7 +111,7 @@ export function MetricsPanel() {
       />
       {runway}
       {m.mrr_notes?.map((note) => (
-        <p key={note} className="w-full px-6 text-xs text-subtle">
+        <p key={note} className="w-full text-xs text-subtle">
           {note}
         </p>
       ))}
@@ -431,8 +431,8 @@ export function SystemsPanel() {
         {d.monitors.map((m) => (
           <button key={m.id} onClick={() => navigate("/systems")} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left transition-colors duration-150 hover:bg-base-3">
             <StatusDot status={m.status} />
-            <span className="flex-1 truncate text-sm text-fg">{m.name}</span>
-            <span className="tabular text-xs text-subtle">
+            <span className="max-w-[60%] shrink-0 truncate text-sm text-fg">{m.name}</span>
+            <span className="tabular min-w-0 flex-1 truncate text-right text-xs text-subtle">
               {[m.status === "down" && "Down", uptimeText(m), m.latency_ms !== null && `${m.latency_ms}ms`].filter(Boolean).join(" · ")}
             </span>
           </button>
@@ -528,7 +528,7 @@ export function InvestorsPanel() {
         className="mt-3 self-start"
         onClick={() => navigate(draft || sentThisMonth ? "/updates" : "/updates?new=1")}
       >
-        {draft ? (left ? "Finish it" : "Review draft") : sentThisMonth ? "Read it" : "Draft this month's update"}
+        {draft ? (left ? "Finish it" : "Review draft") : sentThisMonth ? "Read it" : "Draft it"}
       </Button>
     </div>
   );
