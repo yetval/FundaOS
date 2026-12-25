@@ -66,3 +66,14 @@ async def test_it_says_when_stripe_did_not_answer(founder, monkeypatch):
     customers._kept.clear()
     monkeypatch.setattr(stripe, "customer_by_email", off)
     assert await customers.waiting(*founder) == {"customers": [], "checked": True}
+
+
+async def test_unlinking_stripe_forgets_what_it_said(founder, monkeypatch):
+    async def find(user_id, email):
+        return {"name": "Shop", "mrr": 40}
+
+    monkeypatch.setattr(stripe, "customer_by_email", find)
+    assert (await customers.waiting(*founder))["customers"]
+    customers._kept[("someone-else", "x@y.co")] = (float("inf"), None)
+    customers.forget("cara")
+    assert list(customers._kept) == [("someone-else", "x@y.co")]

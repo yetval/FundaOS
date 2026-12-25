@@ -11,7 +11,7 @@ import {
   type Auth,
   type User as FbUser,
 } from "@firebase/auth";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import * as cache from "./cache";
 import { localServer, usingLocal } from "./server";
 
@@ -68,9 +68,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<FbUser | null>(null);
   const [ready, setReady] = useState(!auth);
 
+  const last = useRef<string | null>(null);
   useEffect(() => {
     if (!auth) return;
     return onAuthStateChanged(auth, (u) => {
+      // Notices, held replies and open emails live outside the screens. A new start leaves none of them to the next account.
+      if (last.current && last.current !== u?.uid) {
+        window.location.hash = "#/";
+        return window.location.reload();
+      }
+      last.current = u?.uid ?? null;
       cache.clear(); // nothing from one account may show in another
       setUser(u);
       setReady(true);

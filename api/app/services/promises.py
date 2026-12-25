@@ -46,13 +46,16 @@ def _about(e: Email):
 
 
 async def mail_of(db: AsyncSession, p: Promise) -> list[Email]:
-    """The report and what the same person wrote in that conversation since, newest first."""
+    """The report and what the same person wrote in that conversation since, newest first. Not what came before it, which
+    can be a bug that was fixed already."""
     first = await db.get(Email, p.email_id)
     if first is None or first.user_id != p.user_id:
         return []
     if not first.thread_id or not first.from_email:
         return [first]
     q = select(Email).where(Email.user_id == p.user_id, Email.thread_id == first.thread_id, func.lower(Email.from_email) == first.from_email.lower())
+    if first.received_at:
+        q = q.where(or_(Email.id == first.id, Email.received_at >= first.received_at))
     return sorted((await db.execute(q)).scalars(), key=lambda e: (e.received_at is not None, e.received_at, e.id), reverse=True)
 
 

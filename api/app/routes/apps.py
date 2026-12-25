@@ -23,7 +23,7 @@ from ..integrations.apps import APPS, BY_ID, App
 from ..integrations.client import ProviderError, Rejected, connection_status
 from ..logos import logo
 from ..models import Brief, User
-from ..services import brief, secrets
+from ..services import brief, customers, secrets
 
 router = APIRouter(tags=["apps"])
 
@@ -152,6 +152,7 @@ async def unlink(app_id: str, user: User = Depends(current_user), db: AsyncSessi
         await app_oauth.disconnect(user.id, app)
         mcp_read.forget(user.id)
         buffer.forget(user.id)
+    customers.forget(user.id)
     return {"ok": True}
 
 
@@ -257,5 +258,6 @@ async def oauth_callback(issuer: str, request: Request, fundaos_signin: str | No
         return _page(*EXPIRED, status=400)
     # It may be another account than before.
     mcp_read.forget(done.user_id)
+    customers.forget(done.user_id)
     buffer.forget(done.user_id)
     return _page(f"{done.app.name} is linked", "You can close this page and go back to FundaOS.", app=done.app)

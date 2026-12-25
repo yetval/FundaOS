@@ -138,10 +138,11 @@ test("the same edges as the server: overdrawn, empty and rising, very long", () 
   assert.deepEqual([monthsInWords(1), monthsInWords(15.5), monthsInWords(10_000)], ["1 month", "15.5 months", "10+ years"]);
 });
 
-test("revenue in another currency doesn't grow against Mercury's dollars", () => {
+test("revenue in another currency isn't set against dollars", () => {
   const m = { mrr: 900, currency: "eur", cash_on_hand: 100, monthly_expenses: 50, net_burn: 50 } as Metrics;
   assert.equal(startingPoint({ ...m, cash_source: "mercury" })!.mrr, null);
-  assert.equal(startingPoint({ ...m, cash_source: "manual" })!.mrr, 900);
+  const typed = startingPoint({ ...m, cash_source: "manual", net_burn: null, mrr: 1_500_000, currency: "jpy" } as unknown as Metrics)!;
+  assert.deepEqual([typed.mrr, typed.burn], [null, 50]);
 });
 
 test("a plan says what of it counts, and a raise in it isn't in the bank", () => {

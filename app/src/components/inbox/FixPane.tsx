@@ -33,7 +33,7 @@ export default function FixPane({ emailId, fix }: { emailId: string; fix: OpenFi
       </div>
       <div className="min-h-0 flex-1">
         <TerminalPanel
-          key={emailId}
+          key={`${emailId}:${fix.run}`}
           panel={{ id: fixTerminal(emailId), type: "terminal", config: fix.config }}
           setConfig={(patch) => changeFix(emailId, patch)}
           offerUndo={() => undefined}

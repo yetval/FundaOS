@@ -15,9 +15,12 @@ import * as terminals from "./terminals";
 export interface OpenFix {
   subject: string | null;
   config: Record<string, unknown>;
+  /** Counts up with each start, so the pane starts anew when the same email is fixed again. */
+  run: number;
 }
 
 const open = new Map<string, OpenFix>();
+let runs = 0;
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((fn) => fn());
 const subscribe = (fn: () => void) => {
@@ -30,8 +33,8 @@ export const fixTerminal = (emailId: string) => `fix-${emailId}`;
 
 export const isRunning = (emailId: string) => ["starting", "running"].includes(terminals.status(fixTerminal(emailId)).status);
 
-export function openFix(emailId: string, fix: OpenFix) {
-  open.set(emailId, fix);
+export function openFix(emailId: string, fix: Omit<OpenFix, "run">) {
+  open.set(emailId, { ...fix, run: ++runs });
   tell();
   // The customer stays on Home from here on, until they know how it ended.
   said.delete(emailId);

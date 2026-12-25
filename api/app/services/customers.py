@@ -22,6 +22,12 @@ KEEP_SECONDS = 600
 _kept: dict[tuple[str, str], tuple[float, dict[str, Any] | None]] = {}
 
 
+def forget(user_id: str) -> None:
+    """After Stripe was unlinked, or linked to another account."""
+    for key in [k for k in _kept if k[0] == user_id]:
+        del _kept[key]
+
+
 async def waiting(db: AsyncSession, user: User) -> dict[str, Any]:
     """The customers with open mail. `checked` is False when Stripe didn't answer for all of them."""
     rows = await db.execute(

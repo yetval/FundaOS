@@ -22,6 +22,11 @@ def _reason(exc: BaseException, name: str) -> str:
     raise exc
 
 
+def _dollars(m: dict[str, Any]) -> float | None:
+    """Revenue that can be set against cash and costs, which are in dollars. Nobody gave a rate for any other currency."""
+    return m.get("mrr") if (m.get("currency") or "usd") == "usd" else None
+
+
 def _runway_notes(m: dict[str, Any], bank: list[str]) -> list[str]:
     """What the runway leaves out, or stands on, that the founder can't see in the number."""
     if m["cash_source"] == "mercury":
@@ -29,6 +34,8 @@ def _runway_notes(m: dict[str, Any], bank: list[str]) -> list[str]:
     notes = ["Mercury didn't answer, so this is from the numbers you entered."] if m.get("bank_error") else []
     if m["error"]:
         notes.append("Stripe didn't answer, so revenue counts as zero.")
+    if m.get("mrr") and _dollars(m) is None:
+        notes.append(f"Your revenue is in {m['currency'].upper()} and isn't counted, because your cash and costs are in dollars.")
     return notes
 
 
@@ -62,7 +69,7 @@ async def business_metrics(user: User) -> dict[str, Any]:
         out["cash_as_of"] = bank.get("as_of")
         out["spending"] = {"history": bank.get("history") or [], "projection": bank.get("projection"), "window_days": bank.get("window_days")}
     else:
-        out.update(runway(founder_context(user), out.get("mrr")))
+        out.update(runway(founder_context(user), _dollars(out)))
         out["cash_on_hand"] = user.cash_on_hand
         out["monthly_expenses"] = user.monthly_expenses
         out["cash_source"] = "manual"

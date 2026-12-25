@@ -82,7 +82,7 @@ export async function findServer(): Promise<boolean> {
   return !available || Boolean(mode);
 }
 
-/** Uses the server on this computer. `account` opens the company of who signed in, `fresh` starts the sample company over. */
+/** Uses the server on this computer, for whoever is signed in here. `account` opens the company of who signed in, `fresh` starts the sample company over. */
 export async function openLocal(mode: LocalMode, { fresh = false, account = null }: { fresh?: boolean; account?: Account | null } = {}) {
   await call("local_server_choose", { mode, fresh, account });
   localStorage.removeItem(API_URL_KEY);

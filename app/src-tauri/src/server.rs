@@ -89,6 +89,12 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
   Ok(dir)
 }
 
+/// Whose company opens. A look at the sample company doesn't sign anyone out: only going back to the first screen does,
+/// where no mode is chosen.
+fn whose(mode: Option<Mode>, asked: Option<Account>, saved: Option<Account>) -> Option<Account> {
+  mode.and(asked.or(saved))
+}
+
 /// Where one company's data is: the account's own folder, or the shared one for the sample company and for a founder
 /// without an account. The id comes from the window, so it may only be a name and never a path.
 fn home(dir: &Path, mode: Mode, account: Option<&Account>) -> Result<PathBuf, String> {
@@ -303,6 +309,7 @@ pub fn local_server_choose(
 ) -> Result<Info, String> {
   let mut guard = lock(&server);
   let dir = data_dir(&app)?;
+  let account = whose(mode, account, saved_choice(&dir).account);
   stop(guard.take());
   if fresh && mode == Some(Mode::Demo) {
     for name in ["demo.db", "demo.db-journal", "demo.db-wal", "demo.db-shm"] {
@@ -365,6 +372,16 @@ mod tests {
       assert!(home(&dir, Mode::Company, Some(&account(bad))).is_err(), "{bad}");
     }
     let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn looking_at_the_sample_company_keeps_the_account() {
+    let ada = || Some(account("a1"));
+    assert_eq!(whose(Some(Mode::Demo), None, ada()), ada());
+    assert_eq!(whose(Some(Mode::Company), None, ada()), ada());
+    assert_eq!(whose(Some(Mode::Company), Some(account("b2")), ada()), Some(account("b2")));
+    assert_eq!(whose(None, None, ada()), None);
+    assert_eq!(whose(Some(Mode::Company), None, None), None);
   }
 
   #[test]

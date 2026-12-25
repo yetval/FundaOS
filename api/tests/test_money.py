@@ -9,8 +9,8 @@ from app.config import get_settings
 from app.integrations import calendar, calendar_ics, github, mercury, stripe
 from app.integrations.client import NotConnected, ProviderError, Unreachable
 from app.integrations.gmail import RawEmail
-from app.models import Incident, Monitor, User
-from app.services import brief, meetings, metrics, raising, spending, updates, uptime
+from app.models import Email, Incident, Monitor, User
+from app.services import brief, inbox, meetings, metrics, raising, spending, updates, uptime
 
 NOW = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
 TODAY = NOW.date()
@@ -287,6 +287,24 @@ async def test_runway_without_revenue_says_so_and_does_not_reach_investors(found
     assert meetings._numbers(await metrics.business_metrics(founder)) == "Numbers to have ready: runway 0.0 months."
 
 
+async def test_revenue_in_another_currency_never_makes_a_company_look_profitable(founder, monkeypatch):
+    answers(monkeypatch, compute([sub(price(1_500_000), currency="jpy")]), NotConnected("mercury"))
+    m = await metrics.business_metrics(founder)
+    assert m["mrr"] == 1_500_000 and (m["runway_months"], m["net_burn"]) == (5, 20_000)
+    assert m["runway_notes"] == ["Your revenue is in JPY and isn't counted, because your cash and costs are in dollars."]
+
+
+async def test_the_fixed_reply_to_an_investor_has_the_right_currency_and_no_shaky_runway(founder, monkeypatch):
+    founder.investor_emails = ["dana@fund.vc"]
+    mail = Email(id="x", from_email="dana@fund.vc", subject="Numbers?")
+    answers(monkeypatch, compute([sub(price(1_500_000), currency="jpy")]), NotConnected("mercury"))
+    text, _ = await inbox._plain_draft(founder, mail, None)
+    assert "MRR is 1,500,000 JPY" in text and "runway is 5.0 months" in text
+    answers(monkeypatch, ProviderError("Stripe is down"), ProviderError("Mercury is down"))
+    text, sources = await inbox._plain_draft(founder, mail, None)
+    assert "runway" not in text and sources == []
+
+
 async def test_the_update_has_the_right_currency_and_month_and_no_shaky_runway(client, monkeypatch, founder):
     from app.db import SessionLocal
 
@@ -301,7 +319,7 @@ async def test_the_update_has_the_right_currency_and_month_and_no_shaky_runway(c
         assert "- MRR: 18,420 EUR" in body and "Runway" not in body
         answers(monkeypatch, m, NotConnected("mercury"))
         u = await updates.generate(db, founder)
-        assert u.metrics["runway_months"] == 63.3 and "Runway" not in u.body  # 100,000 / (20,000 - 18,420), for the founder to add
+        assert u.metrics["runway_months"] == 5 and "Runway" not in u.body  # 100,000 / 20,000: euros don't come off dollars
         await db.rollback()
     assert updates.period_label(datetime(2027, 1, 1, 3, tzinfo=timezone.utc), -480) == "December 2026"
     assert updates.period_label(datetime(2026, 12, 31, 20, tzinfo=timezone.utc), 540) == "January 2027"

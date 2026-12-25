@@ -17,7 +17,7 @@ from ..config import get_settings
 from ..integrations import app_oauth, buffer, mcp_read, signin
 from ..integrations.apps import BY_ID
 from ..models import AiUsage, Brief, Check, Credential, Email, Incident, InvestorUpdate, Monitor, OAuthValue, Promise, User
-from . import brief, inbox, raising
+from . import brief, customers, inbox, raising
 
 REVOKE_SECONDS = 20
 
@@ -118,4 +118,5 @@ async def forget_everything(db: AsyncSession, user: User) -> None:
         await db.execute(delete(User).where(User.id == user.id).execution_options(synchronize_session=False))
         await db.commit()
     mcp_read.forget(user.id)
+    customers.forget(user.id)
     buffer.forget(user.id)

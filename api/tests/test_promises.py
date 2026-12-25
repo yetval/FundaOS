@@ -165,7 +165,10 @@ def test_one_conversation_is_one_promise_and_the_newest_email_is_answered(do, ad
     assert sent[-1]["in_reply_to"] == f"<{j}@b.io>"
     # Writing again after being told starts a new one.
     do.reply(add(thread_id="t-one", received_at=NOW + timedelta(hours=1)))
-    assert [p["told_at"] is None for p in do.rows()] == [False, True]
+    old, new = do.rows()
+    assert old["told_at"] and not new["told_at"]
+    # The email of the first problem isn't part of it, or the app would find that fix again and call this one ready.
+    assert i not in new["email_ids"] and j not in new["email_ids"]
 
 
 def test_several_problems_of_one_customer_are_kept_apart(do, add, sent):
