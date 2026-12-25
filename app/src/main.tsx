@@ -229,13 +229,15 @@ keepFocus();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
-      <AuthProvider>
-        <HashRouter>
-          <Boundary instead={broken}>
-            <Boot />
-          </Boundary>
-        </HashRouter>
-      </AuthProvider>
+      <Boundary instead={broken}>
+        <AuthProvider>
+          <HashRouter>
+            <Boundary instead={broken}>
+              <Boot />
+            </Boundary>
+          </HashRouter>
+        </AuthProvider>
+      </Boundary>
     </MotionConfig>
   </StrictMode>,
 );
