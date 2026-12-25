@@ -1,70 +1,73 @@
 import { MoreHorizontal, SquareTerminal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
-import { api, type EmailSummary } from "../../lib/api";
-import { useApp } from "../../lib/app";
+import { useLocation, useNavigate } from "react-router-dom";
+import type { EmailSummary } from "../../lib/api";
 import { isDesktop } from "../../workspace/catalog";
-import { fixCommand, rememberFix, repoPath, withFixTerminal } from "../../workspace/fix";
-import { saver } from "../../workspace/saver";
-import { cn } from "../../lib/utils";
-import { Button, ErrorNote, fieldClass } from "../ui";
+import { fixCommand } from "../../workspace/fix";
+import { rememberFix } from "../../workspace/fixRecord";
+import { fixTerminal, isRunning, openFix } from "../../workspace/fixes";
+import * as terminals from "../../workspace/terminals";
+import { allow } from "../../workspace/trust";
+import { Button } from "../ui";
+import FixStart from "./FixStart";
 
-/** Opens a coding agent in the founder's repo with the bug report, the customer and related PRs as context. */
+/** Opens a coding agent beside the email, in the founder's repo, with the bug report, the customer and related PRs as context. */
 export default function FixButton({ email, menu = false }: { email: Pick<EmailSummary, "id" | "subject">; /** Out of the way, for an email that doesn't read like a bug report. */ menu?: boolean }) {
-  const { me, setMe } = useApp();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
   const desktop = isDesktop();
   const [asking, setAsking] = useState(false);
-  const [folder, setFolder] = useState(repoPath.get());
-  const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
 
-  async function run(cwd: string) {
-    if (!me) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const { prompt } = await api.fixPrompt(email.id);
-      if (!desktop) {
-        await navigator.clipboard.writeText(fixCommand(prompt));
-        setCopied(true);
-        return;
-      }
-      if (await folderMissing(cwd)) {
-        setFolder(cwd);
-        setAsking(true);
-        throw new Error(`There is no folder at ${cwd}. Check the path and try again.`);
-      }
-      repoPath.set(cwd);
+  /** Starts the agent in a folder that is there. In a browser it can only be copied. */
+  async function run(prompt: string, agent: string, cwd: string) {
+    const command = fixCommand(prompt, agent);
+    if (!desktop) {
+      await navigator.clipboard.writeText(command);
+      setCopied(true);
+    } else {
       await rememberFix(email.id, cwd);
-      const { workspace } = await saver.saveNow(withFixTerminal(me, prompt, cwd, email.subject));
-      setMe((now) => now && { ...now, workspace });
-      navigate("/");
-    } catch (e) {
-      setError(e as Error);
-    } finally {
-      setBusy(false);
+      await terminals.reset(fixTerminal(email.id)); // an earlier fix of this email that is done
+      allow(fixTerminal(email.id), command, cwd);
+      openFix(email.id, { subject: email.subject, config: { preset: agent, command, cwd, autostart: true, once: true } });
+      show();
     }
+    setAsking(false);
   }
 
-  /** Shift asks for the folder again, for a bug in another repo. */
-  function click(e: React.MouseEvent) {
-    setError(null);
-    if (desktop && (!folder.trim() || e.shiftKey)) setAsking(true);
-    else void run(folder.trim());
+  /** The fix is beside its email, so from Home that is where it leads. */
+  function show() {
+    if (pathname !== "/inbox") navigate(`/inbox?id=${encodeURIComponent(email.id)}`);
   }
 
-  // Above the cards, so a narrow one doesn't cut the question off.
+  function click() {
+    if (isRunning(email.id)) return show(); // one at a time for an email
+    setCopied(false);
+    setAsking(true);
+  }
+
+  // Above the cards, so a narrow one doesn't cut it off, and moved up when it grows past the window's edge.
   const button = useRef<HTMLSpanElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ left: 0, top: 0 });
-  const open = asking || error !== null;
   useLayoutEffect(() => {
-    if (!open || !button.current) return;
-    const b = button.current.getBoundingClientRect();
-    setAt({ left: Math.max(16, Math.min(b.right - 320, window.innerWidth - 336)), top: Math.min(b.bottom + 8, window.innerHeight - 220) });
-  }, [open]);
+    if (!asking || !card.current) return;
+    const place = () => {
+      if (!button.current || !card.current) return;
+      const b = button.current.getBoundingClientRect();
+      const { offsetWidth: w, offsetHeight: h } = card.current;
+      setAt({ left: Math.max(16, Math.min(b.right - w, window.innerWidth - w - 16)), top: Math.max(16, Math.min(b.bottom + 8, window.innerHeight - h - 16)) });
+    };
+    place();
+    const watch = new ResizeObserver(place);
+    watch.observe(card.current);
+    window.addEventListener("resize", place);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [asking]);
 
   const [more, setMore] = useState(false);
   const item = useRef<HTMLButtonElement>(null);
@@ -80,19 +83,17 @@ export default function FixButton({ email, menu = false }: { email: Pick<EmailSu
     button.current?.querySelector("button")?.focus();
   };
 
-  const title = desktop
-    ? `Opens Claude Code in ${folder.trim() || "your repo"} with this ${menu ? "email" : "bug"} as context. Hold Shift to pick another folder`
-    : `Copies a Claude Code command for this ${menu ? "email" : "bug"}. In the desktop app it opens by itself`;
+  const title = desktop ? "Opens a coding agent in your repo" : "Copies a command for your terminal";
   const icon = <SquareTerminal aria-hidden className="h-4 w-4 text-subtle" strokeWidth={1.75} />;
 
   return (
     <span ref={button} className="relative inline-flex">
       {menu ? (
-        <Button variant="ghost" className={copied ? undefined : "px-2"} onClick={() => setMore(!more)} loading={busy} aria-haspopup="menu" aria-expanded={more} aria-label={copied ? undefined : "More"} title="More">
-          {copied ? "Command copied" : !busy && <MoreHorizontal aria-hidden className="h-4 w-4" />}
+        <Button variant="ghost" className={copied ? undefined : "px-2"} onClick={() => setMore(!more)} aria-haspopup="menu" aria-expanded={more} aria-label={copied ? undefined : "More"} title="More">
+          {copied ? "Command copied" : <MoreHorizontal aria-hidden className="h-4 w-4" />}
         </Button>
       ) : (
-        <Button variant="secondary" onClick={click} loading={busy} title={title}>
+        <Button variant="secondary" onClick={click} aria-haspopup="dialog" aria-expanded={asking} title={title}>
           {icon} {copied ? "Command copied" : "Fix with AI"}
         </Button>
       )}
@@ -114,77 +115,32 @@ export default function FixButton({ email, menu = false }: { email: Pick<EmailSu
             ref={item}
             role="menuitem"
             title={title}
-            onClick={(e) => {
+            onClick={() => {
               closeMore();
-              click(e);
+              click();
             }}
-            className="flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm text-fg hover:bg-base-3 focus:bg-base-3 focus:outline-none"
+            className="flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm text-fg -outline-offset-2 hover:bg-base-3 focus:bg-base-3"
           >
             {icon} Fix with AI
           </button>
         </div>
       )}
-      {open &&
+      {asking &&
         createPortal(
-          <div style={at} className="appear fixed z-40 w-80">
-            {asking && (
-              <form
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (e.key !== "Escape") return;
-                  setAsking(false);
-                  setError(null);
-                  button.current?.querySelector("button")?.focus();
-                }}
-                className="rounded-xl bg-base-3 p-4 shadow-[0_18px_50px_-12px_rgb(0_0_0/0.6)]"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!folder.trim()) return;
-                  setAsking(false);
-                  void run(folder.trim());
-                }}
-              >
-                <label className="block text-sm text-fg">
-                  Your repo folder on this computer
-                  <input autoFocus value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="~/code/app" className={cn(fieldClass, "mt-2 bg-base-4 font-mono")} />
-                </label>
-                {error && (
-                  <p role="alert" className="mt-2 text-xs text-bad">
-                    {error.message}
-                  </p>
-                )}
-                <div className="mt-3 flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => {
-                      setAsking(false);
-                      setError(null);
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button type="submit" variant="primary" disabled={!folder.trim()}>
-                    Open terminal
-                  </Button>
-                </div>
-              </form>
-            )}
-            {error && !asking && <ErrorNote error={error} />}
+          <div ref={card} style={at} className="appear fixed z-40 w-96">
+            <FixStart
+              key={email.id}
+              emailId={email.id}
+              desktop={desktop}
+              onStart={run}
+              onClose={() => {
+                setAsking(false);
+                button.current?.querySelector("button")?.focus();
+              }}
+            />
           </div>,
           document.body,
         )}
     </span>
   );
-}
-
-/** Only when git says so. Any other answer, such as a folder without git, still gets its terminal. */
-async function folderMissing(cwd: string): Promise<boolean> {
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    await invoke("repo_head", { cwd });
-    return false;
-  } catch (e) {
-    return /cannot change to|no such file|not a directory/i.test(String(e));
-  }
 }

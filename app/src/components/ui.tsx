@@ -10,12 +10,16 @@ export function Button({
   className,
   children,
   disabled,
+  onClick,
   ...rest
 }: ComponentPropsWithRef<"button"> & { variant?: Variant; loading?: boolean }) {
   return (
     <button
       {...rest}
-      disabled={disabled || loading}
+      // Busy, it keeps the focus and takes no click. Switched off it would lose the focus.
+      disabled={disabled && !loading}
+      aria-disabled={loading || undefined}
+      onClick={loading ? (e) => e.preventDefault() : onClick}
       className={cn(
         "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-[color,background-color,opacity,scale] duration-150 enabled:active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed",
         variant === "primary" && "bg-fg text-bg enabled:hover:opacity-90 disabled:bg-base-3 disabled:text-subtle disabled:opacity-100",
@@ -121,8 +125,8 @@ export function PageHeader({ title, subtitle, beside, actions, className }: { cl
     <div className={cn("flex flex-wrap items-center justify-between gap-4 px-8 pb-5 pt-8", className)}>
       <div className="flex min-h-8 min-w-0 items-center gap-5">
         <h1 className="text-2xl font-medium tracking-[-0.025em] text-fg">{title}</h1>
-        {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
         {beside}
+        {subtitle && <p className="text-sm text-subtle">{subtitle}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>

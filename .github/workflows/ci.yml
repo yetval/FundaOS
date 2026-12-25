@@ -66,4 +66,10 @@ jobs:
           workspaces: app/src-tauri -> target
       # Building it needs the web part to be there, but not to be real.
       - run: mkdir ../dist
+      # Like a new Windows computer, where nobody chose a script policy yet. The terminal has to start agents there too.
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          foreach ($root in 'HKLM:', 'HKCU:') { Remove-ItemProperty "$root\SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell" ExecutionPolicy -ErrorAction SilentlyContinue }
+          exit 0
       - run: cargo test

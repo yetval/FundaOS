@@ -1,5 +1,6 @@
-import type { Metrics } from "./api";
+import type { Metrics, Raise } from "./api";
 import { relinkPart } from "./relink.ts";
+import { money } from "./utils.ts";
 
 /*
  * How long the cash lasts. The Home panel and the runway page both use this, so they always agree.
@@ -34,6 +35,9 @@ export const MAX_HIRES = 50;
 export const MAX_MONTHLY = 1e9;
 export const MAX_ONCE = 1e12;
 
+/** A hire's monthly cost until the founder says another. Home, Runway and ⌘K start from the same one. */
+export const HIRE_COST = 12_000;
+
 /** Past ten years a forecast says nothing, so everything stops there and says so. */
 export const CAP_MONTHS = 120;
 
@@ -50,7 +54,9 @@ const extraIn = (now: Now, month: number) => (month > 0 && now.extra?.length ? n
 /** Today's numbers, or null when cash or expenses are missing. */
 export function startingPoint(m: Metrics): Now | null {
   if (m.cash_on_hand === null || m.monthly_expenses === null) return null;
-  const start = { cash: m.cash_on_hand, burn: m.net_burn ?? m.monthly_expenses - (m.mrr ?? 0), mrr: m.mrr };
+  // Cash and costs are in dollars. Revenue in another currency can't be set against them without a rate nobody gave.
+  const mrr = (m.currency ?? "usd") === "usd" ? m.mrr : null;
+  const start = { cash: m.cash_on_hand, burn: m.net_burn ?? m.monthly_expenses - (mrr ?? 0), mrr };
   const coming = m.spending?.projection;
   if (!coming?.trend_pct) return start;
   return { ...start, extra: coming.months.map((x) => x.out - m.monthly_expenses!) };
@@ -99,6 +105,39 @@ export function hiresToAdd(plan: Plan, tried: { hires?: number; cost?: number },
   const there = plan.hires.filter((h) => h.start === start && h.monthly === tried.cost).length;
   return Math.max(0, Math.min(tried.hires - there, MAX_HIRES - plan.hires.length));
 }
+
+const join = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : (words[0] ?? ""));
+
+/** What in a plan changes the forecast, in words: "2 hires and a $4,000,000 raise". Empty when nothing does, so there is no second number to show. */
+export function planText(plan: Plan, now: Now, today: Date): string {
+  const ahead = (month: string) => monthsAhead(month, today) >= 0;
+  const hires = plan.hires.filter((h) => h.monthly && ahead(h.start)).length;
+  return join([
+    ...(hires ? [`${hires} ${hires === 1 ? "hire" : "hires"}`] : []),
+    ...(plan.growth_pct && now.mrr ? [`${plan.growth_pct}% growth a month`] : []),
+    ...(plan.one_off?.amount && ahead(plan.one_off.month) ? [`a ${money(plan.one_off.amount)} one-off cost`] : []),
+    ...(plan.raise?.amount && ahead(plan.raise.month) ? [`a ${money(plan.raise.amount)} raise`] : []),
+  ]);
+}
+
+export const raiseAhead = (plan: Plan, today: Date) => (plan.raise?.amount && monthsAhead(plan.raise.month, today) >= 0 ? plan.raise : null);
+
+/** What a number with the plan is called. A raise in it isn't in the bank, so the name says so. */
+export const planLabel = (plan: Plan, today: Date): string => {
+  const raise = raiseAhead(plan, today);
+  return raise ? `With your plan, once ${money(raise.amount)} arrives` : "With your plan";
+};
+
+// ---- The round ----
+
+const said = (r: Pick<Raise, "round">) => r.round.by === "you";
+
+/** Whether a round is going on. What the founder said wins over what the mail looks like. */
+export const underway = (r: Pick<Raise, "round" | "committed" | "investors">): boolean =>
+  r.round.value !== null || (!said(r) && (r.committed > 0 || r.investors.some((i) => ["diligence", "term_sheet", "committed"].includes(i.stage))));
+
+/** The amount a round is for, or null when there is none to plan with. It isn't in the bank, so nothing counts it by itself. */
+export const roundTarget = (r: Pick<Raise, "round" | "target">): number | null => (said(r) && r.round.value === null ? null : r.target.value || null);
 
 // ---- The forecast ----
 
@@ -154,16 +193,23 @@ export function forecast(now: Now, plan: Plan, today: Date): Forecast {
 
 /** Where today's numbers come from, and what is missing from them. */
 export function runwaySource(m: Metrics, sample = false): string {
-  if (sample) return "Sample bank data";
-  if (m.cash_source === "mercury") return "Live from Mercury, from what you've been spending";
+  if (m.cash_source === "mercury") return sample ? "Sample bank data" : "Live from Mercury";
   if (relinkPart(m.bank_error)) return "The numbers you entered, until Mercury is linked again";
   if (m.bank_error) return "Mercury didn't answer. These are the numbers you entered";
   if (m.error) return "Stripe didn't answer, so revenue counts as zero";
-  return "From the numbers you entered";
+  if (!m.cash_as_of) return "From the numbers you entered";
+  const at = new Date(m.cash_as_of);
+  const thisYear = at.getFullYear() === new Date().getFullYear();
+  return `From the numbers you entered on ${at.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(thisYear ? {} : { year: "numeric" }) })}`;
 }
 
 export function monthsText(months: number): string {
   return months > CAP_MONTHS ? "10+ years" : `${Math.max(0, months).toFixed(1)} mo`;
+}
+
+/** "1 month", "15.5 months", or "10+ years". */
+export function monthsInWords(months: number): string {
+  return months > CAP_MONTHS ? "10+ years" : `${Math.max(0, months)} ${months === 1 ? "month" : "months"}`;
 }
 
 export function forecastText(f: Forecast): string {

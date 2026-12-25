@@ -1,5 +1,5 @@
 import { CheckCircle2, ExternalLink } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type AppInfo, type Apps, type Provider } from "../lib/api";
 import * as cache from "../lib/cache";
 import { localServer, usingLocal } from "../lib/server";
@@ -40,6 +40,94 @@ export function useApps() {
   return { data, error, load };
 }
 
+/** The demo's rows. One click links an app for show, and its line then says what came in. */
+function DemoLinks({ apps, linked, onAllLinked }: { apps: AppInfo[]; linked: () => Promise<unknown>; onAllLinked?: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const off = apps.filter((a) => a.state !== "linked");
+  const box = useRef<HTMLDivElement>(null);
+  const goOn = (from?: string) => {
+    const next = box.current?.querySelector<HTMLElement>("[data-link]");
+    if (next) next.focus();
+    else if (onAllLinked) onAllLinked();
+    else document.getElementById(`settings-${from}`)?.focus();
+  };
+  useEffect(() => {
+    if (onAllLinked) goOn();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function run(name: string, work: () => Promise<unknown>) {
+    setBusy(name);
+    setError(null);
+    try {
+      await work();
+    } catch (e) {
+      setError(e as Error);
+    } finally {
+      await linked();
+      setBusy(null);
+      // The button that was pressed is gone, so the keyboard goes on with the next one.
+      window.setTimeout(() => document.activeElement === document.body && goOn(name), 0);
+    }
+  }
+  const linkAll = async () => {
+    for (const a of off) await linkSample(a.id, !onAllLinked); // one after the other, since they are kept together
+  };
+
+  if (apps.length === 0) return <p className="text-sm text-muted">No apps picked yet.</p>;
+  return (
+    <div ref={box}>
+      <div className="mb-5 flex min-h-8 items-center gap-4">
+        <p className="flex-1 text-sm text-muted">This is the demo, so linking is pretend. No browser opens and no company is asked.</p>
+        {off.length > 1 && (
+          <Button data-link onClick={() => void run("all", linkAll)} loading={busy === "all"} disabled={busy !== null}>
+            Link all {off.length}
+          </Button>
+        )}
+      </div>
+      <ul className="grid gap-4">
+        {apps.map((a) => (
+          <li key={a.id} id={`settings-${a.id}`} tabIndex={-1} className="flex min-h-8 items-center gap-3 outline-none">
+            <AppMark app={a} />
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-medium text-fg">{a.name}</div>
+              <div className="truncate text-xs text-subtle">{a.why}</div>
+            </div>
+            {a.state === "linked" ? (
+              <span className="flex items-center gap-3 text-xs text-subtle">
+                <span className="flex items-center gap-1.5">
+                  <CheckCircle2 aria-hidden className="h-4 w-4" /> Linked
+                </span>
+                <span className="rounded-md bg-base-3 px-1.5 py-0.5 text-2xs font-medium text-muted">Demo</span>
+                <button type="button" onClick={() => void run(a.id, () => unlinkSample(a.id))} disabled={busy !== null} className="hit hover:text-fg" aria-label={`Unlink ${a.name}`}>
+                  Unlink
+                </button>
+              </span>
+            ) : (
+              <Button data-link onClick={() => void run(a.id, () => linkSample(a.id, !onAllLinked))} loading={busy === a.id} disabled={busy !== null} aria-label={`Link ${a.name}`}>
+                Link
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <ErrorNote error={error} className="mt-4" />
+    </div>
+  );
+}
+
+/** On the demo's server this only notes the link. The mail comes in now, or at the end of setup, when the company has its last name. */
+async function linkSample(id: string, now: boolean) {
+  await api.signIn(id);
+  if (now && id === "gmail") await api.syncInbox();
+}
+
+/** Sample mail is made up, so it goes with the link and comes back with it. */
+async function unlinkSample(id: string) {
+  await api.unlinkApp(id);
+  if (id === "gmail") await api.deleteMyMail();
+}
+
 /** One row per app: signs in where that works, and asks for a key where it doesn't. */
 export default function LinkApps({
   data,
@@ -47,6 +135,7 @@ export default function LinkApps({
   load,
   onLinked,
   onTyped,
+  onAllLinked,
 }: {
   data: Apps;
   ids: string[];
@@ -54,6 +143,8 @@ export default function LinkApps({
   onLinked?: () => Promise<unknown>;
   /** Whether something is typed that isn't saved yet. */
   onTyped?: (typed: boolean) => void;
+  /** Setup in the demo starts on its first button, and goes on from here when nothing is left to link. */
+  onAllLinked?: () => void;
 }) {
   const [withKey, setWithKey] = useState<string[]>([]);
   const [error, setError] = useState<{ id: string; error: Error } | null>(null);
@@ -130,9 +221,7 @@ export default function LinkApps({
   const pasted = apps.filter((a) => takesKey(a) && a.via !== "signin" && (!a.signin || a.state === "linked" || withKey.includes(a.id)));
   const rows = apps.filter((a) => !pasted.includes(a));
 
-  if (data.demo) {
-    return <p className="text-sm leading-relaxed text-muted">The sample company comes with made-up accounts, so there is nothing to link. To link yours, open your own company under Server, further down in Settings.</p>;
-  }
+  if (data.demo) return <DemoLinks apps={apps} linked={linked} onAllLinked={onAllLinked} />;
   if (apps.length === 0) return <p className="text-sm text-muted">No apps picked yet.</p>;
 
   return (

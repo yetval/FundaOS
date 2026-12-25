@@ -23,6 +23,7 @@ export default function ClaudeSignIn({ logo, command, check, onClose }: { logo: 
   const running = status === "running" || status === "starting";
   const used = running || status === "exited";
   useDialogFocus(box, true);
+  const [inside, setInside] = useState(false);
 
   const close = useCallback(() => {
     void terminals.dispose(TERMINAL);
@@ -80,18 +81,19 @@ export default function ClaudeSignIn({ logo, command, check, onClose }: { logo: 
           <AppMark app={{ name: "Claude", logo }} className="h-12 w-12 rounded-xl" />
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-medium text-fg">Sign in with Claude</h2>
-            <p className="text-sm text-subtle">With your Claude Console account, and no key to copy</p>
+            <p className="text-sm text-subtle">With your Claude Console account</p>
           </div>
           <button type="button" onClick={close} aria-label="Close" className="self-start rounded-lg p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
             <X className="h-4 w-4" />
           </button>
         </div>
         <p className="text-sm leading-relaxed text-muted">
-          Your browser opens, and you pick a workspace there. What FundaOS uses is billed to that Console organization, not to a claude.ai plan.
+          Pick a workspace in your browser. Its Console organization is billed, not a claude.ai plan.
         </p>
         <div>
           <div className="mb-1.5 flex items-center justify-between text-xs text-subtle">
-            {desktop ? "This runs on your computer. It gets Anthropic's ant tool first, if you don't have it" : "Run this in a terminal on this computer"}
+            {desktop ? "Runs on your computer, and gets Anthropic's ant tool if it's missing" : "Run this in a terminal on this computer"}
+            {inside && <span className="shrink-0">⇧Esc to leave</span>}
             {!desktop && (
               <button type="button" onClick={() => void navigator.clipboard.writeText(command).then(() => setCopied(true))} className="hit flex items-center gap-1 text-muted hover:text-fg">
                 <Copy className="h-3 w-3" /> {copied ? "Copied" : "Copy"}
@@ -100,7 +102,21 @@ export default function ClaudeSignIn({ logo, command, check, onClose }: { logo: 
           </div>
           <code className="selectable block whitespace-pre-wrap break-words rounded-lg bg-base px-3 py-2.5 font-mono text-xs leading-relaxed text-fg">{command.split("; ").join("\n")}</code>
         </div>
-        {used && <div ref={screen} className="h-44 shrink-0 overflow-hidden rounded-lg bg-base p-2" onMouseDown={() => terminals.focus(TERMINAL)} />}
+        {used && (
+          <div
+            ref={screen}
+            className="h-44 shrink-0 overflow-hidden rounded-lg bg-base p-2"
+            onMouseDown={() => terminals.focus(TERMINAL)}
+            onFocus={() => setInside(true)}
+            onBlur={() => setInside(false)}
+            onKeyDownCapture={(e) => {
+              if (e.key !== "Escape" || !e.shiftKey) return;
+              e.preventDefault();
+              e.stopPropagation();
+              box.current?.querySelector("button")?.focus();
+            }}
+          />
+        )}
         <ErrorNote error={error ?? (status === "error" ? terminals.status(TERMINAL).error : null)} />
         <div className="flex items-center gap-3">
           {desktop ? (

@@ -1,19 +1,30 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { navFor, PAGES, shortcutTarget } from "../src/lib/nav.ts";
+import { AI, holds, MONEY, navFor, PAGES, shortcutTarget } from "../src/lib/nav.ts";
+
+const ROLES = ["ceo", "engineer", "gtm"] as const;
 
 test("number shortcuts follow the order of the top bar", () => {
-  assert.deepEqual(["1", "2", "3", "4", "5", "6", "7", "8", ","].map((k) => shortcutTarget(k)), ["/", "/inbox", "/systems", "/updates", "/runway", "/raise", "/media", "/market", "/settings"]);
-  for (const key of ["0", "9", "k", "Enter"]) assert.equal(shortcutTarget(key), null);
+  assert.deepEqual(["1", "2", "3", "4", "5", ","].map((k) => shortcutTarget(k)), ["/", "/inbox", "/runway", "/media", "/market", "/settings"]);
+  for (const key of ["0", "6", "k", "Enter"]) assert.equal(shortcutTarget(key), null);
+  assert.equal(shortcutTarget("4", "gtm"), "/raise");
+  assert.equal(shortcutTarget("4", "engineer"), "/models");
+  assert.equal(shortcutTarget("5", "engineer"), null);
 });
 
-test("each role has its own top bar, and its shortcuts follow it", () => {
-  assert.equal(shortcutTarget("3", "gtm"), "/media");
-  assert.equal(shortcutTarget("4", "engineer"), "/models");
-  assert.equal(shortcutTarget("5", "engineer"), "/market");
-  assert.equal(shortcutTarget("6", "engineer"), null);
-  for (const role of ["ceo", "engineer", "gtm"] as const) {
-    assert.equal(navFor(role)[0].to, "/");
-    assert.ok(navFor(role).every((p) => PAGES.includes(p)));
+test("the bar stays short, starts at Home and only holds real screens", () => {
+  for (const role of ROLES) {
+    const bar = navFor(role);
+    assert.ok(bar.length <= 5);
+    assert.deepEqual(bar.slice(0, 2).map((p) => p.to), ["/", "/inbox"]);
+    for (const place of bar) for (const p of place.pages ?? [place]) assert.ok(PAGES.some((q) => q.to === p.to && q.label === p.label));
+  }
+});
+
+test("a group is lit on each of its screens, and on no other", () => {
+  for (const [role, group] of [["ceo", MONEY], ["gtm", MONEY], ["ceo", AI], ["engineer", AI]] as const) {
+    const place = navFor(role).find((p) => p.label === group.label)!;
+    assert.ok(holds(place, place.to));
+    for (const p of PAGES) assert.equal(holds(place, p.to), group.pages.some((q) => q.to === p.to));
   }
 });

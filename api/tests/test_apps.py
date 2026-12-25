@@ -179,6 +179,7 @@ def test_with_many_accounts_the_browser_says_whose_account_it_is(client, vendor,
     monkeypatch.setattr(get_settings(), "auth_mode", "firebase")
     page = go(client, link)
     assert page.status_code == 200 and "founder@example.com" in page.text and "/authorize?" in page.text
+    assert "If someone sent you this link" in page.text  # an address isn't proof: anyone can sign up with it
 
 
 def test_a_server_without_https_says_what_to_do(client, vendor, monkeypatch):
@@ -228,8 +229,108 @@ async def test_of_two_writers_only_one_wins(client):
     assert await store.compare_and_set(key, "c", None, None) and await store.get(key) is None
 
 
-def test_the_sample_company_links_nothing(client):
-    assert client.post("/apps/linear/signin", headers=AUTH).status_code == 409
+async def test_a_new_credentials_key_only_means_signing_in_again(client, monkeypatch):
+    from mcp.client.oauth import StoreKey
+
+    settings, store, key = get_settings(), app_oauth.DbStore(), StoreKey(kind="registration", id="rotated")
+    monkeypatch.setattr(settings, "credentials_key", "one")
+    assert await store.compare_and_set(key, None, "old", None)
+    monkeypatch.setattr(settings, "credentials_key", "two")
+    assert await store.get(key) is None
+    assert await store.compare_and_set(key, None, "new", None) and await store.get(key) == "new"
+    assert not await store.compare_and_set(key, None, "third", None)
+
+
+def test_two_sign_ins_at_once_dont_end_each_other(client, vendor):
+    """A browser keeps one cookie per name and path."""
+    paths = []
+    for _ in range(2):
+        link = client.post("/apps/linear/signin", headers=AUTH).json()["url"]
+        first = go(client, link)
+        back = parse_qs(urlsplit(first.headers["location"]).query)["redirect_uri"][0]
+        paths.append((urlsplit(back).path, first.headers["set-cookie"]))
+    assert all(f"Path={path};" in cookie for path, cookie in paths)
+
+
+def test_another_account_never_sees_the_last_ones_numbers(client, vendor):
+    from app.integrations import buffer, mcp_read
+
+    mcp_read._accounts["founder"], buffer._kept["founder"] = "acct_old", (float("inf"), {})
+    _, back, cookies = browser(client)
+    assert go(client, back, cookies).status_code == 200
+    assert "founder" not in mcp_read._accounts and "founder" not in buffer._kept
+    client.delete("/apps/linear", headers=AUTH)
+
+
+async def test_a_line_that_drops_only_costs_that_one_app(client, vendor):
+    import asyncio
+    from contextlib import AsyncExitStack
+
+    _, back, cookies = browser(client)
+    assert go(client, back, cookies).status_code == 200
+    async with AsyncExitStack() as stack:
+        tools = await app_oauth.open_tools("founder", apps.BY_ID["linear"], stack.enter_async_context)
+        vendor.server.should_exit = vendor.server.force_exit = True
+        while any(s.is_serving() for s in vendor.server.servers):
+            await asyncio.sleep(0.01)
+        for _ in range(2):
+            assert await tools[0].call({}) == "Error: Linear didn't answer."
+    client.delete("/apps/linear", headers=AUTH)
+
+
+async def test_servers_the_operator_added_get_their_headers_and_only_read(vendor, monkeypatch):
+    import json
+    from contextlib import AsyncExitStack
+
+    from app.agent import agent
+
+    vendor.tokens.add("operator")
+    servers = [{"name": n, "url": f"{vendor.base}/mcp", "headers": {"Authorization": "Bearer operator"}} for n in ("one", "my two")]
+    monkeypatch.setattr(get_settings(), "mcp_servers", json.dumps(servers))
+    async with AsyncExitStack() as stack:
+        tools = await agent._configured_tools(stack)
+        assert [t.name for t in tools] == ["one_list_issues", "my_two_list_issues"]
+        assert await tools[1].call({}) == "VEN-1 Export is slow"
+    assert not vendor.wrote
+
+
+def test_a_tool_that_opens_any_address_is_a_way_out():
+    def tool(name):
+        return type("Tool", (), {"name": name, "annotations": ToolAnnotations(read_only_hint=True)})
+
+    for name in ("web_fetch_vercel_url", "get_access_to_vercel_url", "web_search", "fetch-webpage"):
+        assert not app_oauth.reads_only(tool(name)), name
+    for name in ("notion-fetch", "list_issues", "get_website_stats", "search_documentation", "get_open_webhooks"):
+        assert app_oauth.reads_only(tool(name)), name
+
+
+async def test_what_is_set_on_a_shared_server_is_not_everyones(client, monkeypatch):
+    from app.integrations import key_check
+    from app.integrations.client import connection_status
+
+    settings = get_settings()
+    for name, value in {"demo_mode": False, "stripe_api_key": "rk_owner", "github_token": "ghp_owner", "mercury_api_token": "m_owner", "gmail_address": "owner@lumen.dev", "gmail_app_password": "abcd"}.items():
+        monkeypatch.setattr(settings, name, value)
+    assert (await connection_status("someone"))["stripe"]["connected"]
+    monkeypatch.setattr(settings, "auth_mode", "firebase")
+    assert not any(s["connected"] for s in (await connection_status("someone")).values())
+
+    async def never(*_):
+        raise AssertionError("tried the owner's password")
+
+    monkeypatch.setattr(key_check, "_gmail", never)
+    assert (await key_check.check({"GMAIL_ADDRESS": "owner@lumen.dev"}))["GMAIL_APP_PASSWORD"]["status"] == "rejected"
+
+
+def test_the_sample_company_links_nothing_for_real(client, monkeypatch):
+    async def never(*_, **__):
+        raise AssertionError("started a real sign-in")
+
+    monkeypatch.setattr(app_oauth, "start", never)
+    monkeypatch.setattr(app_oauth, "new_ticket", never)
+    assert client.post("/apps/linear/signin", headers=AUTH).json() == {"ok": True, "demo": True}
+    assert next(a for a in client.get("/apps", headers=AUTH).json()["apps"] if a["id"] == "linear")["via"] == "demo"
+    assert client.delete("/apps/linear", headers=AUTH).status_code == 200
     assert client.put("/apps/slack/token", headers=AUTH, json={"token": "xoxb-12345"}).status_code == 409
     listed = client.get("/apps", headers=AUTH).json()
     assert len(listed["apps"]) == 20 and listed["demo"] is True

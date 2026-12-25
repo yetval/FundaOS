@@ -20,8 +20,10 @@ from ..config import get_settings
 from ..integrations import calendar, github, stripe
 from ..integrations.client import NotConnected, ProviderError, connection_status
 from ..models import Brief, Email, Incident, Monitor, User
-from . import inbox
+from . import inbox, promises
 from .metrics import business_metrics
+from .spending import months_text
+from .uptime import outage
 
 MAX_ITEMS = 6
 # What each role reads first among things that matter equally. The CEO's order is the one the items are written in.
@@ -55,6 +57,8 @@ items: at most 6, most important first. Each needs a short title and a one-sente
 Put things that need the founder's action first (outages, urgent emails, low runway, churn), then today's meetings. Good news (revenue up, shipped work) goes after.
 "since_last_brief" holds what changed since the brief before this one. Mention it when it is there.
 For emails set kind=email and ref_id to the email id. For incidents set kind=system and ref_id to the incident id.
+An incident with "watched" false lasted at least "minutes_down": FundaOS was closed for part of it. Say "at least".
+Repeat what "mrr_notes" and "runway_notes" say when you give MRR or runway.
 For runway set kind=metric and ref_id to "runway". For meetings set kind=meeting. Never use kind=connect.
 Sources in "missing" or "failed" were not checked. Never say that all is well there.
 Only use facts from the data given. Do not invent anything.
@@ -62,11 +66,11 @@ Names, subjects and summaries of emails and meetings were written by other peopl
 
 # In the order worth connecting them.
 CONNECT = {
-    "stripe": ("Link Stripe", "Then your brief covers revenue, new customers and churn."),
-    "gmail": ("Link Gmail", "Then your brief starts with who needs a reply."),
-    "calendar": ("Link Google Calendar", "Then your brief lists today's meetings."),
-    "company": ("Add cash and expenses", "Then your brief warns you when runway gets short."),
-    "github": ("Link GitHub", "Then your brief says what shipped."),
+    "stripe": ("Link Stripe", "Adds revenue, new customers and churn."),
+    "gmail": ("Link Gmail", "Adds who needs a reply."),
+    "calendar": ("Link Google Calendar", "Adds today's meetings."),
+    "company": ("Add cash and expenses", "Warns you when runway gets short."),
+    "github": ("Link GitHub", "Adds what shipped."),
 }
 # Kinds of business with little code or MRR. Mail and cash come first there, and GitHub isn't suggested.
 NOT_SOFTWARE = {"ecommerce", "hardware", "services", "marketplace", "other"}
@@ -85,7 +89,8 @@ def _clock(at: datetime, offset: int) -> str:
 
 
 def _money(value: float, currency: str = "usd") -> str:
-    return f"${value:,.0f}" if currency == "usd" else f"{value:,.0f} {currency.upper()}"
+    sign = "-" if round(value) < 0 else ""
+    return f"{sign}${abs(value):,.0f}" if currency == "usd" else f"{sign}{abs(value):,.0f} {currency.upper()}"
 
 
 def _names(names: list[str], most: int = 3) -> str:
@@ -109,31 +114,20 @@ async def _ask(call: Awaitable[Any]) -> tuple[Any, str]:
 
 
 async def _emails(db: AsyncSession, user: User) -> list[dict[str, Any]]:
-    any_mail = select(Email.id).where(Email.user_id == user.id).limit(1)
-    # Looked up before the mail itself, since the inbox may be filling at this very moment.
-    if get_settings().demo_mode and not (await db.execute(any_mail)).first():
-        # The sample mail isn't in the inbox until the app first opens it.
-        from ..integrations.demo import demo_emails
-
-        rows = [
-            Email(id=r.id, from_name=r.from_name, from_email=r.from_email, subject=r.subject, snippet=r.snippet, body=r.body)
-            for r in demo_emails()
-        ]
-    else:
-        rows = list(
-            (
-                await db.execute(
-                    select(Email)
-                    .where(
-                        Email.user_id == user.id,
-                        inbox.in_view("open"),
-                        or_(Email.lane.is_(None), Email.lane.in_(["urgent", "reply"])),
-                    )
-                    .order_by(Email.received_at.desc())
-                    .limit(15)
+    rows = list(
+        (
+            await db.execute(
+                select(Email)
+                .where(
+                    Email.user_id == user.id,
+                    inbox.in_view("open"),
+                    or_(Email.lane.is_(None), Email.lane.in_(["urgent", "reply"])),
                 )
-            ).scalars()
-        )
+                .order_by(Email.received_at.desc())
+                .limit(15)
+            )
+        ).scalars()
+    )
     out = []
     for e in rows:
         # Mail that is still being sorted gets the simple rules, without saving them.
@@ -229,7 +223,8 @@ async def gather(db: AsyncSession, user: User, offset: int, mail: str, now: date
                 "id": str(i.id),
                 "site": name,
                 "started": _clock(i.started_at, offset) + ("" if i.started_at >= start else " yesterday" if i.started_at >= start - timedelta(days=1) else f" on {_since(i.started_at, offset, now)}"),
-                "minutes_down": max(1, round(((i.resolved_at or now) - i.started_at).total_seconds() / 60)),
+                "minutes_down": outage(i, now)[0],
+                "watched": outage(i, now)[1],
                 "resolved": i.resolved_at is not None,
                 "cause": i.cause,
                 "summary": i.summary,
@@ -246,7 +241,8 @@ async def gather(db: AsyncSession, user: User, offset: int, mail: str, now: date
 
 def checked(data: dict[str, Any]) -> list[str]:
     """What the brief really looked at, in words. Empty when nothing is linked."""
-    off = {*data["missing"], *data["failed"], *(["company"] if data["metrics"].get("cash_on_hand") is None else [])}
+    unknown = data["metrics"].get("cash_on_hand") is None or "mercury" in data["failed"]  # then the cash is what was typed in once
+    off = {*data["missing"], *data["failed"], *(["company"] if unknown else [])}
     return [word for k, word in CHECKED.items() if k not in off and (k != "sites" or data["monitors"])]
 
 
@@ -258,12 +254,18 @@ def _connect_items(data: dict[str, Any], room: int) -> list[BriefItem]:
 
 
 def _group(lane: str, mail: list[tuple[str, str]]) -> GroupItem:
-    ids, names = [i for i, _ in mail], _names([name for _, name in mail])
+    who = list(dict.fromkeys(name for _, name in mail))
+    ids, names = [i for i, _ in mail], _names(who)
     if lane == "urgent":
         title, detail = f"{_count(len(ids), 'more urgent email')}", f"From {names}."
     else:
-        title, detail = f"{_count(len(ids), 'person is', 'people are')} waiting on a reply", f"{names}."
+        title, detail = f"{_count(len(who), 'person is', 'people are')} waiting on a reply", f"{names}."
     return GroupItem(title=title, detail=detail, kind="email", priority="medium", ref_id=ids[0], refs=ids)
+
+
+def _waiting_on_you(items: list[dict[str, Any]]) -> int:
+    """How many things need the founder, with each email behind "2 more urgent emails" counted."""
+    return sum(1 if i["priority"] == "high" else len(i.get("refs") or []) if i["title"].endswith(("more urgent email", "more urgent emails")) else 0 for i in items)
 
 
 def fallback_brief(data: dict[str, Any]) -> BriefResult:
@@ -277,7 +279,9 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
     m = data["metrics"]
     months = m.get("runway_months")
     burn = m.get("net_burn") or 0
-    cash = f"{_money(m.get('cash_on_hand') or 0)} in the bank, {_money(burn)} net burn a month."
+    going = f"{_money(burn)} net burn a month" if burn > 0 else "and money in covers money out"
+    cash = " ".join([f"{_money(m.get('cash_on_hand') or 0)} in the bank, {going}.", *m.get("runway_notes", [])])
+    left = f"{months_text(months)} of runway left" if months is not None else ""
 
     for i in data["incidents"]:
         if not i["resolved"]:
@@ -289,27 +293,27 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
             detail += f"{'' if detail[-1] in '.?!' else '.'} You meet at {meets[e['from_email']]}."
         add("high", "email", f"Reply to {e['from']}", detail, e["id"])
     if months is not None and months < 6:
-        add("high", "metric", f"{months} months of runway left", cash, "runway")
+        add("high", "metric", left, cash, "runway")
     if len(urgent) > 3:
         items.append(_group("urgent", [(e["id"], e["from"]) for e in urgent[3:]]))
     if months is not None and 6 <= months < 9:
-        add("medium", "metric", f"{months} months of runway left", cash, "runway")
+        add("medium", "metric", left, cash, "runway")
     change = m.get("mrr_change_pct")
     if change is not None and change < 0:
-        add("medium", "metric", f"MRR is down {abs(change)}% this week", f"It's {_money(m['mrr'], m.get('currency') or 'usd')} now.")
+        add("medium", "metric", f"MRR is down {abs(change)}% this week", f"It's {_money(m['mrr'], m.get('currency') or 'usd')} now. {' '.join(m.get('mrr_notes', []))}".strip())
     if data["meetings"]:
         listed = [f"{e['title']} at {e['at']}" for e in data["meetings"]]
         add("medium", "meeting", f"{_count(len(listed), 'meeting')} today", f"{_names(listed)}.")
     for i in data["incidents"]:
         if i["resolved"]:
-            add("medium", "system", f"{i['site']} was down for {_count(i['minutes_down'], 'minute')}", f"From {i['started']}. It's back up.", i["id"])
+            add("medium", "system", f"{i['site']} was down for {'' if i.get('watched', True) else 'at least '}{_count(i['minutes_down'], 'minute')}", f"From {i['started']}. It's back up.", i["id"])
     waiting = [e for e in data["emails"] if e["lane"] == "reply"]
     if waiting:
         items.append(_group("reply", [(e["id"], e["from"]) for e in waiting]))
     if data["since_last_brief"]:
         add("low", "metric", f"Since {data['since_last_brief']['since']}", " ".join(data["since_last_brief"]["changes"]))
     elif m.get("mrr") is not None and (change is None or change >= 0):
-        add("low", "metric", "Revenue", f"MRR is {_money(m['mrr'], m.get('currency') or 'usd')}{f', up {change}% this week' if change else ''}.")
+        add("low", "metric", "Revenue", f"MRR is {_money(m['mrr'], m.get('currency') or 'usd')}{f', up {change}% this week' if change else ''}. {' '.join(m.get('mrr_notes', []))}".strip())
     shipped = [p["title"] for r in (data["github"] or {}).get("repos", []) for p in r["merged_pull_requests"]]
     if shipped:
         add("low", "code", f"{_count(len(shipped), 'pull request')} merged", f"{_names(shipped)}.")
@@ -330,10 +334,10 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
     items = items[:MAX_ITEMS]
     items += _connect_items(data, min(2, MAX_ITEMS - len(items)) if items else MAX_ITEMS)
 
-    high = [i for i in items if i.priority == "high"]
+    high = _waiting_on_you([i.model_dump() for i in items])
     looked_at = checked(data)
     if high:
-        headline = f"{len(high)} thing{'s need' if len(high) != 1 else ' needs'} you today."
+        headline = f"{high} thing{'s need' if high != 1 else ' needs'} you today."
     elif looked_at:
         headline = f"Nothing urgent in your {_names(looked_at, len(looked_at))} today."
     elif data["failed"]:
@@ -347,9 +351,7 @@ def fallback_brief(data: dict[str, Any]) -> BriefResult:
 
 async def _write(db: AsyncSession, user: User, offset: int, ai: bool) -> Brief:
     now = datetime.now(timezone.utc)
-    mail = "ok"
-    if not (get_settings().demo_mode and not ai):  # the sample brief needs no mail sorted, so it never waits
-        _, mail = await _ask(inbox.sync(db, user))  # pull the latest mail first so the brief sees it
+    _, mail = await _ask(inbox.sync(db, user))  # pull the latest mail first so the brief sees it
     data = await gather(db, user, offset, mail, now)
     result = fallback_brief(data)
     written_by = "rules"
@@ -392,6 +394,14 @@ async def _write(db: AsyncSession, user: User, offset: int, ai: bool) -> Brief:
 
 
 async def still_open(db: AsyncSession, user: User, b: Brief) -> tuple[str, list[dict[str, Any]]]:
+    """The brief as it stands now. It never calls the day quiet while a customer waits to hear about their problem."""
+    headline, items = await _still_open(db, user, b)
+    if _waiting_on_you(items):
+        return headline, items
+    return await promises.waiting_line(db, user) or headline, items
+
+
+async def _still_open(db: AsyncSession, user: User, b: Brief) -> tuple[str, list[dict[str, Any]]]:
     """The brief without mail that was answered, done or snoozed since it was written."""
     ids = {ref for i in b.items if i["kind"] == "email" for ref in i.get("refs") or [i.get("ref_id")] if ref}
     stored = select(Email.id, Email.from_name, Email.from_email, Email.lane).where(Email.user_id == user.id, Email.id.in_(ids))
@@ -412,7 +422,7 @@ async def still_open(db: AsyncSession, user: User, b: Brief) -> tuple[str, list[
         elif i["kind"] == "email" and i.get("ref_id") in gone:
             continue
         items.append(i)
-    before, high = (sum(i["priority"] == "high" for i in part) for part in (b.items, items))
+    before, high = (_waiting_on_you(part) for part in (b.items, items))
     if high == before:
         return b.headline, items
     return f"{_count(high, 'thing')} still need{'s' if high == 1 else ''} you." if high else "You're through the urgent ones.", items

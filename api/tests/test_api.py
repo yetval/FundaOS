@@ -8,9 +8,10 @@ import pytest
 from app.agent import llm
 from app.config import get_settings
 from app.db import SessionLocal
+from app.integrations.demo import SAMPLE_DRAFT
 from app.models import Check, Email, Incident, Monitor, User
 from app.services import inbox as inbox_service
-from app.services import uptime
+from app.services import metrics, uptime
 from app.services.updates import PROMPTS, unfilled
 from tests.conftest import AUTH
 
@@ -102,6 +103,8 @@ def test_systems(client):
     api = data["monitors"][1]
     assert 99 < api["uptime_24h"] < 100 and 1430 <= api["watched_24h_minutes"] <= 1441
     assert data["monitors"][0]["uptime_24h"] == 100
+    assert data["monitors"][0]["hours"] == [0] * 24
+    assert len(api["hours"]) == 24 and 6 <= sum(api["hours"]) <= 9
     assert client.post("/systems/monitors", headers=AUTH, json={"name": "x", "url": "ftp://nope"}).status_code == 400
 
 
@@ -124,6 +127,7 @@ async def test_uptime_counts_outages_and_only_the_time_somebody_was_looking(clie
         db.add(m)
         await db.flush()
         assert await uptime.uptime(db, m.id) == (None, 0)
+        assert await uptime.by_hour(db, m.id) == [None] * 24
         db.add(Check(monitor_id=m.id, checked_at=ago(minutes=60), ok=True))
         await db.flush()
         assert await uptime.uptime(db, m.id) == (None, 0)  # one look says nothing about a day
@@ -136,6 +140,8 @@ async def test_uptime_counts_outages_and_only_the_time_somebody_was_looking(clie
         db.add(Incident(user_id="founder", monitor_id=m.id, started_at=ago(minutes=30), resolved_at=ago(minutes=18), log=[]))
         await db.flush()
         assert await uptime.uptime(db, m.id) == (90, 120)
+        hours = await uptime.by_hour(db, m.id)
+        assert hours[-1] == 12 and [n for n, h in enumerate(hours) if h == 0] == [3] and hours.count(None) == 22
         db.add(Incident(user_id="founder", monitor_id=m.id, started_at=ago(seconds=1), resolved_at=now, log=[]))
         await db.flush()
         assert (await uptime.uptime(db, m.id))[0] < 90
@@ -183,6 +189,21 @@ def test_investor_update_flow(client):
     client.patch(f"/updates/{u['id']}", headers=AUTH, json={"body": "MRR is up. We'd love an intro to Acme."})
     sent = client.post(f"/updates/{u['id']}/send", headers=AUTH).json()
     assert sent["status"] == "sent"
+
+
+def test_a_board_changed_in_another_window_is_not_overwritten(client):
+    before = client.get("/me", headers=AUTH).json()["workspace"]
+    save = lambda **kw: client.put("/me/workspace", headers=AUTH, json={"panels": [{"id": "a", "type": "notes"}], "layout": [], **kw})  # noqa: E731
+    try:
+        assert save(rev="one").status_code == 200  # an older app doesn't say what it follows
+        assert save(rev="two", known=["one"]).json()["workspace"]["rev"] == "two"
+        late = save(rev="three", known=["one", None])
+        assert late.status_code == 409 and "another window" in late.json()["detail"]
+        now = client.get("/me", headers=AUTH).json()["workspace"]
+        assert now["rev"] == "two" and "known" not in now
+        assert save(rev="three", known=["one", "two"]).status_code == 200
+    finally:
+        client.put("/me/workspace", headers=AUTH, json=before or {"panels": [], "layout": []})
 
 
 def test_workspace_roundtrip(client):
@@ -318,7 +339,7 @@ def test_investor_draft_has_real_numbers_without_ai(client):
     client.post("/inbox/sync", headers=AUTH)
     out = client.post("/inbox/demo-2/draft", headers=AUTH).json()
     assert "$18,420" in out["draft"] and "15.5 months" in out["draft"]
-    assert out["draft_sources"] == ["Stripe", "Mercury"]
+    assert out["draft_sources"] == ["Stripe", "Mercury", SAMPLE_DRAFT]
 
 
 # ---- rough handling: bad input, and an AI that fails
@@ -334,7 +355,7 @@ def test_bad_site_address_is_refused_and_not_saved(client, url):
 
 def test_removing_a_site_removes_its_outages(client):
     m = client.post("/systems/monitors", headers=AUTH, json={"name": "  ", "url": "http://127.0.0.1:9"}).json()
-    assert m["name"] == "Website" and m["status"] == "down"
+    assert m["name"] == "127.0.0.1" and m["status"] == "down"
     count = lambda: len(client.get("/systems", headers=AUTH).json()["incidents"])  # noqa: E731
     before = count()
     client.delete(f"/systems/monitors/{m['id']}", headers=AUTH)
@@ -390,7 +411,7 @@ def test_demo_draft_never_waits_on_the_ai(client, broken_ai, monkeypatch, kind):
 
         monkeypatch.setattr(inbox_service, "run_agent", hang)
     out = client.post("/inbox/demo-2/draft", headers=AUTH).json()
-    assert "$18,420" in out["draft"] and out["draft_sources"] == ["Stripe", "Mercury", inbox_service.NO_AI_SOURCE]
+    assert "$18,420" in out["draft"] and out["draft_sources"] == ["Stripe", "Mercury", SAMPLE_DRAFT, inbox_service.NO_AI_SOURCE]
 
 
 def test_sent_mail_cannot_come_back(client):
@@ -421,6 +442,87 @@ async def test_triage_falls_back_and_picks_up_unsorted_mail(client, broken_ai):
 def test_plain_investor_update_has_no_empty_bullets(client):
     body = client.post("/updates/generate", headers=AUTH).json()["body"]
     # Pull request titles are only a start: the update can't go out before the founder reworded them.
-    assert "Shipped\n[Reword these for investors]\n- Raise CSV export timeout" in body
+    assert "Shipped\n[Reword these for investors]\n- Fixed signup email validation\n- Usage-based billing meter\n" in body
     assert unfilled(body) == list(PROMPTS.values())
     assert not [line for line in body.splitlines() if line.strip() == "-"]
+
+
+def test_the_update_claims_nothing_a_customer_still_reports_and_keeps_cash_for_the_founder(client):
+    u = client.post("/updates/generate", headers=AUTH).json()
+    # Priya wrote that the export still fails, after #142 was merged.
+    assert "CSV" not in u["body"] and "timeout" not in u["body"]
+    assert u["metrics"]["held_back"] == [{"title": "Raised CSV export timeout from 2s to 5s", "who": "Priya Raman", "email_id": "demo-1"}]
+    assert "- Churn: 2 customers in 30 days, $398 a month" in u["body"]
+    assert not any(word in u["body"].lower() for word in ("cash", "runway", "burn"))
+    assert u["metrics"]["runway_months"] == 15.5  # the app offers it
+
+
+def test_the_token_from_the_docs_only_works_on_this_computer(client, monkeypatch):
+    """A web page can point a name of its own at 127.0.0.1, and then knows everything but the token."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "dev_token", "dev")
+    ask = lambda host, token="dev": client.get("/me", headers={"Authorization": f"Bearer {token}", "Host": host})  # noqa: E731
+    assert ask("localhost:8000").status_code == ask("127.0.0.1:8000").status_code == ask("[::1]:8000").status_code == 200
+    refused = ask("evil.example:8000")
+    assert refused.status_code == 401 and "DEV_TOKEN" in refused.json()["detail"]
+    assert "DEV_TOKEN" not in ask("evil.example:8000", "guess").text
+    monkeypatch.setattr(settings, "dev_token", "a-real-one")
+    assert ask("fundaos.example", "a-real-one").status_code == 200
+
+
+def test_a_token_in_other_letters_is_only_a_wrong_token(client):
+    assert client.get("/me", headers={"Authorization": "Bearer d\u00e9j\u00e0".encode("latin-1")}).status_code == 401
+
+
+def test_firebase_is_set_up_from_the_env_file(monkeypatch):
+    from app import firebase
+
+    made = {}
+    stand_in = type("Admin", (), {"_apps": {}, "initialize_app": staticmethod(lambda cred, options: made.update(cred=cred, **options))})
+    monkeypatch.setattr(firebase, "firebase_admin", stand_in)
+    monkeypatch.setattr(firebase, "credentials", type("Credentials", (), {"Certificate": staticmethod(lambda c: c), "ApplicationDefault": staticmethod(lambda: "none")}))
+    monkeypatch.setattr(get_settings(), "firebase_project_id", "lumen")  # where a .env file ends up
+    monkeypatch.setattr(get_settings(), "firebase_service_account_json", '{"type": "service_account"}')
+    firebase.init_firebase()
+    assert made == {"cred": {"type": "service_account"}, "projectId": "lumen"}
+
+
+def test_typed_numbers_carry_the_day_they_were_typed(client, monkeypatch):
+    before = client.get("/me", headers=AUTH).json()
+    first = client.patch("/me", headers=AUTH, json={"cash_on_hand": 500_000, "monthly_expenses": 50_000}).json()
+
+    async def dated(**ago):
+        async with SessionLocal() as db:
+            user = await db.get(User, first["id"])
+            if ago:
+                user.numbers_as_of = datetime.now(timezone.utc) - timedelta(**ago)
+                await db.commit()
+            return user.numbers_as_of
+
+    try:
+        assert datetime.now(timezone.utc) - asyncio.run(dated()) < timedelta(minutes=1)
+        old = asyncio.run(dated(days=90))
+        client.patch("/me", headers=AUTH, json={"company_name": "Lumen", "cash_on_hand": 500_000, "monthly_expenses": 50_000})
+        assert asyncio.run(dated()) == old  # the same numbers, saved again with the rest of the form
+        m = {"cash_source": "manual", "cash_as_of": old.isoformat(), "error": None}
+        assert metrics._runway_notes(m, []) == ["Your cash and costs are over a month old."] and not metrics.runway_is_solid(m)
+        assert metrics.runway_is_solid({**m, "cash_as_of": None}) and metrics.runway_is_solid({**m, "cash_source": "mercury"})
+        client.patch("/me", headers=AUTH, json={"cash_on_hand": 450_000})
+        assert asyncio.run(dated()) > old
+    finally:
+        client.patch("/me", headers=AUTH, json={k: before[k] for k in ("company_name", "cash_on_hand", "monthly_expenses")})
+
+
+def test_a_site_is_named_after_its_address_and_watched_once(client, monkeypatch):
+    async def up(url):
+        return True, 200, 10, None
+
+    monkeypatch.setattr(uptime, "probe", up)
+    add = lambda **body: client.post("/systems/monitors", headers=AUTH, json=body).json()  # noqa: E731
+    one = add(url="https://www.shop.example/")
+    try:
+        assert one["name"] == "shop.example" and "known" not in one
+        again = add(name="Mine", url="https://WWW.shop.example")
+        assert again["known"] and again["id"] == one["id"]
+    finally:
+        client.delete(f"/systems/monitors/{one['id']}", headers=AUTH)

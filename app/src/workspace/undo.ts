@@ -19,6 +19,8 @@ interface Removal {
   panels: WorkspacePanel[];
   putBack: (doc: Boards, panels: WorkspacePanel[]) => Boards;
   onGone?: (panels: WorkspacePanel[]) => void;
+  /** Held without a toast, for cards that an undo took off the board. Redo brings them back as they were. */
+  quiet?: boolean;
 }
 
 let removals: readonly Removal[] = [];
@@ -35,9 +37,9 @@ export function subscribe(fn: () => void): () => void {
   return () => void listeners.delete(fn);
 }
 
-export const latest = (): Removal | null => removals[removals.length - 1] ?? null;
+export const latest = (): Removal | null => removals.filter((r) => !r.quiet).at(-1) ?? null;
 
-export function offer(removal: Omit<Removal, "id" | "at" | "onGone">, onGone?: (panels: WorkspacePanel[]) => void, ms = UNDO_MS) {
+export function offer(removal: Omit<Removal, "id" | "at" | "onGone">, onGone?: (panels: WorkspacePanel[]) => void, ms = UNDO_MS): number {
   const id = nextId++;
   set([...removals, { ...removal, id, at: performance.now(), onGone }]);
   setTimeout(() => {
@@ -46,6 +48,15 @@ export function offer(removal: Omit<Removal, "id" | "at" | "onGone">, onGone?: (
     set(removals.filter((r) => r !== gone));
     onGone?.(gone.panels);
   }, ms);
+  return id;
+}
+
+/** Withdraws an offer, for when the same thing is undone another way. Returns its panels as they are by now, or none when its time has passed. */
+export function withdraw(id: number | undefined): WorkspacePanel[] {
+  const removal = removals.find((r) => r.id === id);
+  if (!removal) return [];
+  set(removals.filter((r) => r !== removal));
+  return removal.panels;
 }
 
 /** Lets go of everything at once, for when other boards open and there is nothing to put it back on. */

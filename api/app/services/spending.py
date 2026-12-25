@@ -1,6 +1,6 @@
 """Runway from what the bank says was spent, and where that is heading.
 
-The average of the last 90 days says what a month costs now. The trend of the last full months says how that changes
+The average of the last three months says what a month costs now. The trend of the last full months says how that changes
 over the next six. After that, spending is taken to stay where it is: a trend says little about next year.
 
 app/src/lib/runway.ts does the same math, so plans can be tried out while typing. Keep the two alike.
@@ -71,13 +71,13 @@ def runway_months(cash: float, burn: float, extra: list[float], today: date) -> 
 
     `burn` is net and per month. `extra` is what each coming calendar month adds to it, and the last one stays.
     """
-    if cash <= 0:
-        return 0.0 if burn > 0 else None
     days = calendar.monthrange(today.year, today.month)[1]
     at, i = 0.0, 0
     while at < CAP_MONTHS:
         length = (days - today.day + 1) / days if i == 0 else 1.0
         now = burn + (extra[min(i, len(extra)) - 1] if i and extra else 0.0)
+        if cash < 0 or (cash == 0 and now > 0):
+            return at
         if now > 0 and cash - now * length <= 0:
             months = at + cash / now
             return months if months <= CAP_MONTHS else None
@@ -90,11 +90,19 @@ def runway_months(cash: float, burn: float, extra: list[float], today: date) -> 
 def bank_runway(bank: dict[str, Any], today: date | None = None) -> dict[str, Any]:
     """Runway from the bank's cash, its average burn, and the projected change in spending."""
     today = today or datetime.now(timezone.utc).date()
-    burn = bank.get("net_burn") or 0
+    cash, burn = bank["cash"], bank.get("net_burn") or 0
     out = bank.get("monthly_out") or 0
     extra = [m["out"] - out for m in (bank.get("projection") or {}).get("months") or []]
-    months = runway_months(bank["cash"], burn, extra, today)
+    months = runway_months(cash, burn, extra, today)
+    last = burn + (extra[-1] if extra else 0)
+    if months is None and last > 0:  # it does run out, in more than ten years. No number would read as "never" or "unknown"
+        months = max(CAP_MONTHS + 1, cash / last)
     result: dict[str, Any] = {"runway_months": None if months is None else round(months, 1), "net_burn": round(burn, 2)}
     if months is None and burn <= 0:
         result["note"] = "Money in covers money out (default alive)."
     return result
+
+
+def months_text(months: float) -> str:
+    """Like monthsText in the app: past ten years a forecast says nothing."""
+    return "10+ years" if months > CAP_MONTHS else f"{max(0.0, float(months))} months"

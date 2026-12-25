@@ -5,10 +5,10 @@
 // Needs Python 3.12 or newer on this computer. Set PYTHON to choose which one.
 // The result only runs on the kind of computer it was built on.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { whyNot } from "./check-server.mjs";
 
 const windows = process.platform === "win32";
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -79,8 +79,9 @@ cpSync(built, out, { recursive: true, verbatimSymlinks: true });
 rmSync(work, { recursive: true, force: true });
 
 // Start it once from its final place, so a broken build fails here and not on a founder's computer.
-const data = mkdtempSync(join(tmpdir(), "fundaos-check-"));
-const check = spawnSync(join(out, windows ? "fundaos-server.exe" : "fundaos-server"), ["--data-dir", data, "--mode", "demo"], { input: "", encoding: "utf8", timeout: 120_000 });
-rmSync(data, { recursive: true, force: true });
-if (!/"port"/.test(check.stdout ?? "")) fail(`The packed server doesn't start:\n${check.stderr}`);
+const why = whyNot(join(out, windows ? "fundaos-server.exe" : "fundaos-server"));
+if (why) {
+  rmSync(out, { recursive: true, force: true }); // or the next `tauri build` would pack it
+  fail(`The packed server doesn't start:\n${why}`);
+}
 console.log(`\nServer ready in ${out}`);

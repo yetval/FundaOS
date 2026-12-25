@@ -1,7 +1,8 @@
 /*
  * Text a customer wrote ends up in a command typed into a terminal, so it must stay one argument whatever is in it.
  *
- * On a Mac or Linux, single quotes do that: only a straight ' ends them. Windows has three places where it can go wrong:
+ * On a Mac or Linux, single quotes do that: only a straight ' ends them. In fish, a \ before it takes that away again,
+ * so both stand outside the quotes, where every shell reads them the same. Windows has three places where it can go wrong:
  *
  * - PowerShell ends a '...' at a curly ’ too, which is in most emails.
  * - Windows PowerShell hands a " on to programs without escaping it, so the text could add options of its own.
@@ -17,7 +18,7 @@ const PERCENT = /\s*[%\u066a\u2030\u2031]/g;
 const REST = /[^\p{L}\p{M}\p{N}\x20-\x7e\u20ac\u00a3\u00a5\u00a7\u00a9\u00ae\u00b0\u00b1\u00b7\u00d7\u2013\u2014\u2022\u2026\u2190-\u2193]+/gu;
 
 /** One line, no control characters, so it can be typed into a shell as a single argument. */
-export function flatten(text: string): string {
+function flatten(text: string): string {
   // eslint-disable-next-line no-control-regex
   return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -32,5 +33,5 @@ export function plainForWindows(text: string): string {
 
 /** The text as one argument, for the shell FundaOS's terminal starts: PowerShell on Windows, the founder's own elsewhere. */
 export function shellQuote(text: string, windows: boolean): string {
-  return windows ? `'${plainForWindows(text).replace(/'/g, "''")}'` : `'${flatten(text).replace(/'/g, `'\\''`)}'`;
+  return windows ? `'${plainForWindows(text).replace(/'/g, "''")}'` : `'${flatten(text).replace(/['\\]/g, (c) => `'\\${c}'`)}'`;
 }

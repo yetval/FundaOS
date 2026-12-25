@@ -1,17 +1,43 @@
-import { CheckCircle2, Send } from "lucide-react";
+import { CheckCircle2, Plus, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { flushSync } from "react-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Bone, Button, Card, CardTitle, ErrorNote, fieldClass, PageHeader, Spinner } from "../components/ui";
-import { api, isOffline, type InvestorUpdate } from "../lib/api";
+import { api, isOffline, type Investor, type InvestorUpdate } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { useGrow } from "../lib/grow";
+import { settingsFor } from "../lib/mailErrors";
+import { settingsLink } from "../lib/settings";
 import { useReconnect } from "../lib/online";
+import type { Plan } from "../lib/runway";
+import { loadPlan } from "../lib/runwayPlan";
 import { textOf, type Typed } from "../lib/updateDrafts";
 import { drafts, putUpdate, useUpdateDraft } from "../lib/updateSaver";
-import { numbersUsed, partsLeft, unfilled } from "../lib/updates";
+import { cashLines, hasCash, nextPart, numbersMissing, numbersUsed, partsLeft, suggested, undecided, unfilled, withCash, withoutCash, type UpdateFacts } from "../lib/updates";
 import { useAsync } from "../lib/useAsync";
 import { cn, parseEmails } from "../lib/utils";
+import { useRaise } from "../workspace/panels/RolePanels";
+import SubTabs from "../components/SubTabs";
+import { MONEY } from "../lib/nav";
+
+/** Brings the line with this character into view. Moving the cursor from code doesn't scroll. */
+function reveal(box: HTMLTextAreaElement, at: number) {
+  const page = box.closest("main");
+  if (!page) return;
+  const look = getComputedStyle(box);
+  const copy = document.createElement("div");
+  copy.style.cssText = `position:absolute;visibility:hidden;box-sizing:border-box;width:${box.offsetWidth}px;padding:${look.padding};border:${look.border};font:${look.font};letter-spacing:${look.letterSpacing};white-space:pre-wrap;overflow-wrap:break-word`;
+  const mark = document.createElement("span");
+  mark.textContent = ".";
+  copy.append(box.value.slice(0, at), mark);
+  document.body.append(copy);
+  const top = box.getBoundingClientRect().top + mark.offsetTop;
+  copy.remove();
+  const seen = page.getBoundingClientRect();
+  if (top < seen.top + 48) page.scrollBy({ top: top - seen.top - 48 });
+  else if (top > seen.bottom - 144) page.scrollBy({ top: top - seen.bottom + 144 }); // above the row with Send
+}
 
 const newest = (list: InvestorUpdate[]) => list.find((u) => u.status === "draft") ?? list[0] ?? null;
 
@@ -27,6 +53,10 @@ export default function Updates() {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const started = useRef(false);
+  // Written just now, so the keyboard starts in it.
+  const [fresh, setFresh] = useState<number | null>(null);
+  const investors = useRaise().data?.investors ?? [];
+  const plan = useAsync("runway-plan", loadPlan).data;
 
   // The one that opened stays open, also when it is sent and another draft is waiting.
   const currentId = current?.id ?? null;
@@ -43,6 +73,7 @@ export default function Updates() {
     try {
       const u = await api.generateUpdate();
       setPicked(u.id);
+      setFresh(u.id);
       putUpdate(u);
       if (!cache.peek("updates")) await reload();
     } catch (e) {
@@ -65,7 +96,8 @@ export default function Updates() {
   return (
     <div className="pb-16">
       <PageHeader
-        title="Investor update"
+        title="Money"
+        beside={<SubTabs of={MONEY} />}
         actions={
           current && (
             <Button onClick={generate} disabled={generating}>
@@ -105,17 +137,17 @@ export default function Updates() {
             {generating && (
               <Card className="p-6">
                 <div role="status" className="flex items-center gap-3 text-sm text-muted">
-                  <Spinner /> Pulling this month's Stripe numbers, shipped work and customer moments…
+                  <Spinner /> Reading your numbers and what shipped…
                 </div>
               </Card>
             )}
             {!generating && current && (
-              <Editor key={current.id} update={current} />
+              <Editor key={current.id} update={current} fresh={current.id === fresh} investors={investors} plan={plan} demo={Boolean(me?.server?.demo_mode)} />
             )}
             {!generating && !current && updates?.length === 0 && (
               <Card className="p-6">
                 <CardTitle>This month's update</CardTitle>
-                <p className="mb-5 mt-2 max-w-[60ch] text-base text-fg">FundaOS starts it with {me?.server?.demo_mode ? "the sample company's" : "your"} numbers and what shipped. The wins, the lowlights and what you need are yours to add.</p>
+                <p className="mb-5 mt-2 max-w-[60ch] text-base text-fg">Starts with {me?.server?.demo_mode ? "the sample company's" : "your"} numbers and what shipped. You add the wins, lowlights and asks.</p>
                 <Button variant="primary" onClick={generate}>
                   Draft this month's update
                 </Button>
@@ -126,7 +158,7 @@ export default function Updates() {
   );
 }
 
-function Editor({ update }: { update: InvestorUpdate }) {
+function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; update: InvestorUpdate; fresh: boolean; investors: Investor[]; plan: Plan | null }) {
   const draft = useUpdateDraft(update.id);
   const { subject, body, to } = textOf(update, draft);
   const [confirming, setConfirming] = useState(false);
@@ -135,13 +167,70 @@ function Editor({ update }: { update: InvestorUpdate }) {
   const { valid: list, invalid } = parseEmails(to);
   const left = sent ? [] : unfilled(body);
   const ready = list.length > 0 && invalid.length === 0 && left.length === 0;
-  const figures = numbersUsed(body, update.metrics || {});
+  const facts: UpdateFacts = update.metrics || {};
+  const cashIn = hasCash(body);
+  const figures = numbersUsed(body, facts);
+  const missing = sent ? [] : numbersMissing(facts, cashIn);
+  const cash = sent ? null : cashLines(facts, plan, new Date(update.created_at));
+  const heldBack = sent ? [] : (facts.held_back ?? []);
+  const offers = sent ? [] : suggested(investors, list);
+  const deciding = sent ? [] : undecided(investors, list);
   const type = (change: Partial<Typed>) => drafts.type(update, change);
   /** Saves when a field is left. Nothing happens when nothing changed. */
   const leave = () => void drafts.save(update.id);
   // A shortcut leaves the page without leaving the field, so what was typed is saved on the way out.
   useEffect(() => drafts.watch(update.id), [update.id]);
   useGrow(box, body);
+  const subjectBox = useRef<HTMLInputElement>(null);
+  const toBox = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (fresh) subjectBox.current?.focus();
+  }, [fresh]);
+
+  // Tab goes from one [part] to the next. After the last one, or after Esc, it leaves the box as it does anywhere else.
+  const leaving = useRef(false);
+  function select(part: { start: number; end: number }) {
+    box.current!.setSelectionRange(part.start, part.end);
+    reveal(box.current!, part.start);
+  }
+  function onKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Escape") leaving.current = true;
+    else if (e.key !== "Tab" && e.key !== "Shift") leaving.current = false;
+    if (e.key !== "Tab" || leaving.current || e.metaKey || e.ctrlKey || e.altKey) return;
+    const part = nextPart(body, { start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd }, e.shiftKey);
+    if (!part) return;
+    e.preventDefault();
+    select(part);
+  }
+  /** Coming in with the keyboard starts at the first part, or at the last one when coming back. */
+  const byPointer = useRef(false);
+  function onEnter(e: React.FocusEvent<HTMLTextAreaElement>) {
+    leaving.current = false;
+    const from = e.relatedTarget;
+    if (byPointer.current || !from) return;
+    const back = Boolean(e.currentTarget.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const part = back ? nextPart(body, { start: body.length + 1, end: body.length }, true) : nextPart(body, { start: 0, end: 0 });
+    if (part) select(part);
+  }
+  function add(email: string) {
+    const before = to.trim().replace(/[,;]$/, "");
+    type({ to: before ? `${before}, ${email}` : email });
+    leave();
+    toBox.current?.focus();
+  }
+
+  // Asking first swaps the buttons, so the keyboard is taken along.
+  const sendButton = useRef<HTMLButtonElement>(null);
+  const done = useRef<HTMLSpanElement>(null);
+  function cancel() {
+    flushSync(() => setConfirming(false));
+    sendButton.current?.focus();
+  }
+  const wasSending = useRef(false);
+  useEffect(() => {
+    if (wasSending.current && !draft.sending) (sent ? done : sendButton).current?.focus();
+    wasSending.current = draft.sending;
+  }, [draft.sending, sent]);
   // The row with Send covers the bottom of the window, so the line being typed stops above it.
   useEffect(() => {
     const page = box.current?.closest("main");
@@ -150,7 +239,10 @@ function Editor({ update }: { update: InvestorUpdate }) {
     return () => void (page.style.scrollPaddingBottom = "");
   }, []);
 
-  const problem = draft.sendError?.message ?? (draft.save === "waiting" ? "Not saved yet. It's kept here, and saves when the server answers." : draft.save === "refused" ? `Not saved. ${draft.error?.message}` : null);
+  const navigate = useNavigate();
+  const fix = settingsFor(draft.sendError);
+  const [copied, setCopied] = useState(false);
+  const problem = draft.sendError?.message ?? (draft.save === "waiting" ? "Not saved yet. It saves when the server answers." : draft.save === "refused" ? `Not saved. ${draft.error?.message}` : null);
   const id = (name: string) => `update-${update.id}-${name}`;
   const label = "mb-1.5 block text-xs font-medium text-subtle";
   return (
@@ -161,6 +253,7 @@ function Editor({ update }: { update: InvestorUpdate }) {
       </label>
       <input
         id={id("subject")}
+        ref={subjectBox}
         value={subject}
         onChange={(e) => type({ subject: e.target.value })}
         onBlur={leave}
@@ -172,6 +265,7 @@ function Editor({ update }: { update: InvestorUpdate }) {
       </label>
       <input
         id={id("to")}
+        ref={toBox}
         value={to}
         onChange={(e) => type({ to: e.target.value })}
         onBlur={leave}
@@ -182,32 +276,51 @@ function Editor({ update }: { update: InvestorUpdate }) {
       {!sent && invalid.length > 0 && (
         <p className="mt-1.5 text-xs text-bad">Not an email address: {invalid.join(", ")}</p>
       )}
+      {offers.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-subtle">
+          From your raise
+          {offers.map((o) => (
+            <Button key={o.email} onClick={() => add(o.email)} disabled={draft.sending} title={o.email} className="gap-1.5 px-2 py-1 text-xs">
+              <Plus className="h-3 w-3" /> {o.name}
+              <span className="font-normal text-subtle">{o.why}</span>
+            </Button>
+          ))}
+        </div>
+      )}
+      {deciding.length > 0 && <p className="mt-2 text-xs text-subtle">Not committed: {deciding.join("; ")}.</p>}
       <label htmlFor={id("body")} className={cn(label, "mt-5")}>
         Update
       </label>
-      {left.length > 0 && <p className="mb-2 text-xs text-muted">This is a template{figures.length > 0 && " with this month's numbers"}. The parts in [brackets] are yours to write, or delete.</p>}
+      {left.length > 0 && <p id={id("keys")} className="mb-2 text-xs text-muted">Fill in or delete the [brackets]. Tab goes to the next. Esc, then Tab, leaves.</p>}
       <textarea
         id={id("body")}
         ref={box}
         value={body}
         onChange={(e) => type({ body: e.target.value })}
-        onBlur={leave}
+        onKeyDown={onKey}
+        onPointerDown={() => (byPointer.current = true)}
+        onFocus={onEnter}
+        onBlur={() => {
+          byPointer.current = false;
+          leave();
+        }}
+        aria-describedby={left.length ? id("keys") : undefined}
         disabled={sent || draft.sending}
         rows={18}
         className={cn(fieldClass, "min-h-48 resize-none py-3 text-base leading-relaxed [field-sizing:content]")}
       />
       {/* Stays in view at the bottom of the window, however long the text is. */}
       <div className="sticky bottom-0 -mx-6 -mb-6 rounded-b-2xl bg-base-2 px-6 pb-6 pt-4">
-        <ErrorNote error={problem} action={draft.sendError ? undefined : { label: "Try now", run: leave }} className="mb-3" />
+        <ErrorNote error={problem} action={fix ? { label: fix.label, run: () => navigate(settingsLink(fix.part)) } : draft.sendError ? undefined : { label: "Try now", run: leave }} className="mb-3" />
         <div className="flex items-center gap-3">
           {!sent && !confirming && !draft.sending && (
             <span role="status" className="order-last text-xs text-subtle">
-              {draft.save === "saving" ? "Saving…" : left.length ? `${partsLeft(left.length)} before it can go.` : draft.save === "saved" ? "Saved" : "Nothing sends until you confirm."}
+              {draft.save === "saving" ? "Saving…" : left.length ? `${partsLeft(left.length)}.` : draft.save === "saved" ? "Saved" : ""}
             </span>
           )}
           {sent ? (
-            <span className="flex items-center gap-1.5 text-sm font-medium text-good">
-              <CheckCircle2 className="h-4 w-4" /> Sent {update.sent_at ? new Date(update.sent_at).toLocaleString() : ""}
+            <span ref={done} tabIndex={-1} className="flex items-center gap-1.5 text-sm font-medium text-good outline-none">
+              <CheckCircle2 className="h-4 w-4" /> {demo ? "This is the sample company, so nothing was sent." : `Sent ${update.sent_at ? new Date(update.sent_at).toLocaleString() : ""}`}
             </span>
           ) : draft.sending ? (
             <Button variant="primary" loading>
@@ -218,32 +331,75 @@ function Editor({ update }: { update: InvestorUpdate }) {
               <span className="text-sm text-muted">
                 Send to {list.join(", ")}?
               </span>
-              <Button autoFocus onClick={() => setConfirming(false)}>Cancel</Button>
-              <Button variant="primary" onClick={() => (setConfirming(false), void drafts.send(update.id))} disabled={!ready}>
+              <Button autoFocus onClick={cancel} onKeyDown={(e) => e.key === "Escape" && cancel()}>Cancel</Button>
+              <Button variant="primary" onClick={() => (setConfirming(false), void drafts.send(update.id))} onKeyDown={(e) => e.key === "Escape" && cancel()} disabled={!ready}>
                 <Send className="h-4 w-4" /> Yes, send
               </Button>
             </>
           ) : (
-            <Button variant="primary" onClick={() => setConfirming(true)} disabled={!ready}>
+            <Button ref={sendButton} variant="primary" onClick={() => setConfirming(true)} disabled={!ready}>
               <Send className="h-4 w-4" /> Send update
+            </Button>
+          )}
+          {!draft.sending && !confirming && (
+            <Button variant="ghost" onClick={() => void navigator.clipboard.writeText(`${subject}\n\n${body}`).then(() => setCopied(true))} onBlur={() => setCopied(false)}>
+              {copied ? "Copied" : "Copy"}
             </Button>
           )}
         </div>
       </div>
     </Card>
-    {figures.length > 0 && (
-      <Card className="p-6">
-        <CardTitle>Numbers used</CardTitle>
-        <dl className="mt-3 space-y-2 text-sm">
-          {figures.map(([name, value]) => (
-            <div key={name} className="flex items-baseline justify-between gap-4">
-              <dt className="text-subtle">{name}</dt>
-              <dd className="tabular font-medium text-fg">{value}</dd>
+    <div className="grid gap-4">
+      {(figures.length > 0 || missing.length > 0 || cash) && (
+        <Card className="p-6">
+          <CardTitle>Numbers used</CardTitle>
+          <dl className="mt-3 space-y-2 text-sm">
+            {figures.map(([name, value]) => (
+              <div key={name} className="flex items-baseline justify-between gap-4">
+                <dt className="text-subtle">{name}</dt>
+                <dd className="tabular font-medium text-fg">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {cash && (
+            <label className="mt-4 flex w-fit cursor-pointer items-center gap-2 text-sm text-fg">
+              <input
+                type="checkbox"
+                checked={cashIn}
+                disabled={draft.sending}
+                onChange={(e) => {
+                  type({ body: e.target.checked ? withCash(body, cash) : withoutCash(body) });
+                  leave();
+                }}
+                className="h-4 w-4 accent-[rgb(var(--fg))] dark:[color-scheme:dark]"
+              />
+              Tell them cash and runway
+            </label>
+          )}
+          {missing.map((note) => (
+            <p key={note} className="mt-3 text-xs leading-relaxed text-subtle">
+              {note}
+            </p>
+          ))}
+        </Card>
+      )}
+      {heldBack.length > 0 && (
+        <Card className="p-6">
+          <CardTitle>Left out</CardTitle>
+          {heldBack.map((h) => (
+            <div key={h.title} className="mt-3 text-sm leading-relaxed">
+              <p className="text-fg">{h.title}</p>
+              <p className="text-xs text-subtle">
+                {h.who || "A customer"} still says it's broken.{" "}
+                <Link to={`/inbox?id=${encodeURIComponent(h.email_id)}`} className="hit text-muted underline underline-offset-4 hover:text-fg">
+                  Open the email
+                </Link>
+              </p>
             </div>
           ))}
-        </dl>
-      </Card>
-    )}
+        </Card>
+      )}
+    </div>
     </div>
   );
 }

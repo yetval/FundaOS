@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Clock, PenLine, RefreshCw, Search, X } from "lucide-react";
+import { ArrowLeft, Clock, PenLine, RefreshCw, Search, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import EmailDetail from "../components/inbox/EmailDetail";
+import FixPane from "../components/inbox/FixPane";
 import { focusIsFree, focusReply } from "../components/inbox/focusReply";
 import Problem from "../components/inbox/Problem";
 import { useSearch } from "../components/inbox/useSearch";
@@ -10,24 +11,30 @@ import Waiting, { Cleared } from "../components/inbox/Waiting";
 import { Bone, Button, Kbd, PageHeader } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { ApiError, isOffline, type EmailSummary, type Lane, type SideView } from "../lib/api";
+import { useChoice } from "../lib/access";
 import { useApp } from "../lib/app";
-import { changeEmail, fetchEmail, loadInbox, loadMail, placeOf, refreshMail, syncInbox, takeOut, useDraftState, useInbox, useMail, warmEmail, type EmailChange, type Place } from "../lib/inbox";
+import { changeEmail, fetchEmail, loadInbox, loadMail, placeOf, syncInbox, takeOut, useDraftState, useInbox, useMail, warmEmail, type EmailChange, type Place } from "../lib/inbox";
 import { useKeys } from "../lib/keys";
+import { loadPromises } from "../lib/promiseStore";
 import { useReconnect } from "../lib/online";
+import { useOutgoing } from "../lib/sending";
 import { settingsLink } from "../lib/settings";
 import { whenLabel } from "../lib/snooze";
 import { cn, timeAgo } from "../lib/utils";
+import { useFix, useFixRunning, watchFixes } from "../workspace/fixes";
 
-const PLACES: { id: Place; label: string; hint: string; empty: string }[] = [
-  { id: "urgent", label: "Urgent", hint: "Needs you today", empty: "No urgent mail." },
-  { id: "reply", label: "Reply", hint: "A person is waiting", empty: "Nobody is waiting on a reply." },
-  { id: "fyi", label: "FYI", hint: "No reply needed", empty: "No other mail." },
-  { id: "snoozed", label: "Snoozed", hint: "Hidden until later", empty: "Nothing snoozed. Press S on an email to hide it until later." },
-  { id: "sent", label: "Sent", hint: "Replies you sent", empty: "Replies you send show up here." },
-  { id: "done", label: "Done", hint: "Marked done", empty: "Email you mark done shows up here." },
+const PLACES: { id: Place; label: string; empty: string }[] = [
+  { id: "urgent", label: "Urgent", empty: "No urgent mail." },
+  { id: "reply", label: "Reply", empty: "Nobody is waiting on a reply." },
+  { id: "fyi", label: "FYI", empty: "No other mail." },
+  { id: "snoozed", label: "Snoozed", empty: "Nothing snoozed." },
+  { id: "sent", label: "Sent", empty: "No replies sent yet." },
+  { id: "done", label: "Done", empty: "Nothing done yet." },
 ];
 const SIDE: Place[] = ["snoozed", "sent", "done"];
 const labelOf = (place: Place) => PLACES.find((p) => p.id === place)!.label;
+/** Mail that isn't sorted yet waits with the replies, so it is never out of sight. */
+const laneOf = (e: EmailSummary): Lane => e.lane ?? "reply";
 const isOpen = (e: EmailSummary) => e.status === "new" || e.status === "drafted";
 const EMPTY = "px-3.5 py-3 text-sm text-subtle";
 const senderOf = (e: EmailSummary) => e.from_name || e.from_email || "Email";
@@ -53,6 +60,8 @@ export default function Inbox() {
   const [undo, setUndo] = useState<{ text: string; run: () => Promise<void> } | null>(null);
   const [selectedId, select] = useState<string | null>(() => params.get("id"));
   const [snoozing, setSnoozing] = useState<string | null>(null);
+  const fix = useFix(selectedId);
+  const singleKeys = useChoice("singleKeys");
   // Search results stay in the list when they are handled, so the open one is loaded again instead.
   const [handled, setHandled] = useState(0);
   const field = useRef<HTMLInputElement>(null);
@@ -87,6 +96,8 @@ export default function Inbox() {
   }, [setError]);
 
   useEffect(() => {
+    void loadPromises().catch(() => undefined);
+    watchFixes();
     void loadInbox().catch((e) => setError(e as Error));
     void sync();
   }, [sync, setError]);
@@ -105,7 +116,7 @@ export default function Inbox() {
 
   const counts = useMemo(() => {
     const c: Record<Lane, number> = { urgent: 0, reply: 0, fyi: 0 };
-    for (const e of emails ?? []) if (e.lane) c[e.lane] += 1;
+    for (const e of emails ?? []) c[laneOf(e)] += 1;
     return c;
   }, [emails]);
   // Nothing until the list is here: a 0 would say the mail was read.
@@ -119,11 +130,11 @@ export default function Inbox() {
   }, [selectedId, emails, searching]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loaded = searching ? (results?.emails ?? null) : side ? sideMail : emails;
-  const visible = searching || side ? (loaded ?? []) : (loaded ?? []).filter((e) => e.lane === place);
+  const visible = searching || side ? (loaded ?? []) : (loaded ?? []).filter((e) => laneOf(e) === place);
   const selected = visible.findIndex((e) => e.id === selectedId);
 
   function changePlace(next: Place) {
-    if (next === place && !searching) return;
+    if (next === place && !searching && !selectedId) return;
     setQuery("");
     setPlace(next);
     select(null);
@@ -223,9 +234,15 @@ export default function Inbox() {
     leave(id);
     // The button that sent it is gone. Reading starts at the next one, unless the founder is somewhere else by now.
     window.setTimeout(() => focusIsFree() && document.getElementById("email-title")?.focus({ preventScroll: true }), 80);
-    refreshMail();
-    refreshSearch();
   }
+
+  // What search shows of a reply changes once it is out, or was taken back.
+  const outgoing = useOutgoing().length;
+  const before = useRef(outgoing);
+  useEffect(() => {
+    if (outgoing < before.current && searching) void searchAgain();
+    before.current = outgoing;
+  }, [outgoing, searching, searchAgain]);
 
   useEffect(() => {
     if (!undo) return;
@@ -241,6 +258,18 @@ export default function Inbox() {
     // Get the one after it ready too, so holding the key stays instant.
     const after = visible[visible.indexOf(next) + by];
     if (after) warmEmail(after.id);
+  }
+
+  // Where there is room for one of the two, the row that was pressed is out of sight now, and Back brings it into view again.
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const t = window.setTimeout(() => back.current?.offsetParent && focusIsFree() && back.current.focus({ preventScroll: true }), 80);
+    return () => window.clearTimeout(t);
+  }, [selectedId]);
+  function toList() {
+    const row = `email-${selectedId}`;
+    select(null);
+    window.setTimeout(() => document.getElementById(row)?.querySelector("button")?.focus(), 0);
   }
 
   function movePlace(by: number) {
@@ -290,7 +319,7 @@ export default function Inbox() {
       <div>
         <PageHeader title="Inbox" />
         <div className="mx-8 max-w-md">
-          <p className="mb-4 text-sm leading-relaxed text-muted">Link Gmail to see who needs a reply first, with a draft for each. Nothing sends until you press Send.</p>
+          <p className="mb-4 text-sm leading-relaxed text-muted">See who needs a reply first.</p>
           <Button variant="primary" onClick={connect}>
             Link Gmail
           </Button>
@@ -319,7 +348,6 @@ export default function Inbox() {
                       "flex items-center gap-2 rounded-lg px-2.5 py-1 text-sm font-medium transition-colors duration-150",
                       on ? "bg-base-3 text-fg" : "text-subtle hover:text-fg",
                     )}
-                    title={p.hint}
                   >
                     {p.label}
                     {count !== null && <span className={cn("tabular text-xs", p.id === "urgent" && count > 0 && "font-medium text-accent")}>{count}</span>}
@@ -339,7 +367,7 @@ export default function Inbox() {
         <div className="flex items-center gap-4 px-8 pb-3">
           {unconnected ? (
             <>
-              <p className="text-sm text-muted">Gmail isn't linked, so no new mail arrives.</p>
+              <p className="text-sm text-muted">Gmail isn't linked.</p>
               <Button onClick={connect}>Link Gmail</Button>
             </>
           ) : (
@@ -349,8 +377,9 @@ export default function Inbox() {
       )}
 
       <div className="flex min-h-0 flex-1 gap-4 px-8 pb-6">
-        <div className="flex w-[360px] shrink-0 flex-col">
-          <div className="mb-2 flex items-center gap-2.5 rounded-xl bg-base-2 pl-3.5 pr-3 text-subtle focus-within:text-fg">
+        {/* The email and its fix need the room. The list is back once the fix is closed, or with Escape. */}
+        <div className={cn("w-full shrink-0 flex-col min-[900px]:w-[360px]", fix ? "hidden min-[1800px]:flex" : selectedId ? "hidden min-[900px]:flex" : "flex")}>
+          <div className="mb-2 flex items-center gap-2.5 rounded-xl bg-base-2 pl-3.5 pr-3 text-subtle ring-[rgb(var(--ring))] focus-within:text-fg has-[input:focus-visible]:ring-1">
             <Search className="h-3.5 w-3.5 shrink-0" />
             <input
               ref={field}
@@ -376,7 +405,7 @@ export default function Inbox() {
               maxLength={200}
               autoComplete="off"
               spellCheck={false}
-              placeholder="Search mail in FundaOS"
+              placeholder="Search mail"
               className="h-10 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
             />
             {query ? (
@@ -384,7 +413,7 @@ export default function Inbox() {
                 <X className="h-3.5 w-3.5" />
               </button>
             ) : (
-              <Kbd>/</Kbd>
+              singleKeys && <Kbd>/</Kbd>
             )}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -402,7 +431,7 @@ export default function Inbox() {
                     <p className="text-fg [overflow-wrap:anywhere]">
                       No mail matches “<bdi>{results.query}</bdi>”.
                     </p>
-                    <p className="mt-1.5 text-xs leading-relaxed">FundaOS only searches the inbox mail it has synced, which starts about a week before you linked Gmail. Look in Gmail for the rest.</p>
+                    <p className="mt-1.5 text-xs leading-relaxed">Search starts about a week before you linked Gmail. Older mail is in Gmail.</p>
                   </div>
                 )}
                 {!searchError &&
@@ -411,7 +440,7 @@ export default function Inbox() {
                       <Row e={e} on={selectedId === e.id} onOpen={() => select(e.id)} aiEnabled={aiEnabled} showPlace />
                     </div>
                   ))}
-                {!searchError && results?.more && <div className="px-8 py-4 text-xs text-subtle">These are the newest 50. Add a word to narrow it down.</div>}
+                {!searchError && results?.more && <div className="px-8 py-4 text-xs text-subtle">Newest 50 shown.</div>}
               </>
             ) : (
               <>
@@ -441,7 +470,13 @@ export default function Inbox() {
           </div>
         </div>
         {/* A new scroll area for each email, or the next one would open halfway down. */}
-        <div key={selectedId ?? ""} className="min-w-0 flex-1 overflow-y-auto rounded-2xl bg-base-2">
+        <div key={selectedId ?? ""} className={cn("min-w-0 flex-1 scroll-pb-16 overflow-y-auto rounded-2xl bg-base-2", !selectedId && "hidden min-[900px]:block")}>
+          {/* A small window, or a large zoom, has room for the list or the email. */}
+          {selectedId && (
+            <Button ref={back} variant="ghost" onClick={toList} className="ml-5 mt-4 min-[900px]:hidden">
+              <ArrowLeft className="h-4 w-4" /> Back
+            </Button>
+          )}
           {selectedId ? (
             <EmailDetail
               key={`${selectedId}:${handled}`}
@@ -465,6 +500,7 @@ export default function Inbox() {
             ))
           )}
         </div>
+        {selectedId && fix && <FixPane emailId={selectedId} fix={fix} />}
       </div>
 
       <UndoToast label={undo?.text ?? null} onUndo={() => void undo?.run()} />
@@ -475,6 +511,7 @@ export default function Inbox() {
 function Row({ e, on, onOpen, aiEnabled, showPlace = false }: { e: EmailSummary; on: boolean; onOpen: () => void; aiEnabled: boolean; showPlace?: boolean }) {
   const sent = e.status === "sent";
   const saving = useDraftState(e.id);
+  const fixing = useFixRunning(e.id);
   const back = isOpen(e) && e.snoozed_until && !e.snoozed;
   return (
     <button
@@ -497,8 +534,13 @@ function Row({ e, on, onOpen, aiEnabled, showPlace = false }: { e: EmailSummary;
           e.summary || e.snippet
         )}
       </div>
-      {(showPlace || back || e.snoozed || ((e.has_draft || saving) && isOpen(e))) && (
+      {(showPlace || fixing || back || e.snoozed || ((e.has_draft || saving) && isOpen(e))) && (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted">
+          {fixing && (
+            <span className="flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-good" /> Fix running
+            </span>
+          )}
           {showPlace && !e.snoozed && <span>{labelOf(placeOf(e))}</span>}
           {(back || e.snoozed) && (
             <span className="flex items-center gap-1">

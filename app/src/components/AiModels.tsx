@@ -13,9 +13,9 @@ import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
 const input = fieldClass;
 
 export const TIERS: { id: Tier; name: string; job: string }[] = [
-  { id: "orchestrator", name: "Orchestrator", job: "Answers your questions, and decides what to hand to agents." },
-  { id: "agent", name: "Agents", job: "Write drafts, the brief and updates, and work through what the orchestrator gives them." },
-  { id: "subagent", name: "Subagents", job: "Small, frequent work: sorting mail, rewording, and looking things up for agents." },
+  { id: "orchestrator", name: "Orchestrator", job: "Answers you, and hands work to agents." },
+  { id: "agent", name: "Agents", job: "Write drafts, the brief and updates." },
+  { id: "subagent", name: "Subagents", job: "Sort mail, reword, and look things up." },
 ];
 
 type Models = Partial<Record<AiProvider, { id: string; name: string }[]>>;
@@ -70,7 +70,7 @@ export function ModelPicker({ state, change }: { state: AiState; change: Change 
     };
   }, [keyed]);
 
-  if (withKey.length === 0) return <p className="text-sm text-muted">Sign in to one or more companies below, or add a key. Then you can pick a model for each job.</p>;
+  if (withKey.length === 0) return <p className="text-sm text-muted">Sign in or add a key below first.</p>;
 
   async function pick(tier: Tier, value: string) {
     setError(null);
@@ -96,7 +96,7 @@ export function ModelPicker({ state, change }: { state: AiState; change: Change 
                   {t.name}
                 </label>
                 <p className="mt-0.5 text-xs leading-relaxed text-subtle">{t.job}</p>
-                {now.missing_key && <p className="mt-1 text-xs text-bad">The model you picked needs {now.missing_key}, which isn't linked. Until then, another one does this.</p>}
+                {now.missing_key && <p className="mt-1 text-xs text-bad">Needs {now.missing_key}, which isn't linked. Another model does this for now.</p>}
               </div>
               {company && <AppMark app={company} className="-mr-3" />}
               <select id={`tier-${t.id}`} value={value} onChange={(e) => void pick(t.id, e.target.value)} className={cn(input, "w-72")}>
@@ -147,6 +147,7 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
   const [note, setNote] = useState<{ id: AiProvider; text: string } | null>(null);
   const [error, setError] = useState<{ id: AiProvider; error: Error } | null>(null);
   const [claude, setClaude] = useState(false);
+  const [keyFor, setKeyFor] = useState<AiProvider | null>(null);
   const [welcome, setWelcome] = useState(false);
   const typed = Object.values(values).some((v) => v?.trim());
   useEffect(() => onTyped?.(typed), [typed, onTyped]);
@@ -167,6 +168,7 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
     try {
       setNote({ id, text: await work() });
       setValues((v) => ({ ...v, [id]: "" }));
+      setKeyFor(null);
     } catch (e) {
       setError({ id, error: e as Error });
     } finally {
@@ -193,7 +195,7 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
   const anthropic = state.providers.find((p) => p.id === "anthropic")!;
 
   return (
-    <div className="grid gap-7">
+    <div className="grid gap-4">
       {state.providers.map((p) => {
         // A key from before this page existed is in the keys file on this computer, and can be removed there.
         const inFile = p.key === "server" && usingLocal() && p.id === "anthropic" && localServer().keys.includes("ANTHROPIC_API_KEY");
@@ -214,8 +216,12 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
                   <div className="text-accent">Your sign-in has ended</div>
                 ) : how?.declined ? (
                   <div>Signed in, but FundaOS may not use your plan</div>
+                ) : p.key === "app" || inFile ? (
+                  <div>Key saved</div>
+                ) : p.key === "server" ? (
+                  <div>Key set on your server</div>
                 ) : p.id === "openrouter" ? (
-                  <div>One account for models from many companies</div>
+                  <div>Models from many companies</div>
                 ) : null}
               </div>
               {how?.on ? (
@@ -237,18 +243,31 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
                   </button>
                 </span>
               ) : (
-                how &&
-                !(p.id === "openrouter" && p.key === "app") && (
-                  <Button onClick={() => signIn(p)} disabled={waiting !== null || busy !== null}>
-                    {p.id === "openai" && <AppMark app={p} className="h-4 w-4 rounded-[4px]" />}
-                    {SIGN_IN[p.id]}
+                <span className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    className="text-subtle"
+                    aria-expanded={keyFor === p.id}
+                    aria-label={`${p.key ? "Change the" : "Use a"} key for ${p.name}`}
+                    onClick={() => {
+                      setKeyFor(keyFor === p.id ? null : p.id);
+                      setValues((v) => ({ ...v, [p.id]: "" }));
+                    }}
+                  >
+                    {p.key ? "Change" : "Use a key"}
                   </Button>
-                )
+                  {how && !(p.id === "openrouter" && p.key === "app") && (
+                    <Button onClick={() => signIn(p)} disabled={waiting !== null || busy !== null}>
+                      {p.id === "openai" && <AppMark app={p} className="h-4 w-4 rounded-[4px]" />}
+                      {SIGN_IN[p.id]}
+                    </Button>
+                  )}
+                </span>
               )}
             </div>
-            {!how?.on && (
+            {!how?.on && keyFor === p.id && (
               <form
-                className="mt-2 pl-11"
+                className="appear mb-2 mt-2 pl-11"
                 onSubmit={(e) => {
                   e.preventDefault();
                   void run(p.id, async () => {
@@ -262,10 +281,11 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
                     id={`ai-key-${p.id}`}
                     aria-label={`${p.name} key`}
                     type="password"
+                    autoFocus
                     autoComplete="off"
                     spellCheck={false}
                     className={input}
-                    placeholder={p.key === "app" || inFile ? "Key saved" : p.key === "server" ? "Key set on your server" : how ? "Or paste a key" : "Paste a key"}
+                    placeholder={p.key ? "Paste a new key" : "Paste a key"}
                     value={values[p.id] ?? ""}
                     onChange={(e) => setValues((v) => ({ ...v, [p.id]: e.target.value }))}
                   />
@@ -343,7 +363,7 @@ function PlanWelcome({ logo, onClose }: { logo: string; onClose: () => void }) {
         <h2 id="plan-title" className="text-lg font-medium text-fg">
           You're using your ChatGPT plan
         </h2>
-        <p className="text-sm leading-relaxed text-muted">What FundaOS asks OpenAI's models counts toward your ChatGPT plan. You can see and limit that in ChatGPT's settings.</p>
+        <p className="text-sm leading-relaxed text-muted">What FundaOS uses counts toward it. You can see and limit that in ChatGPT's settings.</p>
         <div className="flex gap-2">
           <Button variant="primary" onClick={onClose}>
             Got it

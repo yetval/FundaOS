@@ -3,12 +3,15 @@ import {
   getAuth,
   onAuthStateChanged,
   signInWithEmailAndPassword,
+  browserPopupRedirectResolver,
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup,
   signOut as fbSignOut,
   type Auth,
   type User as FbUser,
 } from "@firebase/auth";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import * as cache from "./cache";
 import { localServer, usingLocal } from "./server";
 
@@ -54,6 +57,8 @@ interface AuthState {
   signedIn: boolean;
   email: string | null;
   signIn: (email: string, password: string, create?: boolean) => Promise<void>;
+  /** Null where Google has no way in: it refuses to open inside an app's own window. */
+  withGoogle: (() => Promise<void>) | null;
   signOut: () => Promise<void>;
 }
 
@@ -63,9 +68,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<FbUser | null>(null);
   const [ready, setReady] = useState(!auth);
 
+  const last = useRef<string | null>(null);
   useEffect(() => {
     if (!auth) return;
     return onAuthStateChanged(auth, (u) => {
+      // Notices, held replies and open emails live outside the screens. A new start leaves none of them to the next account.
+      if (last.current && last.current !== u?.uid) {
+        window.location.hash = "#/";
+        return window.location.reload();
+      }
+      last.current = u?.uid ?? null;
       cache.clear(); // nothing from one account may show in another
       setUser(u);
       setReady(true);
@@ -81,6 +93,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (create) await createUserWithEmailAndPassword(auth, email, password);
       else await signInWithEmailAndPassword(auth, email, password);
     },
+    withGoogle:
+      auth && !("__TAURI_INTERNALS__" in window)
+        ? async () => {
+            await signInWithPopup(auth, new GoogleAuthProvider(), browserPopupRedirectResolver);
+          }
+        : null,
     async signOut() {
       if (auth) await fbSignOut(auth);
     },

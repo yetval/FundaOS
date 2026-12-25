@@ -5,6 +5,8 @@ import hashlib
 import json
 import secrets as random
 import socket
+import subprocess
+import sys
 import threading
 import time
 from dataclasses import replace
@@ -19,7 +21,7 @@ from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 
-from app.agent import llm, setup
+from app.agent import llm, providers, setup
 from app.agent.setup import PROVIDERS
 from app.config import get_settings
 from app.db import SessionLocal
@@ -122,6 +124,7 @@ def says(text):
 @pytest.fixture
 def company(client, monkeypatch):
     c = Company()
+    signin._locks.clear()  # a lock belongs to the event loop that waited for it, and each test has its own
     for name, s in signin.SERVICES.items():
         monkeypatch.setitem(signin.SERVICES, name, replace(s, authorize=f"{c.base}/authorize", token=f"{c.base}/{'keys' if name == 'openrouter' else 'token'}", revoke=s.revoke and f"{c.base}/revoke", issuer=s.issuer and c.base))
     monkeypatch.setitem(PROVIDERS, "openai", replace(PROVIDERS["openai"], base=f"{c.base}/v1"))
@@ -133,6 +136,7 @@ def company(client, monkeypatch):
     yield c
     c.server.should_exit = True
     signin._wait.clear()
+    signin._locks.clear()
     for path in ("/ai/signin/openai", "/ai/keys/openrouter", "/apps/gmail"):
         client.delete(path, headers=AUTH)
     _forget_all()
@@ -228,8 +232,8 @@ async def test_the_plan_says_what_is_wrong(client, company):
             await llm.parse("s", "p", Pet)
         assert words in llm.explain(failed.value)
     # A setting the plan doesn't take is left out, and the request sent again.
-    refuse = {"error": {"code": "subscription_sharing_unsupported_capability", "param": "max_output_tokens"}}
-    company.reply = lambda body: JSONResponse(refuse, 400) if "max_output_tokens" in body else says('{"name": "Tom"}')(body)
+    refuse = {"error": {"code": "subscription_sharing_unsupported_capability", "param": "include"}}
+    company.reply = lambda body: JSONResponse(refuse, 400) if "include" in body else says('{"name": "Tom"}')(body)
     assert (await llm.parse("s", "p", Pet)).name == "Tom"
 
 
@@ -367,6 +371,150 @@ def test_a_claude_sign_in_is_only_believed_when_it_works(client, company, monkey
     client.delete("/ai/signin/anthropic", headers=AUTH)
     assert ai(client, "anthropic")["key"] is None
     assert client.put("/ai/keys/anthropic", headers=AUTH, json={"key": setup.SIGNED_IN}).status_code == 400
+
+
+async def test_a_plan_gets_its_tools_in_a_group(client, company):
+    sign_in(client, "/ai/signin/openai")
+    await _user_setup()
+    item = {"type": "function_call", "id": "f", "call_id": "c", "name": "cash", "namespace": "fundaos", "arguments": "{}"}
+    asks = lambda _: events({"type": "response.output_item.done", "item": item}, {"type": "response.completed", "response": {"status": "completed", "output": []}})  # noqa: E731
+
+    def reply(body):  # what OpenAI's page on the limits of a plan says it takes
+        if "max_output_tokens" in body or any(t["type"] != "namespace" for t in body["tools"]):
+            return JSONResponse({"error": {"code": "subscription_sharing_unsupported_capability", "param": "tools"}}, 400)
+        return (says("$5") if body["input"][-1].get("type") == "function_call_output" else asks)(body)
+
+    async def cash(_):
+        return "5"
+
+    company.reply = reply
+    choice, key = llm.pick("agent")
+    tool = providers.AgentTool("cash", "", {"type": "object", "properties": {}}, cash)
+    count = llm.counter("agent", choice)
+    assert await providers.run_tools(choice, key, "s", [{"role": "user", "content": "q"}], [tool], effort="low", max_iterations=3, timeout=5, on_usage=count) == "$5"
+    assert company.used[-1]["input"][-2] == item
+
+
+async def test_an_answer_goes_on_when_its_token_ends(client, company):
+    sign_in(client, "/ai/signin/openai")
+    await _user_setup()
+    company.reply = says('{"name": "Rex"}')
+    company.access.clear()  # renewed elsewhere, or ended early
+    assert (await llm.parse("s", "p", Pet)).name == "Rex" and ai(client, "openai")["signin"]["on"]
+    company.access.clear()
+    company.refresh = "taken back"
+    with pytest.raises(llm.AIError) as failed:
+        await llm.parse("s", "p", Pet)
+    assert "sign-in has ended" in llm.explain(failed.value) and ai(client, "openai")["signin"]["ended"]
+
+
+async def test_mail_goes_on_when_its_token_ends(client, company):
+    sign_in(client, "/apps/gmail/signin")
+    reader = await provider_client.get_client("founder", "gmail")
+    company.access.clear()
+    assert (await reader.get("/gmail/v1/users/me/profile"))["emailAddress"] == "founder@lumen.dev"
+    company.access.clear()
+    company.refresh = "taken back"
+    with pytest.raises(provider_client.Rejected):
+        await reader.get("/gmail/v1/users/me/profile")
+    shown = {a["id"]: a["state"] for a in client.get("/apps", headers=AUTH).json()["apps"]}
+    assert shown["gmail"] == "expired"  # so the app offers to sign in again
+
+
+async def test_a_renewal_never_brings_back_what_was_signed_out(client, company, monkeypatch):
+    import asyncio
+
+    sign_in(client, "/ai/signin/openai")
+    record = await signin._load("founder", "openai")
+    await signin._save("founder", "openai", {**record, "until": time.time() + 10})
+    real, asked = signin._post, asyncio.Event()
+
+    async def slow(service, form, **more):
+        if form.get("grant_type") == "refresh_token":
+            asked.set()
+            await asyncio.sleep(0.2)
+        return await real(service, form, **more)
+
+    monkeypatch.setattr(signin, "_post", slow)
+    renewing = asyncio.create_task(signin.token("founder", "openai"))
+    await asked.wait()
+    assert await signin.sign_out("founder", "openai")
+    await renewing
+    assert not (await signin.status("founder", "openai")).on and company.refresh in company.revoked[-1]
+
+
+@pytest.mark.parametrize("answer", [(200, {}), (200, {"ok": False, "error": "internal_error"}), (400, {"error": "temporarily_unavailable"}), (429, {"error": "ratelimited"})])
+async def test_trouble_on_their_side_keeps_the_sign_in(client, company, monkeypatch, answer):
+    sign_in(client, "/ai/signin/openai")
+    record = await signin._load("founder", "openai")
+    await signin._save("founder", "openai", {**record, "until": time.time() + 10})
+
+    async def post(*_, **__):
+        return answer
+
+    monkeypatch.setattr(signin, "_post", post)
+    assert await signin.token("founder", "openai") == record["access"]
+    assert (await signin.status("founder", "openai")).on
+
+
+def test_slack_and_hubspot_are_asked_the_way_their_docs_say(client, company, monkeypatch):
+    settings, sent = get_settings(), []
+    for name in ("slack", "hubspot"):
+        monkeypatch.setattr(settings, f"{name}_client_id", "id")
+        monkeypatch.setattr(settings, f"{name}_client_secret", "secret")
+    monkeypatch.setattr(settings, "public_url", "https://api.example.com/fundaos")
+
+    async def post(service, form, **_):
+        sent.append(form)
+        return 200, {"ok": True, "access_token": "xoxb-1"}
+
+    monkeypatch.setattr(signin, "_post", post)
+    for name in ("slack", "hubspot"):
+        link = client.post(f"/apps/{name}/signin", headers=AUTH).json()["url"].replace("/fundaos", "")
+        first = go(client, link)
+        asked = parse_qs(urlsplit(first.headers["location"]).query)
+        assert "code_challenge" not in asked and asked["redirect_uri"] == [f"https://api.example.com/fundaos/oauth/done/{name}"]
+        assert f"Path=/fundaos/oauth/done/{name};" in first.headers["set-cookie"]
+        back = f"{BASE}/oauth/done/{name}?code=c&state={asked['state'][0]}"
+        assert go(client, back, {app_oauth.COOKIE: first.cookies.get(app_oauth.COOKIE) or first.headers["set-cookie"].split("=", 1)[1].split(";")[0]}).status_code == 200
+        assert "code_verifier" not in sent[-1] and sent[-1]["client_secret"] == "secret"
+        client.delete(f"/apps/{name}", headers=AUTH)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the app only offers this sign-in on a Mac or Linux, where there is a sh")
+@pytest.mark.parametrize("before", ["work\n", None, "fundaos"])
+def test_the_claude_sign_in_leaves_other_claude_tools_alone(tmp_path, before):
+    """`ant auth login --profile` makes that profile the one every Claude tool on the computer uses."""
+    from app.routes.ai import CLAUDE_SIGN_IN
+
+    config, tools = tmp_path / ".config/anthropic", tmp_path / ".local/bin"
+    config.mkdir(parents=True), tools.mkdir(parents=True)
+    (tools / "ant").write_text(f'#!/bin/sh\necho "$@" > "{tmp_path}/ran"\nprintf fundaos > "{config}/active_config"\n')
+    (tools / "ant").chmod(0o755)
+    if before:
+        (config / "active_config").write_text(before)
+    subprocess.run(["/bin/sh", "-c", CLAUDE_SIGN_IN], env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}, check=True)
+    assert (tmp_path / "ran").read_text() == "auth login --profile fundaos\n"
+    after = (config / "active_config").read_text().strip() if (config / "active_config").exists() else None
+    assert after == ("work" if before == "work\n" else None)
+
+
+def test_codes_stay_out_of_the_servers_log(client, capfd):
+    from app.main import app
+
+    server = uvicorn.Server(uvicorn.Config(app, port=0, lifespan="off"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.01)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    httpx.get(f"http://127.0.0.1:{port}/oauth/done/google?code=secret-code&state=s")
+    httpx.get(f"http://127.0.0.1:{port}/oauth/start/secret-ticket")
+    httpx.get(f"http://127.0.0.1:{port}/health")
+    server.should_exit = True
+    thread.join(5)
+    said = "".join(capfd.readouterr())
+    assert "/health" in said and "(sign-in)" in said and "secret" not in said
 
 
 # ---- Stripe and Mercury through their MCP servers

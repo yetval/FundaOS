@@ -2,9 +2,9 @@
 export function focusReply(): boolean {
   const box = document.getElementById("reply") as HTMLTextAreaElement | null;
   if (!box) return false;
-  box.focus();
+  box.focus({ preventScroll: true });
   box.setSelectionRange(box.value.length, box.value.length);
-  box.scrollTop = box.scrollHeight;
+  box.closest("[data-reply-card]")?.scrollIntoView({ block: "nearest" });
   return true;
 }
 

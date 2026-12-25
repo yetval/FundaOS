@@ -48,7 +48,7 @@ export default function EmailBody({ body, className }: { body: string; className
           )}
         </div>
       )}
-      {body.length >= STORED && <div className="mt-3 text-xs text-subtle">This email is very long. The rest is in Gmail.</div>}
+      {body.length >= STORED && <div className="mt-3 text-xs text-subtle">The rest is in Gmail.</div>}
     </div>
   );
 }

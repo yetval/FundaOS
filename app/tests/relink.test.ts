@@ -11,7 +11,7 @@ test("an error about an account leads to that account", () => {
     ["Google doesn't accept this calendar address. It may have been reset, so copy the Secret address in iCal format again.", "calendar"],
     ["Anthropic didn't accept the AI key. Add a new one in Settings, or check ANTHROPIC_API_KEY on your server.", "ai"],
     ["Stripe didn't answer. Try again in a moment.", null],
-    ["FundaOS had a problem on its side. Your data is safe. Try again in a moment.", null],
+    ["FundaOS had a problem. Try again in a moment.", null],
     [null, null],
   ] as const) {
     assert.equal(relinkPart(message), part, String(message));

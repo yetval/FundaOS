@@ -15,19 +15,19 @@ import re
 import smtplib
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage, Message
-from email.utils import format_datetime, formataddr, parseaddr
+from email.utils import format_datetime, formataddr
 from typing import Any, TypeVar
 
 import httpx
 
 from ..config import get_settings
 from .client import ProviderError, Rejected, Unreachable, unreachable
-from .gmail import WIRE, RawEmail, _strip_html, reply_address
+from .gmail import LISTED, WIRE, RawEmail, _strip_html, decode_text, is_known, recent_query, reply_address, sender_of, without_text
 
 IMAP = ("imap.gmail.com", 993)
 SMTP = ("smtp.gmail.com", 465)
@@ -136,12 +136,7 @@ def _ok(answer: tuple[str, list[Any]]) -> list[Any]:
 
 def _decode(data: bytes, charset: str | None) -> str:
     """Text in whatever charset it claims, or the likeliest one when the claim is wrong."""
-    charset = (charset or "utf-8").lower().strip("'\" ")
-    charset = {"gb2312": "gb18030", "us-ascii": "utf-8", "iso-8859-1": "cp1252"}.get(charset, charset)
-    for name in (charset, "utf-8"):
-        with suppress(LookupError, ValueError):
-            return data.decode(name)
-    return data.decode("cp1252", errors="replace")
+    return decode_text(data, charset, "utf-8")
 
 
 def _words(value: str) -> str:
@@ -165,14 +160,20 @@ def _headers(msg: Message) -> dict[str, str]:
 def _body(msg: Message) -> str:
     plain: list[str] = []
     htmls: list[str] = []
+    files: list[str] = []
+    kinds: set[str] = set()
 
     def walk(part: Message) -> None:
         kind = part.get_content_type()
-        if part.is_multipart():
-            if kind != "message/rfc822":
-                for child in part.get_payload():
-                    walk(child)  # type: ignore[arg-type]
-        elif kind in ("text/plain", "text/html") and part.get_content_disposition() != "attachment":
+        kinds.add(kind)
+        if kind == "message/rfc822":
+            files.append(_words(part.get_filename() or "another email"))
+        elif part.is_multipart():
+            for child in part.get_payload():
+                walk(child)  # type: ignore[arg-type]
+        elif part.get_content_disposition() == "attachment" or kind not in ("text/plain", "text/html"):
+            files.append(_words(part.get_filename() or ""))
+        else:
             data = part.get_payload(decode=True)
             if isinstance(data, bytes):
                 (plain if kind == "text/plain" else htmls).append(_decode(data, part.get_content_charset()))
@@ -180,14 +181,19 @@ def _body(msg: Message) -> str:
     with suppress(RecursionError):
         walk(msg)
     text = "\n".join(plain).strip()
-    return (text or _strip_html("\n".join(htmls))).replace("\r\n", "\n").replace("\x00", "")
+    text = text or _strip_html("\n".join(htmls)) or without_text(files, "text/calendar" in kinds)
+    return text.replace("\r\n", "\n").replace("\x00", "")
 
 
 def parse(raw: bytes, message_id: int, thread_id: int | None, received: datetime | None) -> RawEmail:
-    msg = email.message_from_bytes(raw)
+    try:
+        msg = email.message_from_bytes(raw)
+        body = _body(msg)
+    except RecursionError:  # thousands of parts inside each other. One email like that must not stop all the others
+        msg = email.message_from_bytes(re.split(rb"\r?\n\r?\n", raw, maxsplit=1)[0])
+        body = "FundaOS can't read this email. Open it in Gmail."
     headers = _headers(msg)
-    name, addr = parseaddr(headers.get("from", ""))
-    body = _body(msg)
+    name, addr = sender_of(headers.get("from"))
     return RawEmail(
         id=f"imap-{message_id:x}",  # the Gmail API uses the bare number, so the two never mix
         thread_id=f"{thread_id:x}" if thread_id is not None else None,
@@ -209,26 +215,27 @@ _CACHE: OrderedDict[tuple[str, int], RawEmail] = OrderedDict()
 _CACHE_SIZE = 200
 
 
-def _fetch_mail(conn: imaplib.IMAP4_SSL, acct: Account, query: str, limit: int, folder: str = "INBOX") -> list[RawEmail]:
+def _fetch_mail(
+    conn: imaplib.IMAP4_SSL, acct: Account, query: str, limit: int, folder: str = "INBOX", known: Collection[str] = ()
+) -> list[RawEmail]:
     _ok(conn.select(folder, readonly=True))
     quoted = '"' + re.sub(r'(["\\])', r"\\\1", " ".join(query.split())) + '"'
-    uids = ((_ok(conn.uid("SEARCH", "X-GM-RAW", quoted))[0]) or b"").split()[-limit:]
+    uids = ((_ok(conn.uid("SEARCH", "X-GM-RAW", quoted))[0]) or b"").split()[-(LISTED if known else limit) :]
     if not uids:
         return []
-    known: dict[bytes, int] = {}
+    gm_ids: dict[bytes, int] = {}
     for line in _ok(conn.uid("FETCH", b",".join(uids).decode(), "(X-GM-MSGID)")):
         text = line if isinstance(line, bytes) else b"".join(line or ())
         uid, gm = re.search(rb"UID (\d+)", text), re.search(rb"X-GM-MSGID (\d+)", text)
         if uid and gm:
-            known[uid[1]] = int(gm[1])
+            gm_ids[uid[1]] = int(gm[1])
     deadline = time.monotonic() + READ_TIMEOUT - 10
     out: list[RawEmail] = []
-    for uid in reversed(uids):
-        gm_id = known.get(uid)
-        if gm_id is None:
-            continue
+    for uid in [u for u in reversed(uids) if u in gm_ids and not is_known(f"imap-{gm_ids[u]:x}", known)][:limit]:
+        gm_id = gm_ids[uid]
         key = (acct.address, gm_id)
-        if key not in _CACHE:
+        mail = _CACHE.get(key)  # another session can clear out the cache meanwhile
+        if mail is None:
             if time.monotonic() > deadline:  # keep what arrived; the next sync gets the rest
                 break
             data = _ok(conn.uid("FETCH", uid.decode(), f"(X-GM-THRID INTERNALDATE BODY.PEEK[]<0.{MAX_MESSAGE_BYTES}>)"))
@@ -239,17 +246,18 @@ def _fetch_mail(conn: imaplib.IMAP4_SSL, acct: Account, query: str, limit: int, 
             thread = re.search(rb"X-GM-THRID (\d+)", about)
             when = imaplib.Internaldate2tuple(about)
             received = datetime.fromtimestamp(time.mktime(when), tz=timezone.utc) if when else None
-            _CACHE[key] = parse(found[1], gm_id, int(thread[1]) if thread else None, received)
-        _CACHE.move_to_end(key)
-        out.append(_CACHE[key])
+            mail = parse(found[1], gm_id, int(thread[1]) if thread else None, received)
+        _CACHE.pop(key, None)
+        _CACHE[key] = mail
+        out.append(mail)
     while len(_CACHE) > _CACHE_SIZE:
-        _CACHE.popitem(last=False)
+        with suppress(KeyError):
+            _CACHE.popitem(last=False)
     return [e for e in out if e.from_email != acct.address]
 
 
-async def list_recent(acct: Account, days: int, limit: int) -> list[RawEmail]:
-    query = f"newer_than:{int(days)}d in:inbox -category:promotions -category:social"
-    return await _session(acct, lambda conn: _fetch_mail(conn, acct, query, limit))
+async def list_recent(acct: Account, days: int, limit: int, known: Collection[str] = ()) -> list[RawEmail]:
+    return await _session(acct, lambda conn: _fetch_mail(conn, acct, recent_query(days), limit, known=known))
 
 
 async def search(acct: Account, query: str, limit: int) -> list[RawEmail]:

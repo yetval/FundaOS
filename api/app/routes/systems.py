@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import current_user
@@ -19,12 +19,16 @@ router = APIRouter(prefix="/systems", tags=["systems"])
 
 
 def incident_out(i: Incident, names: dict[int, str], full: bool = False) -> dict:
+    minutes, watched = uptime.outage(i, datetime.now(timezone.utc))
     out = {
         "id": i.id,
         "monitor_id": i.monitor_id,
         "monitor": names.get(i.monitor_id),
         "started_at": i.started_at.isoformat(),
         "resolved_at": i.resolved_at.isoformat() if i.resolved_at else None,
+        # Checks only run while FundaOS does. When it was closed for part of it, the site was down for at least this long.
+        "minutes_down": minutes,
+        "watched": watched,
         "cause": i.cause,
         "summary": i.summary,
     }
@@ -39,11 +43,15 @@ async def overview(user: User = Depends(current_user), db: AsyncSession = Depend
     since = datetime.now(timezone.utc) - timedelta(days=7)
     incidents = (
         await db.execute(
-            select(Incident).where(Incident.user_id == user.id, Incident.started_at >= since).order_by(Incident.started_at.desc())
+            # One that began earlier but went on, or still does, belongs to these seven days too.
+            select(Incident)
+            .where(Incident.user_id == user.id, or_(Incident.started_at >= since, Incident.resolved_at.is_(None), Incident.resolved_at >= since))
+            .order_by(Incident.started_at.desc())
         )
     ).scalars().all()
     names = {m.id: m.name for m in monitors}
     up = {m.id: await uptime.uptime(db, m.id) for m in monitors}
+    hours = {m.id: await uptime.by_hour(db, m.id) for m in monitors}
     return {
         "monitors": [
             {
@@ -56,6 +64,8 @@ async def overview(user: User = Depends(current_user), db: AsyncSession = Depend
                 "uptime_24h": up[m.id][0],
                 # Checks only run while FundaOS does. The app says so when this is much less than a day.
                 "watched_24h_minutes": up[m.id][1],
+                # Minutes down in each of those hours, oldest first. None where nobody was watching.
+                "hours": hours[m.id],
             }
             for m in monitors
         ],
@@ -64,7 +74,7 @@ async def overview(user: User = Depends(current_user), db: AsyncSession = Depend
 
 
 class MonitorIn(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
+    name: str = Field("", max_length=200)  # empty: named after its address
     url: str = Field(max_length=2000)
 
 
@@ -90,7 +100,11 @@ async def add_monitor(body: MonitorIn, user: User = Depends(current_user), db: A
     url = _site_url(body.url)
     if url is None:
         raise HTTPException(status_code=400, detail="Enter a full website address, like https://yourstartup.com")
-    m = Monitor(user_id=user.id, name=body.name.strip() or "Website", url=url)
+    same = lambda u: u.lower().rstrip("/")  # noqa: E731
+    for known in (await db.execute(select(Monitor).where(Monitor.user_id == user.id))).scalars():
+        if same(known.url) == same(url):
+            return {"id": known.id, "name": known.name, "url": known.url, "status": known.last_status, "known": True}
+    m = Monitor(user_id=user.id, name=body.name.strip() or (urlparse(url).hostname or url).removeprefix("www."), url=url)
     db.add(m)
     await db.commit()
     await uptime.check_monitor(db, m)

@@ -7,20 +7,25 @@ import AiKeyNote from "../../components/AiKeyNote";
 import FixButton from "../../components/inbox/FixButton";
 import Roll from "../../components/Roll";
 import { Bone, Button, ErrorNote, StatusDot } from "../../components/ui";
-import { api, ApiError, isOffline, type AIPrep, type Brief, type EmailSummary, type MeetingPrep, type Metrics } from "../../lib/api";
+import { api, ApiError, isOffline, type AIPrep, type Brief, type EmailSummary, type HomePromise, type MeetingPrep, type Metrics } from "../../lib/api";
 import { useApp } from "../../lib/app";
 import * as cache from "../../lib/cache";
 import { looksLikeBug, planDay } from "../../lib/day";
 import { loadInbox, syncInbox, useInbox, warmEmail } from "../../lib/inbox";
 import { relinkPart } from "../../lib/relink";
-import { CAP_MONTHS, EMPTY_PLAN, forecast, forecastText, MAX_HIRES, MAX_MONTHLY, monthKey, monthsText, round1, runwaySource, startingPoint, untilText } from "../../lib/runway";
+import { CAP_MONTHS, EMPTY_PLAN, forecast, forecastText, HIRE_COST, hiresToAdd, MAX_HIRES, MAX_MONTHLY, monthKey, monthsText, planLabel, planText, round1, runwaySource, startingPoint, untilText } from "../../lib/runway";
 import { roleDef, roleOf } from "../roles";
+import { loadPromises, usePromises } from "../../lib/promiseStore";
+import { nameOf, promisedRows } from "../../lib/promises";
+import { useOutgoing } from "../../lib/sending";
 import { settingsLink } from "../../lib/settings";
 import { partsLeft, unfilled } from "../../lib/updates";
 import { uptimeText } from "../../lib/uptime";
 import { useAsync } from "../../lib/useAsync";
 import { clock, cn, modKey, money, openExternal, timeAgo } from "../../lib/utils";
 import { useReconnect } from "../../lib/online";
+import { loadPlan } from "../../lib/runwayPlan";
+import { useFixesSeen, watchFixes } from "../fixes";
 import { useOnBoard } from "../onBoard";
 import CardError from "./CardError";
 import { Loading, SetUp } from "./shared";
@@ -58,8 +63,8 @@ function Tile({ label, value, sub, tone }: { label: string; value: string; sub?:
 function runwayLabel(m: Metrics): string {
   if (m.runway_months !== null) return monthsText(m.runway_months);
   if ((m.cash_on_hand ?? 0) < 0) return monthsText(0); // overdrawn, as on the runway page
-  if (m.net_burn !== undefined && m.net_burn <= 0) return "Profitable";
-  return "—";
+  const start = startingPoint(m);
+  return start ? forecastText(forecast(start, EMPTY_PLAN, new Date())) : "—"; // it may never run out, and the runway page says why
 }
 
 export function MetricsPanel() {
@@ -68,7 +73,7 @@ export function MetricsPanel() {
   const runwayShown = useOnBoard().has("runway");
   if (metrics.error) return <CardError error={metrics.error} retry={() => void metrics.reload()} />;
   if (!m) return <LoadingNumbers count={runwayShown ? 3 : 4} />;
-  if (!m.connected) return <SetUp to={settingsLink("stripe")} action="Link Stripe">See MRR, new customers and churn here.</SetUp>;
+  if (!m.connected) return <SetUp to={settingsLink("stripe")} action="Link Stripe">MRR, new customers and churn.</SetUp>;
   const change = m.mrr_change_pct;
   const runway = !runwayShown && (
     <Tile label="Runway" value={runwayLabel(m)} sub={m.net_burn && m.net_burn > 0 ? `${money(m.net_burn)} net burn / mo` : m.note ?? ""} tone={m.runway_months !== null && m.runway_months < 9 ? "bad" : undefined} />
@@ -105,6 +110,11 @@ export function MetricsPanel() {
         tone={(m.churned_30d ?? 0) > 3 ? "bad" : undefined}
       />
       {runway}
+      {m.mrr_notes?.map((note) => (
+        <p key={note} className="w-full px-6 text-xs text-subtle">
+          {note}
+        </p>
+      ))}
     </div>
   );
 }
@@ -115,14 +125,15 @@ export function RunwayPanel() {
   const navigate = useNavigate();
   const { me } = useApp();
   const metrics = useAsync("metrics", () => api.metrics());
+  const plan = useAsync("runway-plan", loadPlan).data;
   const [hires, setHires] = useState(0);
-  const [cost, setCost] = useState(12000);
+  const [cost, setCost] = useState(HIRE_COST);
   const [costError, setCostError] = useState<string | null>(null);
   const m = metrics.data;
   if (metrics.error) return <CardError error={metrics.error} retry={() => void metrics.reload()} />;
   if (!m) return <LoadingNumbers count={1} />;
   const now = startingPoint(m);
-  if (!now) return <SetUp to={settingsLink("company")} action="Add cash and expenses">Two numbers show how long your money lasts. Link Mercury later, and it follows what you really spend.</SetUp>;
+  if (!now) return <SetUp to={settingsLink("company")} action="Add cash and expenses">Two numbers show how long your cash lasts.</SetUp>;
   // "What if we hire", starting today. The runway page keeps a full plan.
   const { cash, burn } = now;
   const extra = hires * cost;
@@ -131,6 +142,8 @@ export function RunwayPanel() {
   const shown = { ...m, net_burn: burn + extra, runway_months: extra > 0 ? (tried.months === null ? null : round1(tried.months)) : m.runway_months };
   const months = shown.runway_months;
   const low = months !== null && months < 9;
+  // The saved plan, with the hires being tried as the Runway page would add them.
+  const planned = plan && planText(plan, now, today) && forecast(now, { ...plan, hires: [...plan.hires, ...Array.from({ length: hiresToAdd(plan, { hires, cost }, today) }, (_, i) => ({ id: `tried-${i}`, name: "", start: monthKey(today), monthly: cost }))] }, today);
   const step = "flex h-7 w-7 items-center justify-center rounded-md bg-base-3 text-fg transition-[background-color,opacity,scale] duration-150 hover:bg-base-4 active:scale-90 disabled:pointer-events-none disabled:opacity-40";
   return (
     <div className="flex h-full flex-col overflow-y-auto overflow-x-hidden px-6 pb-5 *:shrink-0">
@@ -144,12 +157,13 @@ export function RunwayPanel() {
       </div>
       <button
         onClick={() => navigate("/runway", { state: { hires, cost } })}
-        title="Open the full runway page"
-        className="-ml-1.5 mb-4 flex w-fit items-center gap-0.5 rounded-md px-1.5 py-0.5 text-sm text-muted transition-colors duration-150 hover:bg-base-3 hover:text-fg"
+        title="Open Runway"
+        className="-ml-1.5 flex w-fit items-center gap-0.5 rounded-md px-1.5 py-0.5 text-sm text-muted transition-colors duration-150 hover:bg-base-3 hover:text-fg"
       >
         {untilText(tried, today)}
         <ChevronRight className="h-3.5 w-3.5" aria-hidden />
       </button>
+      <div className="tabular mb-4 text-xs text-subtle">{planned && `${planLabel(plan, today)}: ${forecastText(planned)}`}</div>
       <CashLine base={forecast(now, EMPTY_PLAN, today)} tried={extra > 0 ? tried : null} today={today} low={low} />
       <div className="tabular mt-4 truncate text-sm text-muted" title={`${money(cash)} cash, ${money(burn + extra)} net burn a month`}>
         {money(cash)} cash · {burn + extra > 0 ? <><Roll value={burn + extra} format={(n) => money(n)} /> net burn / mo</> : "not burning cash"}
@@ -161,6 +175,11 @@ export function RunwayPanel() {
         {relinkPart(m.bank_error) && (
           <button onClick={() => navigate(settingsLink("mercury"))} className="shrink-0 text-muted underline underline-offset-4 hover:text-fg">
             Link again
+          </button>
+        )}
+        {m.cash_source === "manual" && !m.bank_error && (
+          <button onClick={() => navigate(settingsLink("company"))} className="shrink-0 text-muted underline underline-offset-4 hover:text-fg">
+            Update
           </button>
         )}
       </div>
@@ -185,7 +204,7 @@ export function RunwayPanel() {
           {costError}
         </p>
       ) : (
-        hires >= MAX_HIRES && <p className="mt-2 text-xs text-subtle">A plan holds {MAX_HIRES} hires at most.</p>
+        hires >= MAX_HIRES && <p className="mt-2 text-xs text-subtle">{MAX_HIRES} hires is the most.</p>
       )}
     </div>
   );
@@ -196,11 +215,11 @@ export function RunwayPanel() {
 const briefChanged = (fn: () => void) => cache.subscribe("brief", fn);
 
 /** The emails today's brief lists as decisions. The card is on the same board, so they'd be there twice. */
-function inBriefToday(brief: Brief | null, emails: EmailSummary[]): Set<string> {
+function inBriefToday(brief: Brief | null, emails: EmailSummary[], promises: HomePromise[]): Set<string> {
   const now = new Date();
   if (!brief || new Date(brief.created_at).toDateString() !== now.toDateString()) return new Set();
-  const { decisions } = planDay(brief, { emails, meetings: [], metrics: null, investors: [], now });
-  return new Set(decisions.flatMap((d) => (d.email ? [d.email.id] : [])));
+  const { decisions } = planDay(brief, { emails, meetings: [], metrics: null, investors: [], now, promises });
+  return new Set([...decisions.flatMap((d) => (d.email ? [d.email.id] : [])), ...promises.flatMap((p) => p.email_ids)]);
 }
 
 export function InboxPanel() {
@@ -209,6 +228,8 @@ export function InboxPanel() {
   // Read and not asked for: the brief's own card does that.
   const brief = useSyncExternalStore(briefChanged, () => cache.peek<Brief>("brief"));
   const all = useInbox();
+  const promises = usePromises() ?? [];
+  const promised = promisedRows(promises, useOutgoing(), useFixesSeen()).filter((p) => !p.promise?.told_at);
   const [error, setError] = useState<Error | null>(null);
   const [problem, setProblem] = useState<Error | null>(null);
   const [synced, setSynced] = useState(false);
@@ -218,8 +239,12 @@ export function InboxPanel() {
     void syncInbox()
       .then(() => setProblem(null), (e: Error) => setProblem(e))
       .finally(() => setSynced(true));
+    void loadPromises().catch(() => undefined);
   }, []);
-  useEffect(fetchMail, [fetchMail]);
+  useEffect(() => {
+    fetchMail();
+    watchFixes();
+  }, [fetchMail]);
   useReconnect(fetchMail);
   const tryAgain = () => {
     setError(null);
@@ -227,14 +252,17 @@ export function InboxPanel() {
   };
   if (error && !all) return <CardError error={error} retry={tryAgain} />;
   if (!all) return <Loading />;
-  const emails = [...all.filter((e) => e.lane === "urgent"), ...all.filter((e) => e.lane === "reply")];
+  // Without the brief on the board, the customers who wait on a fix are here.
+  const waiting = withBrief ? [] : promised;
+  const theirs = new Set(waiting.flatMap((p) => p.promise?.email_ids ?? []));
+  const emails = [...all.filter((e) => e.lane === "urgent"), ...all.filter((e) => e.lane === "reply")].filter((e) => !theirs.has(e.id));
   // An empty list only means inbox zero when the mail could be fetched.
-  if (emails.length === 0) {
+  if (emails.length === 0 && waiting.length === 0) {
     if (!synced) return <Loading />;
-    if (problem instanceof ApiError && problem.code === "not_connected") return <SetUp to={settingsLink("gmail")} action="Link Gmail">See who needs a reply here.</SetUp>;
-    return problem ? <CardError error={problem} retry={tryAgain} /> : <Empty>Inbox zero. Nothing needs a reply.</Empty>;
+    if (problem instanceof ApiError && problem.code === "not_connected") return <SetUp to={settingsLink("gmail")} action="Link Gmail">Who needs a reply, urgent first.</SetUp>;
+    return problem ? <CardError error={problem} retry={tryAgain} /> : <Empty>{promised.length ? "Nobody else is waiting for a reply." : "Nothing needs a reply."}</Empty>;
   }
-  const told = withBrief ? inBriefToday(brief, all) : new Set<string>();
+  const told = withBrief ? inBriefToday(brief, all, promises) : new Set<string>();
   const urgentTold = emails.filter((e) => e.lane === "urgent" && told.has(e.id)).length;
   const listed = emails.filter((e) => !(e.lane === "urgent" && told.has(e.id)));
   return (
@@ -246,6 +274,18 @@ export function InboxPanel() {
           {urgentTold} urgent {urgentTold === 1 ? "email is" : "emails are"} in your brief{listed.length ? "" : ". Nobody else is waiting for a reply"}
         </button>
       )}
+      {waiting.map(({ key, email, stage }) => {
+        const to = `/inbox?id=${encodeURIComponent(email.id)}`;
+        return (
+          <button key={key} onClick={() => navigate(stage.step === "tell" ? `${to}&reply=1` : to)} onMouseEnter={() => warmEmail(email.id)} title={email.subject ?? undefined} className="block w-full rounded-xl px-3 py-2 text-left transition-colors duration-150 row-hover">
+            <span className="flex items-center gap-2">
+              <span className="truncate text-sm font-medium text-fg">{nameOf(email)}</span>
+              <span className="ml-auto shrink-0 text-xs text-muted">{stage.words}</span>
+            </span>
+            <span className="mt-0.5 block truncate text-sm text-subtle">{email.subject}</span>
+          </button>
+        );
+      })}
       {listed.map((e) => (
         <div key={e.id} className="flex items-center gap-2 rounded-xl pr-3 transition-colors duration-150 row-hover">
           <button onClick={() => navigate(`/inbox?id=${encodeURIComponent(e.id)}`)} onMouseEnter={() => warmEmail(e.id)} title={e.subject ?? undefined} className="min-w-0 flex-1 rounded-xl py-2 pl-3 text-left">
@@ -361,7 +401,7 @@ export function MeetingsPanel() {
   const data = useAsync("meetings", () => api.meetingsToday());
   if (data.error) return <CardError error={data.error} retry={() => void data.reload()} />;
   if (!data.data) return <Loading />;
-  if (!data.data.connected) return <SetUp to={settingsLink("calendar")} action="Link Google Calendar">See today's meetings here, with who you're meeting and what to know.</SetUp>;
+  if (!data.data.connected) return <SetUp to={settingsLink("calendar")} action="Link Google Calendar">Today's meetings, with notes on who you're meeting.</SetUp>;
   const events = data.data.events;
   if (events.length === 0) return <Empty>No meetings today.</Empty>;
   const now = Date.now();
@@ -422,7 +462,7 @@ export function SystemsPanel() {
 export function GithubPanel() {
   const activity = useAsync("github", () => api.githubActivity(7));
   if (activity.error) {
-    if ((activity.error as { status?: number }).status === 409) return <SetUp to={settingsLink("github")} action="Link GitHub">See what shipped this week here.</SetUp>;
+    if ((activity.error as { status?: number }).status === 409) return <SetUp to={settingsLink("github")} action="Link GitHub">What shipped this week.</SetUp>;
     return <CardError error={activity.error} retry={() => void activity.reload()} />;
   }
   if (!activity.data) return <Loading />;
@@ -472,7 +512,7 @@ export function InvestorsPanel() {
         {draft ? (
           <>
             <div className="font-medium text-fg">{draft.subject}</div>
-            <div className="mt-0.5 text-xs">{left ? `Outline started, ${partsLeft(left)}.` : "Draft ready, waiting for your review."}</div>
+            <div className="mt-0.5 text-xs">{left ? `${partsLeft(left)}.` : "Draft ready."}</div>
           </>
         ) : lastSent ? (
           <>
@@ -514,7 +554,7 @@ export function AskPanel() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           aria-label="Ask about the business"
-          placeholder="Ask anything about the business"
+          placeholder="Ask anything"
           className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
         />
         <kbd className="text-2xs text-subtle">{modKey}K</kbd>

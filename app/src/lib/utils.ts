@@ -43,7 +43,8 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /** Splits a typed list of addresses into the ones that can be mailed and the ones that can't. */
 export function parseEmails(text: string): { valid: string[]; invalid: string[] } {
-  const all = text.split(/[,;\s]+/).filter(Boolean);
+  // "Dana Reyes <dana@fund.vc>" is how mail programs copy an address.
+  const all = text.replace(/(?:"[^"]*"\s*|[^,;<>@\n]*)<\s*([^<>\s]+@[^<>\s]+)\s*>/g, " $1 ").split(/[,;\s]+/).filter(Boolean);
   return { valid: all.filter((a) => EMAIL.test(a)), invalid: all.filter((a) => !EMAIL.test(a)) };
 }
 

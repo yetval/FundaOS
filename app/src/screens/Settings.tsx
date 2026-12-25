@@ -5,14 +5,16 @@ import LinkApps, { useApps } from "../components/LinkApps";
 import { Button, ErrorNote, fieldClass, PageHeader, pickClass, Spinner } from "../components/ui";
 import YourData from "../components/YourData";
 import { api } from "../lib/api";
-import { apiUrl, localServer, openLocal, openRemote, usingLocal, type LocalMode } from "../lib/server";
+import { apiUrl, leave, localServer, openLocal, openRemote, usingLocal, type LocalMode } from "../lib/server";
 import { useApp } from "../lib/app";
 import { useOpenSettingsPart } from "../lib/settings";
 import * as cache from "../lib/cache";
 import { setDark, useDark } from "../lib/theme";
+import { turn, useChoice } from "../lib/access";
+import { say } from "../lib/say";
 import { cn, parseAmount, parseEmails } from "../lib/utils";
+import { restartDemo } from "../lib/demo";
 import { devToken, firebaseEnabled, setDevToken, useAuth } from "../lib/auth";
-import { saver } from "../workspace/saver";
 
 const input = fieldClass;
 
@@ -64,12 +66,36 @@ function AppsSection() {
       </Button>
       {picking && (
         <div className="mt-4">
-          <p className="mb-3 text-xs text-subtle">Pick an app, and it shows up above, ready to link.</p>
           <AppPicker apps={data.apps} picked={picked} onChange={pick} />
         </div>
       )}
       <ErrorNote error={saveError} className="mt-3" />
     </div>
+  );
+}
+
+/** On or off, saved at once. */
+function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} className="flex w-fit items-center gap-3 rounded-lg text-sm text-fg">
+      <span aria-hidden className={cn("flex h-5 w-9 rounded-full p-0.5 transition-colors duration-150", on ? "justify-end bg-fg" : "bg-[rgb(var(--edge))]")}>
+        <span className="h-4 w-4 rounded-full bg-bg" />
+      </span>
+      {label}
+    </button>
+  );
+}
+
+function AccessSection() {
+  const singleKeys = useChoice("singleKeys");
+  const screenReader = useChoice("screenReader");
+  return (
+    <Section title="Keyboard and screen reader">
+      <div className="grid gap-3">
+        <Switch label="Single-key shortcuts" on={singleKeys} onChange={(on) => turn("singleKeys", on)} />
+        <Switch label="Screen reader support in terminals" on={screenReader} onChange={(on) => turn("screenReader", on)} />
+      </div>
+    </Section>
   );
 }
 
@@ -88,8 +114,8 @@ export default function Settings() {
   const [form, setForm] = useState<Company>(() => (unsaved && unsaved.id === me?.id ? unsaved.form : {
     name: me?.name || "",
     company_name: me?.company_name || "",
-    cash_on_hand: me?.cash_on_hand?.toString() || "",
-    monthly_expenses: me?.monthly_expenses?.toString() || "",
+    cash_on_hand: me?.cash_on_hand?.toLocaleString("en-US") || "",
+    monthly_expenses: me?.monthly_expenses?.toLocaleString("en-US") || "",
     voice_notes: me?.voice_notes || "",
     investor_emails: (me?.investor_emails || []).join(", "),
     github_repos: (me?.github_repos || []).join(", "),
@@ -116,6 +142,10 @@ export default function Settings() {
     try {
       const investors = parseEmails(form.investor_emails);
       if (investors.invalid.length) throw new Error(`Check this investor email: ${investors.invalid.join(", ")}`);
+      const repos = form.github_repos.split(/[,\s]+/).filter(Boolean);
+      const wrong = repos.find((r) => !/^[^/]+\/[^/]+$/.test(r));
+      if (wrong) throw new Error(`Write this repo as owner/repo: ${wrong}`);
+      if (repos.length > 5) throw new Error("FundaOS can watch 5 repos at most.");
       const updated = await api.updateMe({
         name: form.name,
         company_name: form.company_name,
@@ -123,13 +153,14 @@ export default function Settings() {
         monthly_expenses: parseAmount(form.monthly_expenses, "Monthly expenses"),
         voice_notes: form.voice_notes,
         investor_emails: investors.valid,
-        github_repos: form.github_repos.split(/[,\s]+/).filter(Boolean),
+        github_repos: repos,
       });
       cache.clear();
       setMe({ ...updated, server: me?.server });
       unsaved = null;
       setTyped(false);
       setSaved(true);
+      say("Saved");
       setTimeout(() => setSaved(false), 1500);
     } catch (e) {
       setError(e as Error);
@@ -148,10 +179,9 @@ export default function Settings() {
     }
   }
 
-  const open = (mode: LocalMode, fresh = false) =>
+  const open = (mode: LocalMode) =>
     void switchTo(async () => {
-      await openLocal(mode, fresh);
-      if (fresh && me) saver.forget(me.id);
+      await openLocal(mode);
       window.location.hash = "#/";
     });
 
@@ -164,18 +194,32 @@ export default function Settings() {
     <div className="pb-16">
       <PageHeader title="Settings" />
       <div className="mx-8 grid max-w-5xl gap-4">
+        {local && !demo && (
+          <Section title="Account">
+            <div className="flex items-center gap-4">
+              <div className="min-w-0 flex-1 text-sm">
+                <div className="truncate text-fg">{localServer().account?.name || (localServer().account ? localServer().account?.email : "No account")}</div>
+                {localServer().account?.name && <div className="truncate text-xs text-subtle">{localServer().account?.email}</div>}
+              </div>
+              <Button onClick={() => void switchTo(leave)} disabled={switching}>
+                {localServer().account ? "Sign out" : "Sign in"}
+              </Button>
+            </div>
+          </Section>
+        )}
+
         <Section
           title="Apps"
           hint={
             local
-              ? "Keys and sign-ins are saved in files on this computer that only your account can open. Programs you run can open them too. FundaOS reads from your apps, and only sends email or posts when you press the button."
-              : "Keys and sign-ins are held by your own server, never in this app. FundaOS reads from your apps, and only sends email or posts when you press the button."
+              ? "Keys and sign-ins are saved in files on this computer. Programs you run can open them too."
+              : "Keys and sign-ins are kept on your own server."
           }
         >
           <AppsSection />
         </Section>
 
-        <Section title="AI models" hint={me?.server?.ai_enabled ? "Which model leads, which ones do the work, and how many tokens are left." : "Sign in to an AI company, or add a key. Without one, FundaOS sorts mail and writes replies with simple rules."}>
+        <Section title="AI models" hint={me?.server?.ai_enabled ? undefined : "Off. Mail is sorted and replies are written with simple rules."}>
           <Button onClick={() => navigate("/models")}>{me?.server?.ai_enabled ? "Choose models" : "Set up AI"}</Button>
         </Section>
 
@@ -196,18 +240,18 @@ export default function Settings() {
             <label className="text-xs text-subtle">
               Monthly expenses (USD)
               <input className={`${input} mt-1.5`} value={form.monthly_expenses} onChange={set("monthly_expenses")} inputMode="decimal" />
-              <span className="mt-1 block">Both are only used until a bank is linked. If your sales don't go through Stripe, take what you earn in a month off this.</span>
+              <span className="mt-1 block">Used until you link a bank. Without Stripe, take your monthly income off.</span>
             </label>
             <label className="col-span-2 text-xs text-subtle">
-              Investor emails (for the monthly update)
-              <input className={`${input} mt-1.5`} value={form.investor_emails} onChange={set("investor_emails")} />
+              Investor emails
+              <input className={`${input} mt-1.5`} value={form.investor_emails} onChange={set("investor_emails")} placeholder="dana@fund.vc, alex@angel.com" />
             </label>
             <label className="col-span-2 text-xs text-subtle">
-              GitHub repos to watch (owner/repo, up to 5; empty = your 3 most active)
-              <input className={`${input} mt-1.5`} value={form.github_repos} onChange={set("github_repos")} placeholder="acme/app, acme/api" />
+              GitHub repos to watch
+              <input className={`${input} mt-1.5`} value={form.github_repos} onChange={set("github_repos")} placeholder="owner/repo, owner/repo" />
             </label>
             <label className="col-span-2 text-xs text-subtle">
-              How you write (used for drafted replies and updates)
+              How you write
               <textarea
                 className={`${input} mt-1.5`}
                 rows={3}
@@ -227,7 +271,7 @@ export default function Settings() {
           <ErrorNote error={error} className="mt-3" />
         </Section>
 
-        <Section title="Appearance" hint="Dark is the default.">
+        <Section title="Appearance">
           <div role="group" aria-label="Theme" className="flex gap-2">
             {[true, false].map((d) => (
               <Button key={String(d)} variant="ghost" aria-pressed={dark === d} onClick={() => setDark(d)} className={cn(pickClass(dark === d), dark === d && "hover:bg-base-4")}>
@@ -237,22 +281,31 @@ export default function Settings() {
           </div>
         </Section>
 
-        <Section title="Your data" hint="What FundaOS keeps, and where.">
+        <AccessSection />
+
+        <Section title="Your data">
           <YourData />
         </Section>
 
-        <Section title="Setup" hint="Go through the first questions again: your role, your apps, the AI models and the rest. Nothing is lost.">
-          <Button onClick={() => navigate("/setup")}>Go through setup again</Button>
-        </Section>
-
-        <Section id="settings-server" title="Server" hint={local ? "FundaOS runs on this computer. It stops when you quit the app." : "Where your FundaOS backend runs."}>
-          {localServer().available && (
-            <div className={`flex flex-wrap gap-2 ${own ? "mb-5" : ""}`}>
-              {demo && (
-                <Button onClick={() => open("demo", true)} disabled={switching}>
+        <Section title="Setup">
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => navigate("/setup")}>Go through setup</Button>
+            {me?.server?.demo_mode && (
+              <>
+                <Button onClick={() => void switchTo(() => restartDemo(me, true))} disabled={switching}>
+                  Set up a new company
+                </Button>
+                <Button onClick={() => void switchTo(() => restartDemo(me, false))} disabled={switching}>
                   Start the sample over
                 </Button>
-              )}
+              </>
+            )}
+          </div>
+        </Section>
+
+        <Section id="settings-server" title="Server" hint={local ? "Runs on this computer while the app is open." : undefined}>
+          {localServer().available && (
+            <div className={`flex flex-wrap gap-2 ${own ? "mb-5" : ""}`}>
               {(demo || !local) && (
                 <Button onClick={() => open("company")} disabled={switching}>
                   {local ? "Open my company" : "Run my company on this computer"}

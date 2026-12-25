@@ -81,7 +81,7 @@ def _email_row(e: Email, full: bool = False) -> dict[str, Any]:
 
 def runway(ctx: FounderContext, mrr: float | None) -> dict[str, Any]:
     if ctx.cash_on_hand is None or ctx.monthly_expenses is None:
-        return {"runway_months": None, "note": "Founder has not entered cash on hand and monthly expenses."}
+        return {"runway_months": None, "note": "Add your cash and monthly expenses in Settings."}
     net_burn = ctx.monthly_expenses - (mrr or 0)
     if net_burn <= 0:
         return {"runway_months": None, "net_burn": round(net_burn, 2), "note": "Revenue covers expenses (default alive)."}
@@ -122,8 +122,17 @@ def build_server(ctx: FounderContext) -> MCPServer:
     @server.tool(description="Stripe revenue metrics: MRR, MRR change over 7 days, new customers and churn over 30 days, plus runway.")
     @_safe
     async def stripe_metrics() -> Any:
-        m = await stripe.metrics(ctx.user_id)
-        return {**m, **runway(ctx, m.get("mrr"))}
+        from ..services.metrics import business_metrics
+
+        async with SessionLocal() as db:
+            user = await db.get(User, ctx.user_id) or User(id=ctx.user_id, cash_on_hand=ctx.cash_on_hand, monthly_expenses=ctx.monthly_expenses)
+        # The same numbers as on Home, so an answer never disagrees with the card beside it.
+        m = await business_metrics(user)
+        if not m["connected"]:
+            raise NotConnected("stripe")
+        if m.get("error"):
+            raise ProviderError(m["error"])
+        return m
 
     @server.tool(description="Real cash in the bank (Mercury) across accounts, average monthly money in and out over 90 days, spending in past months, projected spending for the next six, and runway from those.")
     @_safe
@@ -175,7 +184,7 @@ def build_server(ctx: FounderContext) -> MCPServer:
             monitors = (await db.execute(select(Monitor).where(Monitor.user_id == ctx.user_id))).scalars().all()
             incidents = (
                 await db.execute(
-                    select(Incident).where(Incident.user_id == ctx.user_id, Incident.started_at >= since).order_by(Incident.started_at.desc())
+                    select(Incident).where(Incident.user_id == ctx.user_id, or_(Incident.started_at >= since, Incident.resolved_at.is_(None))).order_by(Incident.started_at.desc())
                 )
             ).scalars().all()
         names = {m.id: m.name for m in monitors}

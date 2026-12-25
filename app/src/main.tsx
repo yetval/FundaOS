@@ -2,7 +2,8 @@ import { MotionConfig } from "framer-motion";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { ServerCrash } from "lucide-react";
+import { ServerCrash, TriangleAlert } from "lucide-react";
+import Boundary from "./components/Boundary";
 import Shell from "./components/Shell";
 import StatusPanel from "./components/StatusPanel";
 import { Button, fieldClass } from "./components/ui";
@@ -10,6 +11,8 @@ import { api, ApiError, isOffline, type Me } from "./lib/api";
 import { AppProvider, useApp } from "./lib/app";
 import { AuthProvider, devToken, firebaseEnabled, setDevToken, signedInAs, useAuth } from "./lib/auth";
 import { apiUrl, findServer, forgetServer, localServer, openRemote, usingLocal } from "./lib/server";
+import { keepFocus } from "./lib/focus";
+import { readySay } from "./lib/say";
 import { cn } from "./lib/utils";
 import Inbox from "./screens/Inbox";
 import Onboarding from "./screens/Onboarding";
@@ -41,25 +44,40 @@ function Center({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** In place of one screen, with the top bar still there, or of the whole window. */
+const broken = (error: Error, retry: () => void) => (
+  <Center>
+    <StatusPanel
+      icon={<TriangleAlert className="h-5 w-5" />}
+      title="This screen stopped working"
+      detail={error.message}
+      primaryAction={{ label: "Try again", onClick: retry }}
+      secondaryAction={{ label: "Reload FundaOS", onClick: () => window.location.reload() }}
+    />
+  </Center>
+);
+
 function Workspace() {
   const { me } = useApp();
   const { pathname } = useLocation();
   if (me && (!me.onboarded || pathname === "/setup")) return <Onboarding />;
   return (
     <Shell>
-      <Routes>
-        <Route path="/" element={<Home key={roleOf(me)} />} />
-        <Route path="/inbox" element={<Inbox />} />
-        <Route path="/systems" element={<Systems />} />
-        <Route path="/updates" element={<Updates />} />
-        <Route path="/runway" element={<Runway />} />
-        <Route path="/raise" element={<Raise />} />
-        <Route path="/media" element={<Media />} />
-        <Route path="/market" element={<Market />} />
-        <Route path="/models" element={<Models />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Boundary key={pathname} instead={broken}>
+        <Routes>
+          <Route path="/" element={<Home key={roleOf(me)} />} />
+          <Route path="/inbox" element={<Inbox />} />
+          <Route path="/systems" element={<Systems />} />
+          <Route path="/updates" element={<Updates />} />
+          <Route path="/runway" element={<Runway />} />
+          <Route path="/raise" element={<Raise />} />
+          <Route path="/media" element={<Media />} />
+          <Route path="/market" element={<Market />} />
+          <Route path="/models" element={<Models />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Boundary>
     </Shell>
   );
 }
@@ -72,11 +90,13 @@ function Boot() {
   const [chosen, setChosen] = useState<boolean | null>(null); // null while finding the server
   const [server, setServer] = useState(apiUrl());
   const [token, setToken] = useState(devToken());
+  const [demo, setDemo] = useState(false); // the sample company needs no account
+  const inside = auth.signedIn || demo;
 
   const account = signedInAs();
   useEffect(() => {
     setMe(null); // or the next account would open with this one's boards, and save them as its own
-    if (!auth.ready || !auth.signedIn) return;
+    if (!auth.ready || !inside) return;
     let current = true;
     setError(null);
     findServer()
@@ -91,7 +111,7 @@ function Boot() {
     return () => {
       current = false;
     };
-  }, [auth.ready, auth.signedIn, account, attempt]);
+  }, [auth.ready, inside, account, attempt]);
 
   // Opened before the server was ready: carry on as soon as it is.
   useEffect(() => {
@@ -108,11 +128,11 @@ function Boot() {
   if (!auth.ready) {
     return (
       <Center>
-        <StatusPanel loading title="Starting FundaOS" description="One moment." />
+        <StatusPanel loading title="Starting FundaOS" />
       </Center>
     );
   }
-  if (!auth.signedIn) return <SignIn />;
+  if (!inside) return <SignIn onDemo={() => setDemo(true)} />;
   if (chosen === false) return <Welcome onReady={() => setAttempt((a) => a + 1)} />;
   // The server that comes with the app didn't start. The message says why.
   if (error && !(error instanceof ApiError)) {
@@ -131,7 +151,7 @@ function Boot() {
   if (error && isOffline(error) && usingLocal()) {
     return (
       <Center>
-        <StatusPanel loading title="Starting FundaOS" description="Your server on this computer stopped. Starting it again." />
+        <StatusPanel loading title="Starting FundaOS" description="Your server stopped. Starting it again." />
       </Center>
     );
   }
@@ -194,7 +214,7 @@ function Boot() {
   if (!me) {
     return (
       <Center>
-        <StatusPanel loading title="Loading your workspace" description={chosen ? "Connecting to your FundaOS server." : "One moment."} />
+        <StatusPanel loading title="Loading your workspace" />
       </Center>
     );
   }
@@ -205,12 +225,16 @@ function Boot() {
   );
 }
 
+readySay();
+keepFocus();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
       <AuthProvider>
         <HashRouter>
-          <Boot />
+          <Boundary instead={broken}>
+            <Boot />
+          </Boundary>
         </HashRouter>
       </AuthProvider>
     </MotionConfig>

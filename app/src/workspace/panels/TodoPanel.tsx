@@ -62,7 +62,7 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
   return (
     <div className="flex h-full flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-3">
-        {items.length === 0 && <p className="px-3 pt-1 text-sm text-subtle">Nothing to do yet. Add the first thing below.</p>}
+        {items.length === 0 && <p className="px-3 pt-1 text-sm text-subtle">Nothing to do yet.</p>}
         <Reorder.Group ref={list} axis="y" values={items.map((t) => t.id)} onReorder={(ids: string[]) => save(ids.flatMap((id) => items.find((t) => t.id === id) ?? []))}>
           {items.map((t, i) => (
             <Row

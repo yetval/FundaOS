@@ -1,7 +1,8 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { AGENTS } from "./agents";
+import { isOn, onChange } from "../lib/access";
+import { agentsFor, onWindows } from "./agents";
 import { isDesktop } from "./catalog";
 
 /*
@@ -18,13 +19,19 @@ export interface TerminalPreset {
 }
 
 const SHELL: TerminalPreset = { id: "shell", label: "Shell", command: "" };
-const ALWAYS = ["claude", "codex", "gemini"];
+const ALWAYS = ["claude", "codex", "antigravity"];
 
-/** What a terminal can start: the three best-known agents, the ones in the founder's stack, and a plain shell. */
-export const presets = (stack: string[]): TerminalPreset[] => [
-  ...AGENTS.filter((a) => ALWAYS.includes(a.id) || stack.includes(a.id)).map((a) => ({ id: a.id, label: a.name, command: a.program })),
+/** What a terminal can start: the three best-known agents, the ones that are installed or in the founder's stack, and a plain shell. */
+export const presets = (stack: string[], programs: string[] = []): TerminalPreset[] => [
+  ...agentsFor(onWindows()).filter((a) => ALWAYS.includes(a.id) || stack.includes(a.id) || programs.includes(a.program)).map((a) => ({ id: a.id, label: a.name, command: a.program })),
   SHELL,
 ];
+
+/**
+ * Whether what was open when the app closed may start by itself the next time. An agent or a shell waits to be told what to
+ * do. A command of the founder's own could be a deploy, so it is only filled in.
+ */
+export const startsAgain = (config: { preset?: unknown; autostart?: unknown }) => Boolean(config.autostart) && config.preset !== "custom";
 
 type PtyEvent = { event: "output"; data: string } | { event: "exit"; data: number | null };
 
@@ -42,6 +49,7 @@ interface Session {
 }
 
 const sessions = new Map<string, Session>();
+onChange(() => sessions.forEach((s) => (s.term.options.screenReaderMode = isOn("screenReader"))));
 
 function cssColor(name: string, alpha = 1): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -80,6 +88,7 @@ function session(panelId: string): Session {
     cursorBlink: true,
     allowProposedApi: false,
     scrollback: 5000,
+    screenReaderMode: isOn("screenReader"),
     theme: theme(),
   });
   const fit = new FitAddon();
@@ -88,10 +97,10 @@ function session(panelId: string): Session {
   s = { term, fit, host, ptyId: null, run: 0, status: "idle", error: null, listeners: new Set(), resizeObserver: null };
   const current = s;
   term.onData((data) => {
-    if (current.ptyId !== null) void invokePty("pty_write", { id: current.ptyId, data });
+    if (current.ptyId !== null) void invokePty("pty_write", { id: current.ptyId, data }).catch(() => undefined); // it has just ended
   });
   term.onResize(({ cols, rows }) => {
-    if (current.ptyId !== null) void invokePty("pty_resize", { id: current.ptyId, cols, rows });
+    if (current.ptyId !== null) void invokePty("pty_resize", { id: current.ptyId, cols, rows }).catch(() => undefined);
   });
   sessions.set(panelId, s);
   return s;
@@ -159,10 +168,12 @@ export async function start(panelId: string, opts: { command?: string; cwd?: str
   try {
     const { Channel } = await import("@tauri-apps/api/core");
     const channel = new Channel<PtyEvent>();
+    let ended = false;
     channel.onmessage = (msg) => {
       if (run !== s.run) return;
       if (msg.event === "output") s.term.write(msg.data);
       else {
+        ended = true;
         const finished = s.ptyId;
         s.ptyId = null;
         if (finished !== null) void invokePty("pty_kill", { id: finished }).catch(() => undefined);
@@ -180,6 +191,11 @@ export async function start(panelId: string, opts: { command?: string; cwd?: str
     });
     if (sessions.get(panelId) !== s || run !== s.run) {
       // The panel was removed for good, or went back to the start, while the program was starting.
+      void invokePty("pty_kill", { id }).catch(() => undefined);
+      return;
+    }
+    if (ended) {
+      // It said so before its number got here, so there is nothing left to wait for.
       void invokePty("pty_kill", { id }).catch(() => undefined);
       return;
     }

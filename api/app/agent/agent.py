@@ -13,9 +13,12 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlsplit
 
+import httpx2
 from anthropic import beta_async_tool
 from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
 
 from ..config import get_settings
 from ..db import SessionLocal
@@ -89,7 +92,7 @@ async def _open(stack: AsyncExitStack, server: Any, seconds: float = 20) -> Any:
         return await stack.enter_async_context(server)
 
 
-def _mcp_tool(client: Any, tool: Any, label: str) -> AgentTool:
+def _mcp_tool(client: Any, tool: Any, label: str, name: str = "") -> AgentTool:
     from ..integrations.app_oauth import result_text
 
     async def call(args: dict[str, Any]) -> str:
@@ -99,7 +102,7 @@ def _mcp_tool(client: Any, tool: Any, label: str) -> AgentTool:
             print(f"[agent] tool {tool.name} failed: {exc.__class__.__name__}")
             return json.dumps({"error": f"{tool.name} didn't answer."})
 
-    return AgentTool(tool.name, tool.description or tool.name, tool.input_schema, call, label)
+    return AgentTool(name or tool.name, tool.description or tool.name, tool.input_schema, call, label)
 
 
 async def _own_tools(stack: AsyncExitStack, user: User) -> list[AgentTool]:
@@ -108,14 +111,24 @@ async def _own_tools(stack: AsyncExitStack, user: User) -> list[AgentTool]:
 
 
 async def _configured_tools(stack: AsyncExitStack) -> list[AgentTool]:
-    """Tools of the servers in MCP_SERVERS, which whoever runs the server chose."""
+    """Tools of the servers in MCP_SERVERS, which whoever runs the server chose. Like an app's, only those marked as read-only."""
+    from ..integrations.app_oauth import Line, reads_only, tool_name
+
     tools = []
     for spec in get_settings().external_mcp_servers:
+        host = urlsplit(str(spec["url"])).hostname or "mcp"  # never the whole address, which can hold a key
+        name = str(spec.get("name") or host)
         try:
-            ext = await _open(stack, Client(spec["url"]))
-            tools += [_mcp_tool(ext, t, t.name) for t in (await ext.list_tools()).tools]
+            headers = {str(k): str(v) for k, v in (spec.get("headers") or {}).items()}
+            web = await stack.enter_async_context(httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(30, read=300))) if headers else None
+            ext = await _open(stack, Line(Client(streamable_http_client(spec["url"], http_client=web))))
+            listed = (await ext.list_tools()).tools
+            # Two servers can both have a "search".
+            tools += [_mcp_tool(ext, t, name, tool_name(name, t.name)) for t in listed if reads_only(t)]
+            if left := sum(not reads_only(t) for t in listed):
+                print(f"[agent] {left} tools of {name} aren't marked as read-only, so agents don't get them")
         except Exception as exc:  # one broken connector should not take the agent down
-            print(f"[agent] MCP server {spec.get('name') or spec['url']} unavailable: {exc.__class__.__name__}")
+            print(f"[agent] MCP server {name} unavailable: {exc.__class__.__name__}")
     return tools
 
 
@@ -132,8 +145,12 @@ class _Run:
 
 def _watched(tool: AgentTool, run: _Run) -> AgentTool:
     async def call(args: dict[str, Any]) -> str:
-        run.calls.append({"name": tool.name, "input": args, "label": tool.label})
-        return await tool.call(args)
+        said: dict[str, Any] = {"name": tool.name, "input": args, "label": tool.label}
+        run.calls.append(said)
+        answer = await tool.call(args)
+        if answer.startswith(('{"error"', "Error:")):
+            said["label"] = ""  # it was asked, but the answer can't rest on it
+        return answer
 
     return AgentTool(tool.name, tool.description, tool.schema, call, tool.label)
 
@@ -141,7 +158,10 @@ def _watched(tool: AgentTool, run: _Run) -> AgentTool:
 async def _work(tier: Tier, name: str, system: str, messages: list[dict[str, Any]], tools: list[AgentTool], run: _Run, *, effort: str, max_iterations: int) -> str:
     choice, key = llm.pick(tier)
     run.team.append({"tier": tier, "name": name, "provider": choice.provider, "model": choice.model})
-    tools = [_watched(t, run) for t in tools]
+    names: dict[str, AgentTool] = {}
+    for t in tools:  # a model refuses the whole request when two have the same name
+        names.setdefault(t.name, _watched(t, run))
+    tools = list(names.values())
     count = llm.counter(tier, choice)
     if choice.provider != "anthropic":
         try:

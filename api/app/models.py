@@ -39,6 +39,7 @@ class User(Base):
     company_name: Mapped[str | None] = mapped_column(String(200))
     cash_on_hand: Mapped[float | None] = mapped_column(Float)
     monthly_expenses: Mapped[float | None] = mapped_column(Float)
+    numbers_as_of: Mapped[datetime | None] = mapped_column(UtcDateTime)  # when those two were last typed in. None is from before this was kept
     voice_notes: Mapped[str | None] = mapped_column(Text)
     investor_emails: Mapped[list[str]] = mapped_column(JSON, default=list)
     github_repos: Mapped[list[str]] = mapped_column(JSON, default=list)
@@ -83,6 +84,32 @@ class Email(Base):
     sent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     done_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     snoozed_until: Mapped[datetime | None] = mapped_column(UtcDateTime)  # in the past: back from snooze
+
+
+class Promise(Base):
+    """A customer who reported a problem and hasn't heard that it is over. Kept on Home until they have, or until it is dropped."""
+
+    __tablename__ = "promises"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    email_id: Mapped[str] = mapped_column(String(128), index=True)  # the report. The customer may have written again since
+    thread_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    bug: Mapped[bool] = mapped_column(Boolean, default=False)  # a reply went to an email that reads like a bug
+    fix_email_id: Mapped[str | None] = mapped_column(String(128))  # the email the fix was started from
+    fix_started_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    ready_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # something changed in the repo since
+    commits: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)  # {"subject", "seen"}: when this computer first had it
+    files: Mapped[int | None] = mapped_column(Integer)
+    shipped_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    pr: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # the pull request that shipped it. "no": the founder says it didn't
+    draft: Mapped[str | None] = mapped_column(Text)  # the follow-up, and once told, what was sent on top of the first reply
+    draft_sources: Mapped[list[str] | None] = mapped_column(JSON)
+    told_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    told_email_id: Mapped[str | None] = mapped_column(String(128))
+    seen_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # Home has said that the customer was told
+    dropped_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 class Monitor(Base):

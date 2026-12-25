@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { InvestorUpdate } from "../src/lib/api.ts";
-import { createDrafts, textOf, type Typed } from "../src/lib/updateDrafts.ts";
+import { createDrafts, IDLE_MS, textOf, type Typed } from "../src/lib/updateDrafts.ts";
 
 const settle = () => new Promise<void>((r) => setImmediate(r));
 const row = (change: Partial<InvestorUpdate> = {}): InvestorUpdate => ({ id: 1, created_at: "", period: "", subject: "S", body: "old", metrics: {}, recipients: ["a@b.co"], status: "draft", sent_at: null, ...change });
@@ -122,4 +122,22 @@ test("text never reaches another company's update", async (t) => {
   drafts.resume();
   await settle();
   assert.equal(it.calls[1].text.body, "mine");
+});
+
+test("typing is saved after a pause, without leaving the box", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { it, drafts, body } = page();
+  drafts.watch(1);
+  drafts.type(it.row, { body: "n" });
+  t.mock.timers.tick(IDLE_MS / 2);
+  drafts.type(it.row, { body: "new" });
+  t.mock.timers.tick(IDLE_MS / 2);
+  await settle();
+  assert.equal(it.calls.length, 0);
+  t.mock.timers.tick(IDLE_MS / 2);
+  await settle();
+  assert.deepEqual(it.calls.map((c) => c.text.body), ["new"]);
+  drafts.type(it.row, { body: "newer" });
+  await it.calls[0].ok();
+  assert.equal(body(), "newer");
 });

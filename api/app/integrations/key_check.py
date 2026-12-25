@@ -32,11 +32,11 @@ _GITHUB_WRITES = {"repo", "public_repo", "repo_deployment", "workflow", "delete_
 def _too_much(name: str, key: str, scopes: str) -> str:
     """Said before the key is saved, when it shows that it can do more than read. "" when it doesn't show."""
     if name == "STRIPE_API_KEY" and key.startswith("sk_") and not key.startswith("sk_test_"):
-        return "This is a full-access key. Whoever has it can move money. FundaOS only reads, so a restricted key is enough."
+        return "This is a full-access key, so it can move money. A restricted key is enough."
     if name == "GITHUB_TOKEN":
         writes = [s for s in (part.strip() for part in scopes.split(",")) if s in _GITHUB_WRITES or s.startswith(("admin:", "write:", "delete:"))]
         if writes:
-            return f"This token can also change things on GitHub ({', '.join(writes[:4])}). FundaOS only reads, so a fine-grained, read-only token is enough."
+            return f"This token can also change things on GitHub ({', '.join(writes[:4])}). A fine-grained, read-only token is enough."
     return ""
 
 
@@ -87,8 +87,9 @@ async def check(values: dict[KeyName, str]) -> dict[str, dict[str, str]]:
         jobs["CALENDAR_ICS_URL"] = calendar_ics.check(values["CALENDAR_ICS_URL"])
     out: dict[str, dict[str, str]] = {}
     if any(name in values for name in GMAIL):
-        address = values.get("GMAIL_ADDRESS") or settings.gmail_address
-        password = values.get("GMAIL_APP_PASSWORD") or settings.gmail_app_password
+        own = settings.auth_mode == "dev"  # on a server with many accounts, what is set there is someone else's
+        address = values.get("GMAIL_ADDRESS") or (settings.gmail_address if own else None)
+        password = values.get("GMAIL_APP_PASSWORD") or (settings.gmail_app_password if own else None)
         if address and not gmail_imap.ADDRESS.fullmatch(address.strip()):
             out["GMAIL_ADDRESS"] = {"status": "rejected", "detail": "That isn't an email address."}
         elif address and password:

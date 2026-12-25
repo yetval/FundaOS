@@ -16,8 +16,8 @@ from ..agent.setup import PROVIDERS
 from ..config import get_settings
 from ..integrations import app_oauth, buffer, mcp_read, signin
 from ..integrations.apps import BY_ID
-from ..models import AiUsage, Brief, Check, Credential, Email, Incident, InvestorUpdate, Monitor, OAuthValue, User
-from . import brief, inbox, raising
+from ..models import AiUsage, Brief, Check, Credential, Email, Incident, InvestorUpdate, Monitor, OAuthValue, Promise, User
+from . import brief, customers, inbox, raising
 
 REVOKE_SECONDS = 20
 
@@ -69,6 +69,7 @@ async def forget_mail(db: AsyncSession, user: User) -> int:
     async with inbox._sync_locks[user.id], raising._locks[user.id], brief._locks[user.id]:
         await db.refresh(user)
         gone = (await db.execute(delete(Email).where(Email.user_id == user.id))).rowcount
+        await db.execute(delete(Promise).where(Promise.user_id == user.id))  # each is about an email, and holds text for it
         if user.fundraise:
             user.fundraise = {k: v for k, v in user.fundraise.items() if k not in ("found", "scanned_at")} or None
         # Briefs quote senders and subjects. Today's is written again without them, the older ones keep their other lines.
@@ -88,6 +89,22 @@ async def _try(work: Awaitable[Any]) -> None:
         print(f"[stored] a sign-in wasn't ended at its service: {exc.__class__.__name__}")
 
 
+async def restart_demo(db: AsyncSession, user: User, setup: bool) -> None:
+    """The sample company from the start, as often as wanted. AI keys and sign-ins stay, or every rehearsal needs them again."""
+    from ..integrations.demo import seed_user
+
+    async with inbox._sync_locks[user.id], raising._locks[user.id], brief._locks[user.id]:
+        sites = select(Monitor.id).where(Monitor.user_id == user.id)
+        await db.execute(delete(Check).where(Check.monitor_id.in_(sites)).execution_options(synchronize_session=False))
+        for table in (Incident, Monitor, Email, Promise, Brief, InvestorUpdate, AiUsage):
+            await db.execute(delete(table).where(table.user_id == user.id).execution_options(synchronize_session=False))
+        keep = {"id", "email", "name", "tz_offset", "ai_models", "ai_monthly_budget", "created_at"}
+        for column in User.__table__.columns:
+            if column.name not in keep:
+                setattr(user, column.name, [] if column.name in ("investor_emails", "github_repos") else False if column.name == "onboarded" else None)
+        await seed_user(db, user, setup=setup)
+
+
 async def forget_everything(db: AsyncSession, user: User) -> None:
     """Delete the account with everything stored for it, keys and sign-ins included."""
     services, apps = await _signed_in(user.id)
@@ -95,10 +112,11 @@ async def forget_everything(db: AsyncSession, user: User) -> None:
     async with inbox._sync_locks[user.id], raising._locks[user.id], brief._locks[user.id]:
         sites = select(Monitor.id).where(Monitor.user_id == user.id)
         await db.execute(delete(Check).where(Check.monitor_id.in_(sites)).execution_options(synchronize_session=False))
-        for table in (Incident, Monitor, Email, Brief, InvestorUpdate, AiUsage, Credential):
+        for table in (Incident, Monitor, Email, Promise, Brief, InvestorUpdate, AiUsage, Credential):
             await db.execute(delete(table).where(table.user_id == user.id).execution_options(synchronize_session=False))
         await db.execute(delete(OAuthValue).where(OAuthValue.key.startswith(app_oauth.StoreKey.user_prefix(user.id), autoescape=True)).execution_options(synchronize_session=False))
         await db.execute(delete(User).where(User.id == user.id).execution_options(synchronize_session=False))
         await db.commit()
     mcp_read.forget(user.id)
+    customers.forget(user.id)
     buffer.forget(user.id)

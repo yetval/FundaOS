@@ -1,7 +1,7 @@
 import { getToken } from "./auth";
 import { setReachable } from "./online";
 import type { Plan } from "./runway";
-import { apiUrl, revive, type ServerKey } from "./server";
+import { type Account, apiUrl, revive, type ServerKey } from "./server";
 
 export class ApiError extends Error {
   status: number;
@@ -63,7 +63,7 @@ async function answer<T>(method: string, path: string, body: unknown, token: str
   if (!res.ok) {
     // A rejected field comes back as a list, each entry with its own message.
     const first = Array.isArray(data.detail) ? data.detail[0]?.msg : data.detail;
-    const detail = typeof first === "string" ? first : res.status >= 500 ? "FundaOS had a problem on its side. Your data is safe. Try again in a moment." : `Request failed (${res.status})`;
+    const detail = typeof first === "string" ? first : res.status >= 500 ? "FundaOS had a problem. Try again in a moment." : `Request failed (${res.status})`;
     throw new ApiError(res.status, detail, data.code, data.provider);
   }
   return data as T;
@@ -170,7 +170,38 @@ export interface EmailFull extends EmailSummary {
   reply_to: string | null;
   draft: string | null;
   draft_sources: string[];
+  /** What was sent after the first reply, oldest first. Left out by older servers, like `promise`. */
+  follow_ups?: { body: string; sent_at: string }[];
+  /** Its sender still has to hear that the problem is over, and a follow-up would answer this email. */
+  promise?: CustomerPromise | null;
 }
+
+/** A customer who reported a problem and hasn't heard that it is over. */
+export interface CustomerPromise {
+  id: number;
+  fix_email_id: string | null;
+  fix_started_at: string | null;
+  /** Something changed in the repo since. */
+  ready_at: string | null;
+  commits: string[];
+  files: number;
+  shipped_at: string | null;
+  /** The pull request that shipped it. Null when the founder said so. */
+  pr: { number: number; title: string; url: string } | null;
+  told_at: string | null;
+  /** The follow-up. Null until there was one. */
+  draft: string | null;
+  draft_sources: string[];
+}
+
+export interface HomePromise extends CustomerPromise {
+  /** The newest email from this customer in the conversation. */
+  email: EmailSummary;
+  /** All of theirs in it. */
+  email_ids: string[];
+}
+
+type Promises = { promises: HomePromise[] };
 
 /** What the coding agent changed in the founder's repo. */
 export interface FixChanges {
@@ -195,10 +226,14 @@ export interface Metrics {
   cash_on_hand: number | null;
   monthly_expenses: number | null;
   cash_source?: "mercury" | "manual";
-  cash_as_of?: string;
+  /** When the bank said so, or when the founder typed it. */
+  cash_as_of?: string | null;
   bank_error?: string;
   /** From the bank: the last full months, and where spending is heading. */
   spending?: Spending;
+  /** What the numbers leave out, in a sentence each. */
+  mrr_notes?: string[];
+  runway_notes?: string[];
 }
 
 export interface Spending {
@@ -325,6 +360,8 @@ export interface Network {
 export interface MediaPage {
   networks: Network[];
   buffer: { state: "linked" | "expired" | "off"; logo: string };
+  /** Whether there is mail to find press in. */
+  mail?: boolean;
   press: { email_id: string; name: string; subject: string | null; at: string | null; answered: boolean }[];
   watch: string | null;
   demo: boolean;
@@ -424,6 +461,8 @@ export interface Lead {
   subject: string | null;
   at: string | null;
   answered: boolean;
+  /** Not answered, and not marked done or snoozed either. */
+  waiting: boolean;
   plan: string | null;
 }
 
@@ -437,6 +476,8 @@ export interface Monitor {
   uptime_24h: number | null;
   /** How much of the last 24 hours it was watched. Checks only run while FundaOS does. Older servers leave it out. */
   watched_24h_minutes?: number;
+  /** Minutes down in each of the last 24 hours, oldest first. Null for an hour nobody watched. Older servers leave it out. */
+  hours?: (number | null)[];
 }
 
 export interface IncidentLogEntry {
@@ -455,6 +496,9 @@ export interface Incident {
   resolved_at: string | null;
   cause: string | null;
   summary: string | null;
+  /** How long it was down, counting only while FundaOS was watching. `watched` is false when that isn't all of it. */
+  minutes_down: number;
+  watched: boolean;
   log?: IncidentLogEntry[];
 }
 
@@ -559,6 +603,10 @@ const tzOffset = () => -new Date().getTimezoneOffset();
 export const api = {
   me: () => request<Me>("GET", "/me"),
   updateMe: (patch: Partial<Me>) => request<Me>("PATCH", "/me", patch),
+  /** A link for the browser. `account` in the state is who signed in there. */
+  googleSignIn: () => request<{ url: string }>("POST", "/account/google"),
+  googleState: () => request<{ account: Account | null; failed: string | null }>("GET", "/account/google"),
+  restartDemo: (setup: boolean) => request<{ ok: boolean }>("POST", "/demo/restart", { setup }),
   myData: () => request<StoredData>("GET", "/me/data"),
   /** Deletes the stored copy of the mail. Nothing changes in Gmail. */
   deleteMyMail: () => request<{ deleted: number }>("DELETE", "/me/mail"),
@@ -571,7 +619,8 @@ export const api = {
   checkKeys: async (values: Partial<Record<ServerKey, string>>) =>
     (await request<{ results: Partial<Record<ServerKey, KeyResult>> }>("POST", "/connections/check", { values })).results,
   metrics: () => request<Metrics>("GET", "/metrics"),
-  saveWorkspace: (ws: Workspace) => request<{ workspace: Workspace }>("PUT", "/me/workspace", ws),
+  /** `known` are the versions this change follows. With any other on the server, another window was there first. */
+  saveWorkspace: (ws: Workspace, known?: (string | null)[]) => request<{ workspace: Workspace }>("PUT", "/me/workspace", { ...ws, known }),
   githubActivity: (days = 7) => request<GithubActivity>("GET", `/github/activity?days=${days}`),
   meetingsToday: () => request<{ connected: boolean; events: MeetingPrep[] }>("GET", `/calendar/today?tz_offset=${tzOffset()}`),
   meetingBrief: (id: string) =>
@@ -592,10 +641,21 @@ export const api = {
       "POST",
       `/inbox/${encodeURIComponent(id)}/fix-prompt`,
     ),
-  send: (id: string, body: string) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/send`, { body }),
+  /** With `bug`, the email reads like a bug report, and its sender stays on Home until it is fixed. */
+  send: (id: string, body: string, bug = false) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/send`, { body, bug }),
+
+  promises: () => request<Promises>("GET", "/promises"),
+  fixNews: (email_id: string, news: "started" | "ready" | "undone" | "stopped", commits: string[] = [], files = 0) =>
+    request<Promises>("POST", "/promises/fix", { email_id, news, commits, files }),
+  /** Looks whether a merged pull request shipped a fix. The server asks GitHub every couple of minutes at most. */
+  checkMerges: () => request<Promises>("POST", "/promises/check"),
+  patchPromise: (id: number, patch: { shipped?: boolean; dropped?: boolean; seen?: true; draft?: string; draft_sources?: string[] }) =>
+    request<Promises>("PATCH", `/promises/${id}`, patch),
+  draftFollowUp: (id: number, email_id: string, fix?: FixChanges) => request<EmailFull>("POST", `/promises/${id}/draft`, { email_id, fix }),
+  tell: (id: number, email_id: string, body: string) => request<EmailFull>("POST", `/promises/${id}/tell`, { email_id, body }),
 
   systems: () => request<{ monitors: Monitor[]; incidents: Incident[] }>("GET", "/systems"),
-  addMonitor: (name: string, url: string) => request<Monitor>("POST", "/systems/monitors", { name, url }),
+  addMonitor: (name: string, url: string) => request<Monitor & { known?: boolean }>("POST", "/systems/monitors", { name, url }),
   deleteMonitor: (id: number) => request<{ ok: boolean }>("DELETE", `/systems/monitors/${id}`),
   checkNow: () => request<{ checked: number }>("POST", "/systems/check"),
   incident: (id: number) => request<Incident>("GET", `/systems/incidents/${id}`),
@@ -648,6 +708,12 @@ export const api = {
   changeInvestor: (patch: { email: string; name?: string; firm?: string; stage?: Stage; amount?: number | null; hidden?: boolean }) =>
     request<Raise>("PUT", "/raise/investors", patch),
   issues: () => request<Issues>("GET", "/issues"),
+  /** What the people with open mail pay. An older server doesn't know. */
+  waitingCustomers: () =>
+    request<{ customers: Record<string, unknown>[]; checked: boolean }>("GET", "/customers/waiting").catch((e: unknown) => {
+      if (e instanceof ApiError && e.status === 404) return { customers: [], checked: false };
+      throw e;
+    }),
   leads: () => request<{ mail: boolean; leads: Lead[] }>("GET", "/leads"),
 
   updates: () => request<{ updates: InvestorUpdate[] }>("GET", "/updates"),

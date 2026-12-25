@@ -38,25 +38,25 @@ class App:
 
 
 APPS: tuple[App, ...] = (
-    App("gmail", "Gmail", "Mail and calendar", "Who needs a reply, and your investor conversations", "core"),
+    App("gmail", "Gmail", "Mail and calendar", "Who needs a reply, and your investors", "core"),
     App("calendar", "Google Calendar", "Mail and calendar", "Prep for every meeting today", "core"),
     App(
         "slack", "Slack", "Team", "What your team is talking about", "key",
         key_label="Slack bot token",
-        key_hint="Make an app in your workspace with the scopes channels:read and channels:history, install it, and copy the token that starts with xoxb. Then invite it to the channels it may read.",
+        key_hint="Make an app with the scopes channels:read and channels:history, install it, and copy its xoxb token. Then invite it to the channels it may read.",
         key_url="https://api.slack.com/apps",
     ),
     App("notion", "Notion", "Team", "Your docs, notes and plans", "oauth", mcp="https://mcp.notion.com/mcp"),
     App("stripe", "Stripe", "Money", "MRR, customers and churn", "core", mcp="https://mcp.stripe.com"),
-    App("mercury", "Mercury", "Money", "Cash and spending, so runway keeps itself up to date", "core", mcp="https://mcp.mercury.com/mcp"),
+    App("mercury", "Mercury", "Money", "Cash and spending", "core", mcp="https://mcp.mercury.com/mcp"),
     App("ramp", "Ramp", "Money", "Card spending and bills", "oauth", ("finance",), mcp="https://mcp.ramp.com/mcp"),
     App(
-        "brex", "Brex", "Money", "Balances of your Brex cash accounts", "key", ("finance",),
+        "brex", "Brex", "Money", "Cash account balances", "key", ("finance",),
         key_label="Brex user token",
-        key_hint="In Brex, under Developer, create a user token that can only read cash accounts.",
+        key_hint="Under Developer, create a user token that can only read cash accounts.",
         key_url="https://dashboard.brex.com/settings/developer",
     ),
-    App("github", "GitHub", "Building", "Open issues, what shipped, and fixes for bugs", "core"),
+    App("github", "GitHub", "Building", "Open issues and what shipped", "core"),
     App("linear", "Linear", "Building", "Issues and projects", "oauth", ("engineering",), mcp="https://mcp.linear.app/mcp"),
     App("jira", "Jira", "Building", "Issues and Confluence pages", "oauth", ("engineering",), mcp="https://mcp.atlassian.com/v1/mcp"),
     App("sentry", "Sentry", "Building", "Errors your users run into", "oauth", ("engineering",), mcp="https://mcp.sentry.dev/mcp"),
@@ -64,7 +64,7 @@ APPS: tuple[App, ...] = (
     App(
         "hubspot", "HubSpot", "Customers", "Deals and contacts", "key", ("growth",),
         key_label="HubSpot access token",
-        key_hint="In HubSpot settings, make a private app with read access to deals and contacts, and copy its token.",
+        key_hint="Make a private app with read access to deals and contacts, and copy its token.",
         key_url="https://app.hubspot.com/l/private-apps",
     ),
     App("attio", "Attio", "Customers", "Your pipeline and relationships", "oauth", ("growth",), mcp="https://mcp.attio.com/mcp"),

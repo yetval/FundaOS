@@ -1,8 +1,12 @@
 import type { Role } from "./api";
 
-interface Page {
+export interface Page {
   to: string;
   label: string;
+}
+/** One place in the top bar. With `pages` it holds several screens, shown as tabs at the top of each. */
+export interface Place extends Page {
+  pages?: Page[];
 }
 
 const HOME = { to: "/", label: "Home" };
@@ -15,17 +19,25 @@ const MARKET = { to: "/market", label: "Marketplace" };
 const MEDIA = { to: "/media", label: "Media" };
 const MODELS = { to: "/models", label: "AI models" };
 
-/** Every screen. The ones a role's top bar leaves out are still a ⌘K away. */
-export const PAGES: Page[] = [HOME, INBOX, SYSTEMS, UPDATE, RUNWAY, RAISE, MEDIA, MARKET, MODELS];
+/** Every screen. ⌘K reaches all of them. */
+export const PAGES: Page[] = [HOME, INBOX, SYSTEMS, RUNWAY, RAISE, UPDATE, MEDIA, MARKET, MODELS];
 
-/** The top bar for each role, in the order of the shortcuts: ⌘1, ⌘2 and so on. */
-const NAV: Record<Role, Page[]> = {
-  ceo: [HOME, INBOX, SYSTEMS, UPDATE, RUNWAY, RAISE, MEDIA, MARKET],
-  engineer: [HOME, INBOX, SYSTEMS, MODELS, MARKET],
-  gtm: [HOME, INBOX, MEDIA, RAISE, UPDATE, MARKET],
+export const MONEY = { label: "Money", pages: [RUNWAY, RAISE, UPDATE] };
+export const AI = { label: "AI", pages: [MARKET, MODELS] };
+/** A group opens on the screen its role uses most. */
+const at = (group: typeof MONEY, first: Page): Place => ({ ...group, to: first.to });
+
+/** The top bar for each role, in the order of the shortcuts: ⌘1, ⌘2 and so on. Five at most, so it reads at a glance. */
+const NAV: Record<Role, Place[]> = {
+  ceo: [HOME, INBOX, at(MONEY, RUNWAY), MEDIA, at(AI, MARKET)],
+  engineer: [HOME, INBOX, SYSTEMS, at(AI, MODELS)],
+  gtm: [HOME, INBOX, MEDIA, at(MONEY, RAISE), at(AI, MARKET)],
 };
 
-export const navFor = (role: Role): Page[] => NAV[role];
+export const navFor = (role: Role): Place[] => NAV[role];
+
+/** Whether a place in the bar holds this screen. */
+export const holds = (place: Place, path: string) => (place.pages ?? [place]).some((p) => p.to === path);
 
 /** Where a shortcut leads, or null when the key isn't one. */
 export function shortcutTarget(key: string, role: Role = "ceo"): string | null {

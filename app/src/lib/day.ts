@@ -1,21 +1,37 @@
-import type { Brief, BriefItem, EmailSummary, MeetingPrep, Metrics } from "./api";
-import { monthsText } from "./runway.ts";
+import type { Brief, BriefItem, EmailSummary, HomePromise, Incident, Issues, MeetingPrep, Metrics } from "./api";
+import { monthsInWords, monthsText } from "./runway.ts";
 import { clock, money } from "./utils.ts";
 
 /*
  * Turns the brief into what Home leads with: the decisions waiting on the founder, each with the facts
- * other tools hold about the same person. A fact is only joined when a tool says so itself: today's
- * calendar names the customer's plan and the pull requests about their bug. Nothing is guessed from wording.
+ * other tools hold about the same person. A fact is only joined when a tool says so itself: Stripe knows the
+ * address, and today's calendar names the pull requests about their bug. Only an open issue is matched by
+ * its wording, so the founder doesn't start on what someone is already fixing, and it is called similar.
  */
 
+type Issue = Issues["github"]["issues"][number];
+
 export interface Fact {
-  kind: "customer" | "code" | "meeting" | "revenue" | "runway";
+  kind: "customer" | "code" | "issue" | "meeting" | "revenue" | "runway";
   value: string;
   note: string;
   /** A page about it, such as the pull request. */
   url?: string;
   /** A meeting that has ended. */
   over?: boolean;
+}
+
+/** What the linked tools say, before it is matched to an email. */
+export interface Known {
+  meetings: MeetingPrep[];
+  metrics: Metrics | null;
+  investors: string[];
+  issues?: Issue[];
+  /** The people with open mail that Stripe knows, under the address they wrote from. */
+  customers?: Record<string, unknown>[];
+  /** The outages of the last week, and what is down now. */
+  incidents?: Incident[];
+  now: Date;
 }
 
 export interface Decision {
@@ -47,27 +63,76 @@ export function meetingWith(email: Pick<EmailSummary, "id" | "from_email">, meet
   return theirs.find((m) => new Date(m.end ?? m.start) > now) ?? theirs[theirs.length - 1] ?? null;
 }
 
+// What can be wrong with something. api/app/integrations/github.py has the same rules, and api/tests/issue_matches.json checks both.
+const TROUBLES = {
+  timeout: "tim(?:e|es|ed|ing)[ -]?outs?",
+  crash: "crash(?:es|ed|ing)?",
+  slow: "slow(?:ly|er|ness)?|lag(?:s|gy|ging)?",
+  lost: "missing|lost|los(?:es|ing)|disappear(?:s|ed|ing)?|vanish(?:es|ed)?|blank|empty",
+  wrong: "wrong|incorrect(?:ly)?",
+  twice: "twice|duplicat(?:e|es|ed|ing)|double",
+  stuck: "stuck|hang(?:s|ing)?|fr(?:eezes|eezing|ozen)|spinning",
+  down: "down|outage|offline|50[234]",
+  broken: "fail(?:s|ed|ing|ures?)?|errors?|broken?|breaks?|not work(?:ing)?|(?:do|does|did|is|are|ca|wo)n'?t(?: work)?|cannot|unable",
+};
+const TROUBLE = new RegExp(`\\b(?:${Object.entries(TROUBLES).map(([name, words]) => `(?<${name}>${words})`).join("|")})\\b`, "g");
+const FILLER = new Set(
+  ("a an the and or of on in to for from with when while after before over under at by as if but so is are was be been has have it its this that " +
+    "we our us you your my not no still again very please help urgent hi hey hello re fw fwd issue issues problem problems bug bugs report question " +
+    "since today yesterday morning week keeps keep getting get gets got can will all any some just now every each app site website").split(" "),
+);
+
+const stem = (word: string) => (word.length > 3 ? word.replace(/^(.{3,})(?:ing|ed|es)$|^(.{2,}[^s])s$/, "$1$2") : word).replace(/y$/, "i").replace(/e$/, "");
+
+/** The things a title is about, and what is wrong with them. */
+function about(title: string | null): { things: Set<string>; trouble: string | null } {
+  const plain = (title ?? "").toLowerCase().replace(/[\u2018\u2019`\u00b4]/g, "'");
+  const found = [...plain.matchAll(TROUBLE)].map((m) => Object.keys(m.groups!).find((name) => m.groups![name])!);
+  const words = plain.replace(TROUBLE, " ").replace(/\b(sign|log|set|check)(?:s|ged|ging|ing)?[ -](up|in|on|off|out)\b/g, "$1$2").match(/[\p{L}\p{N}]+/gu) ?? [];
+  return {
+    things: new Set(words.filter((w) => w.length > 1 && !FILLER.has(w) && !/^\d+$/.test(w)).map(stem)),
+    trouble: found.find((t) => t !== "broken") ?? found[0] ?? null,
+  };
+}
+
+/** The open issue that looks like what an email is about, the one someone is on if there are more. It would rather miss one than name the wrong one. */
+export function issueLike<T extends Pick<Issue, "title" | "assignee">>(subject: string | null, issues: T[]): T | null {
+  const { things, trouble } = about(subject);
+  let best: { issue: T; score: number } | null = null;
+  for (const issue of issues) {
+    const theirs = about(issue.title);
+    const both = [...things].filter((t) => theirs.things.has(t)).length;
+    if (trouble !== theirs.trouble || both < (trouble ? 2 : 3) || both <= 2 * (things.size - both)) continue;
+    const score = both + (issue.assignee ? 1000 : 0);
+    if (!best || score > best.score) best = { issue, score };
+  }
+  return best?.issue ?? null;
+}
+
 export function factsFor(
-  email: Pick<EmailSummary, "id" | "from_email">,
-  { meetings, metrics, investors, now }: { meetings: MeetingPrep[]; metrics: Metrics | null; investors: string[]; now: Date },
+  email: Pick<EmailSummary, "id" | "from_email" | "subject">,
+  { meetings, metrics, investors, issues = [], customers = [], now }: Known,
 ): Fact[] {
   const facts: Fact[] = [];
   const meeting = meetingWith(email, meetings, now);
 
-  const customer = meeting?.context.customers.find((c) => same(text(c.email), email.from_email)) ?? null;
+  const customer = [...customers, ...(meeting?.context.customers ?? [])].find((c) => same(text(c.email), email.from_email)) ?? null;
   const pays = amount(customer?.mrr);
   if (customer) {
     const plan = Array.isArray(customer.plans) ? text(customer.plans[0]) : "";
     const name = text(customer.name);
     facts.push({
       kind: "customer",
-      value: pays ? `${money(pays, metrics?.currency)} a month` : name || "Customer",
+      value: pays ? `${money(pays, text(customer.currency) || metrics?.currency)} a month` : name || "Customer",
       note: [pays ? name : "", plan].filter(Boolean).join(", ") || "Customer",
     });
   }
 
   const pr = meeting?.context.pull_requests[0];
   if (pr) facts.push({ kind: "code", value: `PR #${pr.number}${pr.merged ? " merged" : pr.state === "open" ? " open" : ""}`, note: pr.title, url: pr.url || undefined });
+
+  const issue = issueLike(email.subject, issues);
+  if (issue) facts.push({ kind: "issue", value: `Issue #${issue.number}, ${issue.assignee ?? "nobody"} is on it`, note: `Similar: ${issue.title}`, url: issue.url || undefined });
 
   // An investor asks about the business, so its two numbers stand in for a plan and a pull request.
   if (investors.some((a) => same(a, email.from_email)) || meeting?.kind === "investor") {
@@ -85,27 +150,74 @@ export function factsFor(
   return facts;
 }
 
+/** Who wrote these, each of them once. */
+export function people(emails: EmailSummary[]): string[] {
+  const by = new Map(emails.map((e) => [(e.from_email ?? e.id).toLowerCase(), e.from_name || e.from_email || "Someone"]));
+  return [...by.values()];
+}
+
+const LOW_MONTHS = 6;
+const SHORT_MONTHS = 9;
+
+/** The runway as a thing to know about today, or null while there is enough of it. */
+function runwayItem(m: Metrics): BriefItem | null {
+  const months = m.runway_months;
+  if (months == null || months >= SHORT_MONTHS) return null;
+  const detail = [`${money(m.cash_on_hand)} in the bank, ${money(m.net_burn ?? null)} net burn a month.`, ...(m.runway_notes ?? [])].join(" ");
+  return { title: `${monthsInWords(months)} of runway left`, detail, kind: "metric", priority: months < LOW_MONTHS ? "high" : "medium", ref_id: "runway" };
+}
+
+function incidentItem(i: Incident): BriefItem {
+  const site = i.monitor ?? "A site";
+  const minutes = Math.max(1, i.minutes_down);
+  const base = { kind: "system" as const, ref_id: String(i.id) };
+  if (!i.resolved_at) return { ...base, title: `${site} is down`, detail: `Since ${clock(i.started_at)}.${i.cause ? ` ${i.cause}.` : ""}`, priority: "high" };
+  return { ...base, title: `${site} was down for ${i.watched ? "" : "at least "}${minutes} ${minutes === 1 ? "minute" : "minutes"}`, detail: `From ${clock(i.started_at)}. It's back up.`, priority: "medium" };
+}
+
+/** The brief is written once a day. What it says about sites and runway is brought up to now, so it never argues with the card beside it. */
+function upToNow(items: BriefItem[], { metrics, incidents }: Pick<Known, "metrics" | "incidents">): BriefItem[] {
+  const runway = metrics && runwayItem(metrics);
+  const out = items.flatMap((item) => {
+    if (item.kind === "system" && item.ref_id && incidents) {
+      const now = incidents.find((i) => String(i.id) === item.ref_id);
+      if (!now) return []; // the site isn't watched any more
+      return [Boolean(now.resolved_at) === (item.priority === "high") ? incidentItem(now) : item];
+    }
+    if (item.ref_id === "runway" && metrics) return runway ? [runway] : [];
+    return [item];
+  });
+  const told = new Set(out.map((i) => i.ref_id));
+  const down = (incidents ?? []).filter((i) => !i.resolved_at && !told.has(String(i.id))).map(incidentItem);
+  return [...down, ...out, ...(runway && !told.has("runway") ? [runway] : [])];
+}
+
 /** The brief's line about everyone waiting, kept to who is waiting now. The brief itself is only written once a day. */
 function waitingNow(item: BriefItem, waiting: EmailSummary[]): BriefItem | null {
   if (item.kind !== "email" || !/ waiting on a reply$/.test(item.title)) return item;
   if (waiting.length === 0) return null;
-  const names = waiting.map((e) => e.from_name || e.from_email || "Someone");
+  const names = people(waiting);
   const shown = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : list(names);
   return { ...item, title: `${names.length} ${names.length === 1 ? "person is" : "people are"} waiting on a reply`, detail: `${shown}.`, ref_id: waiting[0].id, refs: waiting.map((e) => e.id) };
 }
 
 export function planDay(
   brief: Brief,
-  known: { emails: EmailSummary[] | null; meetings: MeetingPrep[]; metrics: Metrics | null; investors: string[]; now: Date },
+  known: Known & { emails: EmailSummary[] | null; promises?: HomePromise[] | null },
 ): Day {
+  // A customer with a promise has a row of their own, so their emails aren't told again.
+  const promised = new Set((known.promises ?? []).flatMap((p) => p.email_ids));
   const decisions: Decision[] = [];
   const rest: BriefItem[] = [];
   let since: BriefItem | null = null;
-  brief.items.forEach((item, i) => {
+  const items = upToNow(brief.items, known);
+  // Only a few urgent emails get a line of their own in the brief. Here they all do, or the first line would leave some out.
+  const told = new Set(items.flatMap((i) => (i.kind === "email" && i.priority === "high" ? [i.ref_id] : [])));
+  items.forEach((item, i) => {
     if (item.priority === "high") {
       const email = item.kind === "email" ? (known.emails?.find((e) => e.id === item.ref_id) ?? null) : null;
       // Answered, snoozed or marked done since the brief was written.
-      if (item.kind === "email" && item.ref_id && known.emails && !email) return;
+      if (item.kind === "email" && item.ref_id && ((known.emails && !email) || promised.has(item.ref_id))) return;
       decisions.push({
         key: `${brief.id}-${i}`,
         title: email?.subject || item.title,
@@ -115,16 +227,17 @@ export function planDay(
         item,
         email,
       });
+    } else if (known.emails && item.kind === "email" && / more urgent emails?$/.test(item.title)) {
+      return;
     } else if (known.emails && item.kind === "email") {
-      const still = waitingNow(item, known.emails.filter((e) => e.lane === "reply"));
+      const still = waitingNow(item, known.emails.filter((e) => e.lane === "reply" && !promised.has(e.id)));
       if (still) rest.push(still);
     } else if (!since && item.kind === "metric" && /^since /i.test(item.title)) since = item;
     else rest.push(item);
   });
   // Urgent mail that came in after the brief was written needs the founder just as much.
-  const told = new Set(brief.items.flatMap((i) => (i.kind === "email" ? [i.ref_id, ...(i.refs ?? [])] : [])));
   for (const email of known.emails ?? []) {
-    if (email.lane !== "urgent" || told.has(email.id)) continue;
+    if (email.lane !== "urgent" || told.has(email.id) || promised.has(email.id)) continue;
     decisions.push({
       key: `${brief.id}-new-${email.id}`,
       title: email.subject || `Reply to ${email.from_name || email.from_email || "someone"}`,
@@ -142,10 +255,12 @@ const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join
 
 /**
  * The first line of the day. It counts what is still open, so it goes down as the founder works.
- * It only calls the day quiet when the mail was read: what wasn't checked is named instead.
+ * It only calls the day quiet when the mail was read: what wasn't checked is named instead. And it never does while
+ * customers wait on a fix. `promised` is the line about them.
  */
-export function headline(open: number, written: number, brief: Pick<Brief, "headline" | "checked" | "missing" | "failed">, waiting = 0): string {
+export function headline(open: number, written: number, brief: Pick<Brief, "headline" | "checked" | "missing" | "failed">, waiting = 0, promised: string | null = null): string {
   if (open > 0) return `${open} ${open === 1 ? "thing needs" : "things need"} you today`;
+  if (promised) return promised;
   if (brief.failed?.length) return `${list(brief.failed)} didn't answer, so this may be incomplete`;
   // An older server or brief doesn't say what it checked. Its own first line does.
   if (!brief.checked) return written > 0 ? "That's everything for today" : brief.headline.replace(/\.$/, "");
@@ -160,3 +275,15 @@ const BUG = /\b(bugs?|errors?|fail(s|ed|ing|ure)?|broken?|crash(es|ed|ing)?|tim(
 
 /** Whether an email reads like something is broken, which is when the fix button leads. */
 export const looksLikeBug = (e: Pick<EmailSummary, "subject"> & { body?: string | null; snippet?: string | null }) => BUG.test(`${e.subject ?? ""}\n${(e.body || e.snippet || "").slice(0, 2000)}`.replace(/\btrial and errors?\b/gi, ""));
+
+/** What someone wrote themselves, without the older messages below it. */
+const ownWords = (body: string) =>
+  body
+    .split(/^(?:On .{6,200}(?:\n.{1,200})?wrote:\s*|-{2,}\s*Original Message.*)$/im)[0]
+    .split("\n")
+    .filter((line) => !/^\s*>/.test(line))
+    .join("\n");
+
+/** Whether answering an email promises a fix. "Re: Export is broken" with "Thanks, all good" under it doesn't. */
+export const reportsBug = (e: Parameters<typeof looksLikeBug>[0]) =>
+  looksLikeBug(e) && (!/^\s*(re|aw|sv|fwd?)\s*:/i.test(e.subject ?? "") || looksLikeBug({ subject: null, body: ownWords(e.body || e.snippet || "") }));

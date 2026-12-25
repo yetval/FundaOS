@@ -1,12 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "enables the default permissions",
+  "description": "What the page can ask of the computer, besides FundaOS's own commands: hear events, open links in the browser, and zoom",
   "windows": [
     "main"
   ],
   "permissions": [
-    "core:default",
-    "opener:default"
+    "core:event:default",
+    "core:webview:allow-set-webview-zoom",
+    "opener:allow-open-url",
+    "opener:allow-default-urls"
   ]
 }

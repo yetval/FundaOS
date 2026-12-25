@@ -3,15 +3,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bone, Button, Card, CardTitle, ErrorNote, PageHeader } from "../components/ui";
 import UndoToast from "../components/UndoToast";
+import { useReconnect } from "../lib/online";
 import { api, isOffline, type Investor, type Raise as RaiseData, type Round, type Stage } from "../lib/api";
 import { useApp } from "../lib/app";
 import { useKeys } from "../lib/keys";
-import { dateAfter, EMPTY_PLAN, forecast, forecastText, monthKey, startingPoint } from "../lib/runway";
+import { dateAfter, EMPTY_PLAN, forecast, forecastText, monthKey, monthsAhead, planText, raiseAhead, roundTarget, startingPoint, underway, type Now, type Plan } from "../lib/runway";
+import { loadPlan } from "../lib/runwayPlan";
 import { settingsLink } from "../lib/settings";
 import { useAsync } from "../lib/useAsync";
 import { cn, money, parseAmount, timeAgo } from "../lib/utils";
 import { openInvestors, useRaise } from "../workspace/panels/RolePanels";
 import { LONG_UNDO_MS } from "../workspace/undo";
+import SubTabs from "../components/SubTabs";
+import { MONEY } from "../lib/nav";
 
 const ROUNDS: Round[] = ["Pre-seed", "Seed", "Series A", "Series B", "Series C", "Bridge"];
 const STAGES: { id: Stage; name: string }[] = [
@@ -29,6 +33,7 @@ const field = "h-8 rounded-md border border-edge bg-transparent px-2 text-sm tex
 
 /** Where a value comes from, so nobody has to trust it blindly. */
 function Origin({ of, reset, noMail }: { of: RaiseData["round"] | RaiseData["target"]; reset: () => void; noMail: boolean }) {
+  if (of.by === "you" && noMail) return <span>Set by you.</span>;
   if (of.by === "you")
     return (
       <span>
@@ -41,6 +46,12 @@ function Origin({ of, reset, noMail }: { of: RaiseData["round"] | RaiseData["tar
   if (of.from) return <span>From {of.from.who}'s email{of.from.at ? `, ${timeAgo(of.from.at)}` : ""}</span>;
   return <span>{of.value !== null ? "From your email" : noMail ? "" : "Not found in your email"}</span>;
 }
+
+/** Somebody who said yes without an amount isn't in the sum. */
+const withoutAmount = (r: RaiseData) => {
+  const n = r.investors.filter((i) => i.stage === "committed" && !i.amount).length;
+  return n ? `, and ${n} without an amount` : "";
+};
 
 /** An amount that saves when the field is left, not on every key. */
 function Amount({ value, label, onSave, className }: { value: number | null; label: string; onSave: (n: number | null) => void; className?: string }) {
@@ -79,7 +90,9 @@ export default function Raise() {
   const { me, chatOpen, commandOpen } = useApp();
   const { data, setData, error, scan, scanning, problem, noMail } = useRaise();
   const metrics = useAsync("metrics", () => api.metrics());
+  const saved = useAsync("runway-plan", loadPlan);
   const [saveError, setSaveError] = useState<Error | null>(null);
+  useReconnect(() => setSaveError((e) => (isOffline(e) ? null : e)));
   const [adding, setAdding] = useState(false);
   const today = useMemo(() => new Date(), []);
 
@@ -115,7 +128,7 @@ export default function Raise() {
   if (!data) {
     return (
       <div>
-        <PageHeader title="Raise" />
+        <PageHeader title="Money" beside={<SubTabs of={MONEY} />} />
         <div className="mx-8 max-w-xl">
           {error ? <ErrorNote error={isOffline(error) ? "Your raise shows up here when the server is back." : error} /> : <Card className="appear-late space-y-4 p-6"><Bone className="w-32" /><Bone className="w-2/3" /><Bone className="w-1/2" /></Card>}
         </div>
@@ -126,13 +139,12 @@ export default function Raise() {
   const open = openInvestors(data);
   const passed = data.investors.filter((i) => i.stage === "passed");
   const now = metrics.data ? startingPoint(metrics.data) : null;
-  const left = now && forecast(now, EMPTY_PLAN, today);
-  const after = now && data.target.value ? forecast(now, { ...EMPTY_PLAN, raise: { amount: data.target.value, month: monthKey(today) } }, today) : null;
 
   return (
     <div className="pb-16">
       <PageHeader
-        title="Raise"
+        title="Money"
+        beside={<SubTabs of={MONEY} />}
         subtitle={scanning ? "Reading your investor emails…" : noMail ? undefined : data.scanned_at ? `Read from ${me?.server?.demo_mode ? "sample" : "your"} email ${timeAgo(data.scanned_at)}` : undefined}
         actions={
           !noMail && (
@@ -146,7 +158,7 @@ export default function Raise() {
         <div className="grid min-w-0 gap-4">
           {noMail && (
             <Card className="p-6">
-              <p className="mb-3 max-w-lg text-sm leading-relaxed text-muted">Link Gmail, and FundaOS finds your investors, the round and where each conversation stands. Until then you can add them by hand.</p>
+              <p className="mb-3 max-w-lg text-sm leading-relaxed text-muted">FundaOS finds your investors and the round in your email.</p>
               <Button variant="primary" onClick={() => navigate(settingsLink("gmail"))}>
                 Link Gmail
               </Button>
@@ -161,15 +173,13 @@ export default function Raise() {
               </Button>
             </div>
             {adding && <AddInvestor onAdd={(patch) => save(() => api.changeInvestor(patch))} onClose={() => setAdding(false)} />}
-            {open.length === 0 && <p className="px-6 pt-3 text-sm text-subtle">{scanning ? "Looking through your email…" : "No investors yet. They show up here when they write to you."}</p>}
+            {open.length === 0 && <p className="px-6 pt-3 text-sm text-subtle">{scanning ? "Looking through your email…" : "No investors yet."}</p>}
             <ul className="mt-2 px-3">
               {open.map((i) => (
                 <InvestorRow key={i.email} investor={i} onRemove={() => void remove(i)} onChange={(patch) => void save(() => api.changeInvestor({ email: i.email, ...patch }))} />
               ))}
             </ul>
-            <p className="px-6 pt-3 text-xs leading-relaxed text-subtle">
-              Ranked by how far you've got with them and how recently they wrote. It's a guide for who to call next, not a forecast.
-            </p>
+            {open.length > 0 && <p className="px-6 pt-3 text-xs text-subtle">Ranked by stage and how recently they wrote. Not a forecast.</p>}
           </Card>
           {passed.length > 0 && (
             <Card className="py-6">
@@ -189,7 +199,7 @@ export default function Raise() {
           <CardTitle>The round</CardTitle>
           <label className="mt-4 block text-xs text-subtle">
             Round
-            <select value={data.round.value ?? ""} onChange={(e) => void save(() => api.changeRaise({ round: (e.target.value || null) as Round | null }))} className={cn(field, "mt-1 block w-full")}>
+            <select value={data.round.value ?? ""} onChange={(e) => void save(() => api.changeRaise({ round: (e.target.value || "none") as Round }))} className={cn(field, "mt-1 block w-full")}>
               <option value="">Not raising yet</option>
               {ROUNDS.map((r) => (
                 <option key={r}>{r}</option>
@@ -209,7 +219,7 @@ export default function Raise() {
 
           <div className="mt-7">
             <div className="tabular text-2xl font-medium tracking-[-0.03em] text-fg">{money(data.committed)}</div>
-            <div className="text-xs text-subtle">committed{data.target.value ? ` of ${money(data.target.value)}` : ""}</div>
+            <div className="text-xs text-subtle">committed{data.target.value ? ` of ${money(data.target.value)}` : ""}{withoutAmount(data)}</div>
             {data.target.value !== null && data.target.value > 0 && (
               <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-base-3">
                 <div className="h-full rounded-full bg-fg" style={{ width: `${Math.min(100, (data.committed / data.target.value) * 100)}%` }} />
@@ -217,31 +227,54 @@ export default function Raise() {
             )}
           </div>
 
-          {left && (
-            <div className="mt-7 space-y-1 text-sm leading-relaxed text-muted">
-              <p>
-                Runway today: <span className="tabular text-fg">{forecastText(left)}</span>
-              </p>
-              {after && (
-                <p>
-                  With the whole round: <span className="tabular text-fg">{forecastText(after)}</span>
-                </p>
-              )}
-              {left.months !== null && (
-                <p>
-                  {left.months <= MONTHS_TO_RAISE
-                    ? "A round often takes six months. Start now, or cut costs first."
-                    : `A round often takes six months, so start by ${dateAfter(left.months - MONTHS_TO_RAISE, today).toLocaleDateString(undefined, { month: "long", year: "numeric" })}.`}
-                </p>
-              )}
-              <button onClick={() => navigate("/runway")} className="hit text-xs text-muted underline underline-offset-4 hover:text-fg">
-                Plan it on the runway page
-              </button>
-            </div>
-          )}
+          {now && (saved.data || saved.error) && <Lasts now={now} plan={saved.data} raise={data} today={today} />}
         </Card>
       </div>
       <UndoToast label={last ? `${last.who} removed` : null} onUndo={() => void putBack()} />
+    </div>
+  );
+}
+
+/** How long the cash lasts without the round and with it, from the same plan as the Runway tab. */
+function Lasts({ now, plan, raise, today }: { now: Now; plan: Plan | null; raise: RaiseData; today: Date }) {
+  const navigate = useNavigate();
+  const rest = { ...(plan ?? EMPTY_PLAN), raise: null };
+  const without = forecast(now, rest, today);
+  // The amount and month in the plan, when it has them. If not, the target, as if it came today.
+  const planned = plan && raiseAhead(plan, today);
+  const target = roundTarget(raise);
+  const arriving = planned ?? (target ? { amount: target, month: monthKey(today) } : null);
+  const after = arriving && forecast(now, { ...rest, raise: arriving }, today);
+  const [year, month] = (planned?.month ?? monthKey(today)).split("-").map(Number);
+  const when = planned && monthsAhead(planned.month, today) > 0 ? `in ${new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "short", year: "numeric" })}` : "now";
+  const counted = planText(rest, now, today);
+  const day = (at: Date) => at.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const line = (label: string, months: string) => (
+    <div className="flex items-baseline justify-between gap-4">
+      <dt className="text-muted">{label}</dt>
+      <dd className="tabular font-medium text-fg">{months}</dd>
+    </div>
+  );
+  return (
+    <div className="mt-7 text-sm leading-relaxed">
+      <h3 className="mb-1 text-xs text-subtle">Cash lasts</h3>
+      <dl className="space-y-1">
+        {line(arriving ? "Without the round" : without.months !== null ? `Until ${day(dateAfter(without.months, today))}` : "With the cash you have", forecastText(without))}
+        {after && line(`With ${money(arriving!.amount)} ${when}`, forecastText(after))}
+      </dl>
+      <p className="mt-2 text-xs text-subtle">
+        {counted ? `Counts your plan: ${counted}. ` : plan ? "At today's spending. " : "Without your plan, which didn't load. "}
+        <button onClick={() => navigate("/runway")} className="hit text-muted underline underline-offset-4 hover:text-fg">
+          Open Runway
+        </button>
+      </p>
+      {!underway(raise) && !planned && without.months !== null && (
+        <p className="mt-3 text-muted">
+          {without.months <= MONTHS_TO_RAISE
+            ? "A round often takes six months. Start now, or cut costs first."
+            : `A round often takes six months, so start by ${day(dateAfter(without.months - MONTHS_TO_RAISE, today))}.`}
+        </p>
+      )}
     </div>
   );
 }

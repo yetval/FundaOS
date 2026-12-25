@@ -37,6 +37,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The release is named after the version in tauri.conf.json, so a tag that says something else would make the wrong one.
+      - name: Check that the tag and the version are the same
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./app/src-tauri/tauri.conf.json').version")"
+
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: app/package.json
@@ -91,3 +97,38 @@ jobs:
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && 'v__VERSION__' || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && 'FundaOS v__VERSION__' || '' }}
           releaseDraft: true
+
+      # What people download, and not only what went into it.
+      - name: Start the server inside the finished app
+        if: runner.os == 'macOS'
+        run: |
+          app=$(echo app/src-tauri/target/*/release/bundle/macos/FundaOS.app)
+          codesign --verify --deep --strict "$app"
+          node app/scripts/check-server.mjs "$app/Contents/Resources/server/fundaos-server"
+
+      - name: Install it, and install it again while its server runs
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem app/src-tauri/target/release/bundle/nsis/*-setup.exe)[0].FullName
+          $dir = "$env:RUNNER_TEMP\FundaOS"
+          $server = "$dir\server\fundaos-server.exe"
+          function Install-It {
+            $done = Start-Process $setup -ArgumentList '/S', "/D=$dir" -Wait -PassThru
+            if ($done.ExitCode -ne 0) { throw "Setup ended with $($done.ExitCode)" }
+            node app/scripts/check-server.mjs $server
+            if ($LASTEXITCODE -ne 0) { throw 'The installed server does not start' }
+          }
+          Install-It
+          Set-Content "$dir\server\_internal\from-an-older-version.txt" old
+          $how = [System.Diagnostics.ProcessStartInfo]::new($server)
+          foreach ($a in '--data-dir', "$env:RUNNER_TEMP\data", '--mode', 'demo') { $how.ArgumentList.Add($a) }
+          $how.RedirectStandardInput = $true # it stops when this closes
+          # A console of its own, as in server.rs. Setup closes the server with Ctrl+C, which would end this step as well.
+          $how.CreateNoWindow = $true
+          $running = [System.Diagnostics.Process]::Start($how)
+          Start-Sleep 5
+          if ($running.HasExited) { throw 'The server did not keep running, so this checks nothing' }
+          Install-It
+          if (-not $running.WaitForExit(5000)) { throw 'The old server still runs' }
+          if (Test-Path "$dir\server\_internal\from-an-older-version.txt") { throw 'Files from the older version stayed' }

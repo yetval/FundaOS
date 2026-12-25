@@ -64,6 +64,8 @@ def _integration_key(provider: Provider) -> str:
 
 def _direct_token(provider: Provider) -> str | None:
     s = get_settings()
+    if s.auth_mode != "dev":  # one company's money and code must not show up for everyone who signs in
+        return None
     return {
         "gmail": None,
         "stripe": s.stripe_api_key,
@@ -97,14 +99,15 @@ class ProviderClient:
                 **kwargs,
             )
         else:
-            headers = {"Authorization": f"Bearer {self.token}"}
-            if self.provider == "github":
-                headers["Accept"] = "application/vnd.github+json"
-            try:
-                async with httpx.AsyncClient(base_url=DIRECT_BASES[self.provider], timeout=30) as client:
-                    resp = await client.request(method, path, headers=headers, **kwargs)
-            except httpx.HTTPError:
-                raise unreachable(NAMES[self.provider]) from None
+            resp = await self._send(method, path, **kwargs)
+            if resp.status_code == 401 and self.via == "signin":
+                from . import signin
+
+                # Renewed by another request while this one was on its way, or taken back. Nothing was done, so ask again.
+                token = await signin.replace(self.user_id, signin.SERVICE_OF[self.provider], self.token or "")
+                if token:
+                    self.token = token
+                    resp = await self._send(method, path, **kwargs)
             if resp.status_code == 401:
                 ended = f"{NAMES[self.provider]} ended your sign-in. Sign in again in Settings."
                 raise Rejected(ended if self.via == "signin" else f"{NAMES[self.provider]} didn't accept the saved key. Add a new one in Settings.")
@@ -113,6 +116,16 @@ class ProviderClient:
         if not resp.content:
             return None
         return resp.json()
+
+    async def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        headers = {"Authorization": f"Bearer {self.token}"}
+        if self.provider == "github":
+            headers["Accept"] = "application/vnd.github+json"
+        try:
+            async with httpx.AsyncClient(base_url=DIRECT_BASES[self.provider], timeout=30) as client:
+                return await client.request(method, path, headers=headers, **kwargs)
+        except httpx.HTTPError:
+            raise unreachable(NAMES[self.provider]) from None
 
     async def get(self, path: str, params: Any = None) -> Any:
         return await self.request("GET", path, params=params)
@@ -176,11 +189,13 @@ async def client_or_pasted(user_id: str, provider: Provider) -> ProviderClient |
 
 async def connection_status(user_id: str) -> dict[str, dict[str, Any]]:
     settings = get_settings()
+    if settings.demo_mode:
+        from . import demo
+
+        await demo.load()
+        return {p: {"connected": demo.is_linked(p), "via": "demo" if demo.is_linked(p) else None} for p in PROVIDERS}
     out: dict[str, dict[str, Any]] = {}
     for provider in PROVIDERS:
-        if settings.demo_mode:
-            out[provider] = {"connected": True, "via": "demo"}
-            continue
         try:
             client = await client_or_pasted(user_id, provider)
             out[provider] = {"connected": True, "via": client.via if client else _pasted(provider)}

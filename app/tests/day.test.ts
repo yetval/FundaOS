@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Brief, EmailSummary, MeetingPrep, Metrics } from "../src/lib/api.ts";
 import { FIRST_QUESTIONS, isQuestion, matches, order, start } from "../src/lib/commands.ts";
-import { factsFor, headline, looksLikeBug, planDay } from "../src/lib/day.ts";
+import { factsFor, headline, issueLike, looksLikeBug, planDay } from "../src/lib/day.ts";
 
 const now = new Date("2026-12-22T12:00:00Z");
 const mail = (id: string, from_email: string, subject = "Hi") => ({ id, from_email, from_name: from_email.split("@")[0], subject, lane: "urgent", status: "new" }) as EmailSummary;
@@ -29,6 +30,18 @@ test("a customer's email carries their plan, the pull request and the next meeti
   assert.deepEqual([facts[0].value, facts[0].note, facts[1].value], ["$799 a month", "Brightpath, Growth", "PR #142 merged"]);
 });
 
+test("a customer who pays in another currency isn't shown in the company's", () => {
+  const paid = meeting({ attendees: withPriya.attendees, context: { ...withPriya.context, customers: [{ email: "priya@brightpath.io", mrr: 799, currency: "eur" }] } });
+  assert.equal(factsFor(priya, { ...known, meetings: [paid] })[0].value, "€799 a month");
+});
+
+test("what a customer pays shows without a meeting, and once with one", () => {
+  const customers = [{ name: "Brightpath", email: "PRIYA@brightpath.io", plans: ["Growth"], mrr: 799, currency: "usd" }];
+  assert.deepEqual(factsFor(priya, { ...known, meetings: [], customers }).map((f) => f.value), ["$799 a month"]);
+  assert.equal(factsFor(priya, { ...known, customers }).filter((f) => f.kind === "customer").length, 1);
+  assert.deepEqual(factsFor(mail("9", "someone@else.io"), { ...known, meetings: [], customers }), []);
+});
+
 test("an investor's email carries the two numbers, whatever the case of the address", () => {
   assert.deepEqual(factsFor(dana, known).map((f) => f.value), ["$18,420 MRR", "15.5 mo"]);
   assert.equal(factsFor(dana, { ...known, metrics: { ...metrics, mrr_change_pct: -2 } })[0].note, "Down 2% this week");
@@ -40,6 +53,23 @@ test("nothing is joined that no tool connected", () => {
   const other = meeting({ attendees: [{ email: "x@y.co", name: null }], context: { emails: [], customers: [{ email: "boss@y.co", mrr: 50 }], pull_requests: [] } });
   assert.deepEqual(factsFor(mail("4", "x@y.co"), { ...known, meetings: [other] }).map((f) => f.kind), ["meeting"]);
   assert.deepEqual(factsFor(dana, { ...known, metrics: null }), []);
+});
+
+const sams = { repo: "lumenlabs/app", number: 151, title: "CSV export times out for workspaces over 50k rows", labels: [], assignee: "sam", comments: 4, created_at: "2026-12-21T12:00:00Z", url: "https://github.com/lumenlabs/app/issues/151" };
+
+test("an email says who is on the same problem already", () => {
+  const facts = factsFor(priya, { ...known, issues: [{ ...sams, number: 160, assignee: null }, sams] });
+  assert.deepEqual(facts.map((f) => f.kind), ["customer", "code", "issue", "meeting"]);
+  assert.deepEqual([facts[2].value, facts[2].note, facts[2].url], ["Issue #151, sam is on it", `Similar: ${sams.title}`, sams.url]);
+  assert.equal(factsFor(priya, { ...known, meetings: [], issues: [{ ...sams, assignee: null }] })[0].value, "Issue #151, nobody is on it");
+  assert.equal(planDay(brief, { ...known, emails: [priya], issues: [sams] }).decisions[0].facts[2].kind, "issue");
+  assert.deepEqual(factsFor(dana, { ...known, metrics: null, issues: [sams] }), []);
+});
+
+test("an issue is only matched to an email about the same problem, as on the server", () => {
+  const cases = JSON.parse(readFileSync(new URL("../../api/tests/issue_matches.json", import.meta.url), "utf8")) as Record<"same" | "different", [string | null, string][]>;
+  for (const [subject, title] of cases.same) assert.ok(issueLike(subject, [{ title, assignee: null }]), `${subject} / ${title}`);
+  for (const [subject, title] of cases.different) assert.equal(issueLike(subject, [{ title, assignee: null }]), null, `${subject} / ${title}`);
 });
 
 test("a meeting that is over says so, and the next one wins", () => {
@@ -82,9 +112,10 @@ test("urgent mail that came after the brief still counts, and the waiting line f
   const day = planDay(real, { ...known, emails: [omar, waiting("3"), waiting("4"), waiting("5")] });
   assert.deepEqual(day.decisions.map((d) => d.item.ref_id), ["9"]);
   assert.equal(day.rest.find((r) => r.kind === "email")?.title, "3 people are waiting on a reply");
-  // Already in the brief's "2 more urgent emails": not said twice.
+  // Behind the brief's "2 more urgent emails": each gets a row, so the first line can't leave one out.
   const grouped = { ...brief, items: [{ title: "2 more urgent emails", detail: "", kind: "email" as const, priority: "medium" as const, ref_id: "9", refs: ["9", "10"] }] };
-  assert.equal(planDay(grouped, { ...known, emails: [omar] }).decisions.length, 0);
+  const all = planDay(grouped, { ...known, emails: [omar] });
+  assert.deepEqual([all.decisions.map((d) => d.item.ref_id), all.rest], [["9"], []]);
   assert.equal(planDay(real, { ...known, emails: [] }).rest.some((r) => r.kind === "email"), false);
 });
 
@@ -123,4 +154,28 @@ test("⌘K opens on a few questions, then where to go, then what to do", () => {
   assert.equal(FIRST_QUESTIONS, 3);
   assert.deepEqual(list, ["q1", "q2", "q3", pages[0], "add"]);
   assert.equal(start("/settings", { ask: [], pages, actions: [] }).length, 2);
+});
+
+test("the people waiting are counted, not their emails", () => {
+  const thread = ["1", "2", "3"].map((id) => ({ ...mail(id, id === "2" ? "PRIYA@x.co" : "priya@x.co"), lane: "reply" }) as EmailSummary);
+  const waiting: Brief = { ...brief, items: [{ title: "3 people are waiting on a reply", detail: "", kind: "email", priority: "medium", ref_id: "1", refs: ["1", "2", "3"] }] };
+  const [line] = planDay(waiting, { ...known, metrics: null, emails: [...thread, { ...mail("4", "omar@y.co"), lane: "reply" } as EmailSummary] }).rest;
+  assert.equal(line.title, "2 people are waiting on a reply");
+  assert.deepEqual(line.refs, ["1", "2", "3", "4"]);
+});
+
+test("runway and outages in the brief are the ones of now", () => {
+  const low = { title: "2.9 months of runway left", detail: "", kind: "metric" as const, priority: "high" as const, ref_id: "runway" };
+  const down = { title: "Website is down", detail: "", kind: "system" as const, priority: "high" as const, ref_id: "7" };
+  const incident = { id: 7, monitor_id: 1, monitor: "Website", started_at: "2026-12-22T09:00:00Z", resolved_at: null, cause: "HTTP 503", summary: null, minutes_down: 12, watched: true };
+  const at = (m: Partial<Metrics>, incidents: (typeof incident & { resolved_at: string | null })[], items: Brief["items"] = [low, down]) => {
+    const day = planDay({ ...brief, items }, { ...known, emails: [], metrics: { cash_on_hand: 100_000, net_burn: 40_000, ...m } as Metrics, incidents });
+    return [day.decisions.map((d) => d.title), day.rest.map((r) => r.title)];
+  };
+  assert.deepEqual(at({ runway_months: 15.4 }, []), [[], []]); // more cash, and the site was removed
+  assert.deepEqual(at({ runway_months: 2.9 }, [incident]), [["2.9 months of runway left", "Website is down"], []]);
+  assert.deepEqual(at({ runway_months: 7 }, [{ ...incident, resolved_at: "2026-12-22T09:12:00Z" }] as never), [[], ["7 months of runway left", "Website was down for 12 minutes"]]);
+  assert.deepEqual(at({ runway_months: 2.9 }, [incident], []), [["Website is down", "2.9 months of runway left"], []]); // both since the brief was written
+  const unknown = planDay({ ...brief, items: [low, down] }, { ...known, metrics: null, emails: [] });
+  assert.equal(unknown.decisions.length, 2); // with nothing newer to go by, the brief stands
 });

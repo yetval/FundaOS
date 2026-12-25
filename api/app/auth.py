@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hmac
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,11 +22,19 @@ def _bearer(authorization: str | None) -> str | None:
     return parts[1].strip() or None
 
 
-async def _identity(token: str) -> dict:
+# Everyone knows these. A web page could use one through a name of its own that points at this computer, and so could
+# anyone on the same network. So they only work for someone who asks for this computer by its own name.
+EXAMPLES = ("dev", "change-me")
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+async def _identity(token: str, host: str | None) -> dict:
     settings = get_settings()
     if settings.auth_mode == "dev":
-        if not hmac.compare_digest(token, settings.dev_token):
+        if not hmac.compare_digest(token.encode(), settings.dev_token.encode()):
             raise HTTPException(status_code=401, detail="Invalid token")
+        if settings.dev_token in EXAMPLES and host not in LOOPBACK:
+            raise HTTPException(status_code=401, detail="DEV_TOKEN on the server is still the example from the docs, which anyone can guess. Set your own there.")
         return {"uid": settings.dev_user_id, "email": settings.dev_user_email, "name": settings.dev_user_name}
     try:
         decoded = await verify_token(token)
@@ -43,17 +51,18 @@ async def _identity(token: str) -> dict:
 async def current_user(
     authorization: str | None = Header(None),
     db: AsyncSession = Depends(get_db),
+    request: Request = None,  # type: ignore[assignment]
 ) -> User:
-    user = await _user(authorization, db)
+    user = await _user(authorization, db, request.url.hostname if request else None)
     await setup.use(db, user)  # AI calls in this request use this founder's models
     return user
 
 
-async def _user(authorization: str | None, db: AsyncSession) -> User:
+async def _user(authorization: str | None, db: AsyncSession, host: str | None) -> User:
     token = _bearer(authorization)
     if not token:
         raise HTTPException(status_code=401, detail="Missing token")
-    ident = await _identity(token)
+    ident = await _identity(token, host)
     user = await db.get(User, ident["uid"])
     if user is None:
         user = User(

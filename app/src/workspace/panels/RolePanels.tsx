@@ -3,8 +3,10 @@ import { useNavigate } from "react-router-dom";
 import { AppMark } from "../../components/AppPicker";
 import { TIERS } from "../../components/AiModels";
 import { Button, ErrorNote } from "../../components/ui";
+import { issueLike } from "../../lib/day";
 import { api, ApiError, type AiState, type Raise } from "../../lib/api";
 import { useApp } from "../../lib/app";
+import * as cache from "../../lib/cache";
 import { settingsLink } from "../../lib/settings";
 import { useAsync } from "../../lib/useAsync";
 import CardError from "./CardError";
@@ -28,7 +30,7 @@ export function IssuesPanel() {
   if (!github.connected && !d.down.length && !d.reports.length)
     return (
       <SetUp to={settingsLink("github")} action="Link GitHub">
-        See your newest GitHub issues here, with sites that are down and bugs customers write about.
+        GitHub issues, sites that are down and bugs customers report.
       </SetUp>
     );
   return (
@@ -46,16 +48,20 @@ export function IssuesPanel() {
         </button>
       ))}
       {d.reports.length > 0 && <div className={heading}>Reported by customers</div>}
-      {d.reports.map((r) => (
-        <button key={r.email_id} onClick={() => navigate(`/inbox?id=${encodeURIComponent(r.email_id)}`)} className={row}>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm text-fg">{r.subject || "No subject"}</span>
-            <span className="block truncate text-xs text-subtle">
-              {r.from} · {timeAgo(r.at)}
+      {d.reports.map((r) => {
+        const same = issueLike(r.subject, github.issues);
+        return (
+          <button key={r.email_id} onClick={() => navigate(`/inbox?id=${encodeURIComponent(r.email_id)}`)} className={row}>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm text-fg">{r.subject || "No subject"}</span>
+              <span className="block truncate text-xs text-subtle">
+                {r.from} · {timeAgo(r.at)}
+                {same && ` · #${same.number}, ${same.assignee ?? "nobody"} is on it`}
+              </span>
             </span>
-          </span>
-        </button>
-      ))}
+          </button>
+        );
+      })}
       <div className={heading}>{github.connected ? `GitHub${github.issues.length ? ", newest first" : ""}` : "GitHub isn't linked"}</div>
       <CardError error={github.error} retry={() => void issues.reload()} className="mx-3 mb-2" />
       {!github.connected && (
@@ -193,7 +199,7 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
           })}
         </ul>
       )}
-      <p className="mt-4 text-2xs leading-relaxed text-subtle">Counts what FundaOS uses. AI companies don't tell apps what's left of your plan, and Claude Code or Codex in a terminal isn't included.</p>
+      <p className="mt-4 text-2xs leading-relaxed text-subtle">Only counts FundaOS, not Claude Code or Codex in a terminal.</p>
     </div>
   );
 }
@@ -206,7 +212,7 @@ export function AiUsagePanel() {
   if (!ai.data.usage.used && !ai.data.providers.some((p) => p.key))
     return (
       <SetUp to={settingsLink("ai")} action="Choose AI models">
-        See how many tokens are left this month, and which models used them.
+        Tokens used this month, by model.
       </SetUp>
     );
   return (
@@ -237,18 +243,18 @@ export function LeadsPanel() {
   if (!list.length && !leads.data.mail)
     return (
       <SetUp to={settingsLink("gmail")} action="Link Gmail">
-        See who asks about price, a demo or a trial, and who still needs an answer.
+        People who ask about price, a demo or a trial.
       </SetUp>
     );
   if (!list.length)
-    return <p className="px-6 text-sm leading-relaxed text-subtle">Nobody has asked about price, a demo or a trial in the last 45 days. When someone does, they show up here.</p>;
-  const waiting = list.filter((l) => !l.answered).length;
+    return <p className="px-6 text-sm leading-relaxed text-subtle">Nobody has asked about price, a demo or a trial in the last 45 days.</p>;
+  const waiting = list.filter((l) => l.waiting).length;
   return (
     <div className="h-full overflow-y-auto px-3 pb-4">
       <div className={heading}>{waiting ? `${waiting} waiting for an answer` : "All answered"}</div>
       {list.map((l) => (
-        <button key={l.email_id} onClick={() => navigate(`/inbox?id=${encodeURIComponent(l.email_id)}`)} className={cn(row, l.answered && "opacity-60")}>
-          <span className={cn("mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full", l.answered ? "bg-transparent" : "bg-accent")} />
+        <button key={l.email_id} onClick={() => navigate(`/inbox?id=${encodeURIComponent(l.email_id)}`)} className={cn(row, !l.waiting && "opacity-60")}>
+          <span className={cn("mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full", !l.waiting ? "bg-transparent" : "bg-accent")} />
           <span className="min-w-0 flex-1">
             <span className="flex items-baseline justify-between gap-2">
               <span className="truncate text-sm font-medium text-fg">{l.name}</span>
@@ -280,7 +286,8 @@ export function useRaise() {
     setScanning(true);
     setProblem(null);
     try {
-      setData(await api.scanRaise());
+      // Three tabs and a card use this. Opened one after the other, they wait for the same reading.
+      setData(await cache.load("raise-scan", () => api.scanRaise()));
     } catch (e) {
       setProblem(e as Error);
     } finally {
@@ -310,7 +317,7 @@ export function RaisePanel() {
   if (!list.length && noMail)
     return (
       <SetUp to={settingsLink("gmail")} action="Link Gmail">
-        FundaOS reads your investor emails to show which round you're raising and who is likely to invest.
+        Your round and likely investors, read from your email.
       </SetUp>
     );
   return (
@@ -318,7 +325,7 @@ export function RaisePanel() {
       <button onClick={() => navigate("/raise")} className="-mx-3 rounded-xl px-3 py-1 text-left transition-colors duration-150 hover:bg-base-3">
         <span className="block text-2xl font-medium tracking-[-0.03em] text-fg">{data.round.value ?? "No round yet"}</span>
         <span className="tabular block text-sm text-muted">
-          {data.target.value ? `${money(data.committed)} of ${money(data.target.value)}` : data.committed ? `${money(data.committed)} committed` : "Set a target on the raise page"}
+          {data.target.value ? `${money(data.committed)} of ${money(data.target.value)}` : data.committed ? `${money(data.committed)} committed` : "No target yet"}
         </span>
       </button>
       {data.target.value !== null && data.target.value > 0 && (

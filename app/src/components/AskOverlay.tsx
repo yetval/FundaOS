@@ -6,6 +6,7 @@ import { useNavigate } from "react-router-dom";
 import { useApp } from "../lib/app";
 import { useDialogFocus } from "../lib/dialog";
 import { canLookUp } from "../lib/lookup";
+import { EXAMPLE } from "../lib/whatIf";
 import { roleDef, roleOf } from "../workspace/roles";
 import AiKeyNote from "./AiKeyNote";
 import RichText from "./RichText";
@@ -47,7 +48,8 @@ export default function AskOverlay() {
   const aiOn = me?.server?.ai_enabled;
   const needsKey = (what: string) => <AiKeyNote what={what} onLeave={() => setChatOpen(false)} />;
   // Without AI, only what the data answers by itself is offered.
-  const offered = roleDef(roleOf(me)).questions.filter((q) => aiOn || canLookUp(q));
+  const questions = roleDef(roleOf(me)).questions;
+  const offered = aiOn ? questions : [...questions.filter(canLookUp), EXAMPLE];
 
   function send() {
     const text = input.trim();
@@ -82,7 +84,6 @@ export default function AskOverlay() {
             <div className="flex shrink-0 items-center gap-3 border-b border-base px-4 py-3">
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-semibold text-fg">Ask about the business</div>
-                <div className="truncate text-xs text-subtle">Answers come from the apps you linked, with sources</div>
               </div>
               {chat.length > 0 && (
                 <button onClick={resetChat} title="New conversation" aria-label="New conversation" className="rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
@@ -97,10 +98,8 @@ export default function AskOverlay() {
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
               {chat.length === 0 && (
                 <div>
-                  <p className="text-sm text-muted">
-                    {aiOn ? "Try one of these, or type your own question below." : <>These can be looked up in your data. {needsKey("Other questions")}</>}
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
+                  {!aiOn && <p className="mb-3 text-sm text-muted">{needsKey("Other questions")}</p>}
+                  <div className="flex flex-wrap gap-2">
                     {offered.map((s) => (
                       <button
                         key={s}
@@ -114,7 +113,7 @@ export default function AskOverlay() {
                 </div>
               )}
 
-              <div className="space-y-5">
+              <div role="log" className="space-y-5">
                 {chat.map((msg, i) =>
                   msg.role === "user" ? (
                     <div key={i} className="selectable text-base font-medium leading-snug text-fg">
@@ -151,7 +150,7 @@ export default function AskOverlay() {
                   ),
                 )}
                 {asking && (
-                  <div className="space-y-2" aria-live="polite">
+                  <div className="space-y-2">
                     <div className="h-3 w-3/4 animate-pulse rounded bg-base-3" />
                     <div className="h-3 w-1/2 animate-pulse rounded bg-base-3" />
                     <div className="text-xs text-subtle">Checking your tools…</div>
@@ -174,7 +173,7 @@ export default function AskOverlay() {
                     }
                   }}
                   aria-label="Your question"
-                  placeholder={chat.length ? "Ask a follow-up" : "Ask anything about the business"}
+                  placeholder={chat.length ? "Ask a follow-up" : "Ask anything"}
                   rows={1}
                   className="max-h-32 flex-1 resize-none bg-transparent text-sm text-fg placeholder:text-subtle focus:outline-none"
                 />

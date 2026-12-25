@@ -1,33 +1,32 @@
-import { api, type EmailSummary, type Lane } from "../../lib/api";
-import { useApp } from "../../lib/app";
+import { useChoice } from "../../lib/access";
+import type { EmailSummary, Lane } from "../../lib/api";
 import { factsFor } from "../../lib/day";
 import type { Place } from "../../lib/inbox";
-import { useAsync } from "../../lib/useAsync";
+import { useKnown } from "../../lib/known";
 import { Button, Kbd } from "../ui";
 
 const SHOWN = 6;
 
-const hint = (
-  <p className="text-sm text-subtle">
-    Choose an email to read it. <Kbd className="mx-0.5">?</Kbd> lists the shortcuts.
-  </p>
-);
+function Hint() {
+  return useChoice("singleKeys") ? (
+    <p className="text-sm text-subtle">
+      Press <Kbd className="mx-0.5">?</Kbd> for shortcuts.
+    </p>
+  ) : null;
+}
 
 /**
  * Beside the list while no email is open: what the list can't show, which is why an email is urgent
  * and what the other tools know about its sender. It opens nothing, so no draft starts by itself.
  */
 export default function Waiting({ emails, place, onOpen }: { emails: EmailSummary[]; place: Place; onOpen: (id: string) => void }) {
-  const { me } = useApp();
-  const meetings = useAsync("meetings", () => api.meetingsToday());
-  const metrics = useAsync("metrics", () => api.metrics());
-  const known = { meetings: meetings.data?.events ?? [], metrics: metrics.data ?? null, investors: me?.investor_emails ?? [], now: new Date() };
+  const known = useKnown();
   const urgent = place === "urgent";
   const people =
     urgent || place === "reply"
       ? emails.map((e) => ({ e, facts: factsFor(e, known), why: urgent ? e.reason : null })).filter(({ facts, why }) => facts.length > 0 || why)
       : [];
-  if (people.length === 0) return <div className="px-8 py-7">{hint}</div>;
+  if (people.length === 0) return <div className="px-8 py-7"><Hint /></div>;
   return (
     <div className="max-w-3xl px-8 py-7">
       <h2 className="text-sm font-medium text-muted">{urgent ? (people.length === 1 ? "Why this is urgent" : "Why these are urgent") : "What your other tools know"}</h2>
@@ -52,7 +51,7 @@ export default function Waiting({ emails, place, onOpen }: { emails: EmailSummar
           </li>
         ))}
       </ul>
-      <div className="mt-5">{hint}</div>
+      <div className="mt-5"><Hint /></div>
     </div>
   );
 }

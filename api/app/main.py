@@ -13,7 +13,7 @@ from .config import get_settings
 from .db import init_db
 from .firebase import init_firebase
 from .integrations.client import NotConnected, ProviderError
-from .routes import ai, apps, assistant, core, inbox, market, media, raising, runway, systems, work
+from .routes import account, ai, apps, assistant, core, customers, inbox, market, media, promises, raising, runway, systems, work
 from .services.secrets import CannotStore
 
 
@@ -79,7 +79,9 @@ async def health():
 
 
 app.include_router(core.router)
+app.include_router(account.router)
 app.include_router(inbox.router)
+app.include_router(promises.router)
 app.include_router(systems.router)
 app.include_router(assistant.router)
 app.include_router(runway.router)
@@ -88,4 +90,5 @@ app.include_router(ai.router)
 app.include_router(raising.router)
 app.include_router(work.router)
 app.include_router(market.router)
+app.include_router(customers.router)
 app.include_router(media.router)

@@ -1,7 +1,9 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { api, type EmailFull, type EmailSummary, type Lane, type SideView } from "./api";
+import { signedInAs } from "./auth";
 import * as cache from "./cache";
 import { createDrafts, withTyped, type Typed } from "./drafts";
+import { serverName } from "./server";
 
 /* The lists of mail, shared by the top bar, the Home panel and the Inbox. "open" is what still needs the founder. */
 
@@ -25,15 +27,21 @@ export function useMail(view: View): EmailSummary[] | null {
 
 export const useInbox = () => useMail("open");
 
+/** Emails whose reply was just sent and can still be taken back. They are off the lists, and a list fetched meanwhile must not bring them back. */
+const away = new Set<string>();
+export const setAway = (id: string, on: boolean) => void (on ? away.add(id) : away.delete(id));
+
 /** Changes on their way to the server. A list fetched before they land would bring back mail that was just handled. */
 const changing = new Map<string, Promise<unknown>>();
 
 export function loadMail(view: View, fresh = false) {
+  restoreDrafts();
   return cache.load(
     listKey(view),
     async () => {
       await Promise.allSettled([...changing.values()]);
-      return (await api.inbox(view)).emails;
+      const { emails } = await api.inbox(view);
+      return view === "sent" ? emails : emails.filter((e) => !away.has(e.id));
     },
     fresh,
   );
@@ -93,6 +101,10 @@ export async function changeEmail(id: string, change: EmailChange): Promise<void
 
 export const peekEmail = (id: string) => cache.peek<EmailFull>(emailKey(id));
 
+/** An open email as it is kept, for what changes about it elsewhere. */
+export const useKept = (id: string): EmailFull | null =>
+  useSyncExternalStore(useCallback((fn) => cache.subscribe(emailKey(id), fn), [id]), () => peekEmail(id));
+
 /** Keeps an open email, with what was typed in its reply, for the next time it is opened. */
 export function keepEmail(email: EmailFull) {
   cache.put(emailKey(email.id), email);
@@ -103,7 +115,40 @@ export function keepEmail(email: EmailFull) {
   }
 }
 
-const drafts = createDrafts((id, { text, sources }) => api.patchEmail(id, { draft: text, draft_sources: sources }));
+export const place = () => `${serverName()}:${signedInAs()}`;
+const FOLLOW_UP = "follow-up:";
+const drafts = createDrafts(
+  (key, { text, sources }) => {
+    const change = { draft: text, draft_sources: sources };
+    return key.startsWith(FOLLOW_UP) ? api.patchPromise(Number(key.slice(FOLLOW_UP.length)), change) : api.patchEmail(key, change);
+  },
+  { storage: localStorage, place },
+);
+
+/** Once the fix has shipped, what is written in an email is the news about it, and no longer the first reply. */
+export const isFollowUp = (e: Pick<EmailFull, "promise">) => Boolean(e.promise?.shipped_at);
+
+/** Where the text being written in an email is saved. */
+export const replyKey = (e: Pick<EmailFull, "id" | "promise">) => (isFollowUp(e) ? `${FOLLOW_UP}${e.promise!.id}` : e.id);
+
+/** The text being written in an email. A follow-up starts from the reply that never went out, when there is one. */
+export function replyIn(e: EmailFull): Typed {
+  if (isFollowUp(e) && e.promise!.draft !== null) return { text: e.promise!.draft, sources: e.promise!.draft_sources };
+  if (isFollowUp(e) && e.status === "sent") return { text: "", sources: [] };
+  return { text: e.draft ?? "", sources: e.draft_sources };
+}
+
+export function withReply(e: EmailFull, { text, sources }: Typed): EmailFull {
+  return isFollowUp(e) ? { ...e, promise: { ...e.promise!, draft: text, draft_sources: sources } } : { ...e, draft: text, draft_sources: sources };
+}
+
+/** Replies the app closed on before the server had them. Once for each account that is opened. */
+let restoredFor: string | null = null;
+function restoreDrafts() {
+  if (restoredFor === place()) return;
+  restoredFor = place();
+  drafts.restore();
+}
 
 /** Saves a typed reply on the server. It is kept and tried again until that worked. */
 export const saveDraft = (id: string, draft: Typed) => drafts.save(id, draft);
@@ -123,12 +168,15 @@ export const useDraftState = (id: string) => useSyncExternalStore(drafts.subscri
 async function read(id: string): Promise<EmailFull> {
   const email = await api.email(id);
   if (email.status === "sent") drafts.drop(id);
-  return withTyped(email, drafts.get(id));
+  const own = withTyped(email, drafts.get(id));
+  const followUp = isFollowUp(own) && drafts.get(replyKey(own));
+  return followUp ? withReply(own, followUp) : own;
 }
 
 /** Fetches an email, after any change still being saved, so the answer is never older than the screen. */
 export async function fetchEmail(id: string): Promise<EmailFull> {
-  await Promise.allSettled([drafts.flush(id), changing.get(id)]);
+  const kept = peekEmail(id);
+  await Promise.allSettled([drafts.flush(id), kept && drafts.flush(replyKey(kept)), changing.get(id)]);
   return read(id);
 }
 

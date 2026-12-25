@@ -8,8 +8,8 @@ export default function UnlinkMail({ emails, both, busy, onUnlink, onCancel }: {
   return (
     <div ref={box} tabIndex={-1} role="group" aria-label="Unlink Gmail" onKeyDown={(e) => e.key === "Escape" && onCancel()} className="mt-3 rounded-xl bg-base-3 p-4 text-sm outline-none">
       <p className="max-w-[60ch] leading-relaxed text-muted">
-        {both && "Gmail and Google Calendar share one sign-in, so both are unlinked. "}
-        FundaOS has a stored copy of <span className="tabular text-fg">{emails.toLocaleString()}</span> {emails === 1 ? "email" : "emails"}. Delete that too, with what your briefs and raise quote from it? Your mail in Gmail stays as it is.
+        {both && "This unlinks both Gmail and Google Calendar. "}
+        FundaOS has a copy of <span className="tabular text-fg">{emails.toLocaleString()}</span> {emails === 1 ? "email" : "emails"}. Delete that too, with what your briefs and raise quote from it? Your Gmail isn't touched.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button onClick={() => onUnlink(true)} disabled={busy} className="bg-base-4">

@@ -11,7 +11,9 @@ import { useGrow } from "../lib/grow";
 import { forInput, goesOut, numbers, postLength } from "../lib/media";
 import { dismiss, notify } from "../lib/notices";
 import { createDesk, type Desk, type Draft } from "../lib/posts";
+import { deskKey } from "../lib/server";
 import { useSignInWait } from "../lib/signin";
+import { settingsLink } from "../lib/settings";
 import { useAsync } from "../lib/useAsync";
 import { cn, openExternal, timeAgo } from "../lib/utils";
 
@@ -87,7 +89,7 @@ const desks = new Map<string, ReturnType<typeof createDesk>>();
 
 /** What this founder is writing. Kept outside the page, so posts on their way are known when it opens again. */
 function useDesk(id: string) {
-  const key = `fundaos.media.${id}`;
+  const key = deskKey(id);
   let desk = desks.get(key);
   if (!desk) desks.set(key, (desk = createDesk(key, localStorage)));
   return [useSyncExternalStore(desk.subscribe, desk.get), desk] as const;
@@ -119,6 +121,9 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
   const channelsOf = (network: string) => (accounts?.channels ?? []).filter((c) => c.network === network && c.ok);
 
   const change = (patch: Partial<Desk>) => desk.change(patch);
+  // The post that was taken away last, with what was typed in it.
+  const [gone, setGone] = useState<{ draft: Draft; at: number } | null>(null);
+  const goneFrom = gone && !drafts.some((d) => d.network === gone.draft.network) ? byId.get(gone.draft.network)?.name : null;
 
   async function write(byHand: boolean) {
     setWriting(true);
@@ -126,6 +131,7 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
     try {
       const posts = byHand ? picked.map((network) => ({ network, text: note, added: [] })) : (await api.writePosts(note, picked)).posts;
       desk.write(posts);
+      setGone(null);
     } catch (e) {
       setError(e as Error);
     } finally {
@@ -158,7 +164,7 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
     if (done.ok && !page.demo) onPosted();
     if (onScreen) return;
     if (done.failed) notify({ key: "media-post", tone: "bad", text: `${done.failed} of ${done.ok + done.failed} posts may not have gone out`, action: { label: "Look", to: "/media" } });
-    else notify({ key: "media-post", tone: "good", text: page.demo ? "Nothing was really posted. This is the sample company." : `${later ? "Scheduled" : "Posted"} to ${inAccounts(done.ok)}` });
+    else notify({ key: "media-post", tone: "good", text: page.demo ? "This is the sample company, so nothing was posted." : `${later ? "Scheduled" : "Posted"} to ${inAccounts(done.ok)}` });
   }
 
   function choose(chosen: File | undefined) {
@@ -183,7 +189,7 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
         rows={3}
         maxLength={6000}
         aria-label="What happened"
-        placeholder="What happened? A launch, a customer, a lesson. A few rough lines are enough."
+        placeholder="What happened? A launch, a customer, a lesson."
         className={cn(fieldClass, "resize-y leading-relaxed")}
       />
       <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Networks">
@@ -222,12 +228,21 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
         )}
       </div>
 
+      {gone && goneFrom && (
+        <p role="status" className="mt-3 text-xs text-subtle">
+          The {goneFrom} post was removed.{" "}
+          <button type="button" onClick={() => (change({ drafts: [...drafts.slice(0, gone.at), gone.draft, ...drafts.slice(gone.at)] }), setGone(null))} className="text-muted underline underline-offset-4 hover:text-fg">
+            Undo
+          </button>
+        </p>
+      )}
+
       {drafts.length > 0 && (
         <div className="mt-6 grid gap-3">
           {drafts.map((d) => {
             const network = byId.get(d.network);
             if (!network) return null;
-            return <DraftBox key={d.network} network={network} draft={d} channels={channelsOf(d.network)} waitsFor={waitsFor.get(d.network) ?? null} onChange={(patch) => desk.edit(d.network, patch)} onRemove={() => change({ drafts: drafts.filter((x) => x.network !== d.network) })} />;
+            return <DraftBox key={d.network} network={network} draft={d} channels={channelsOf(d.network)} waitsFor={waitsFor.get(d.network) ?? null} onChange={(patch) => desk.edit(d.network, patch)} onRemove={() => (setGone({ draft: d, at: drafts.indexOf(d) }), change({ drafts: drafts.filter((x) => x.network !== d.network) }))} />;
           })}
           {ready.length > 0 && (
             <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -251,13 +266,14 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
               </select>
               {when === "at" && <input type="datetime-local" value={at} min={forInput(new Date())} onChange={(e) => setAt(e.target.value)} aria-label="Date and time" className={cn(fieldClass, "w-52")} />}
               <Button variant="primary" onClick={() => void post()} loading={posting} disabled={!going.length || writing || (when === "at" && !at)}>
-                {when === "now" ? "Post" : "Schedule"} to {inAccounts(posting ? drafts.filter((d) => d.posting).length : going.length)}
+                {when === "now" ? "Post" : "Schedule"}
+                {(posting || going.length > 0) && ` to ${inAccounts(posting ? drafts.filter((d) => d.posting).length : going.length)}`}
               </Button>
             </div>
           )}
           {!posting && drafts.some((d) => d.done) && (
             <div className="flex items-center gap-3 text-sm text-muted" role="status">
-              {page.demo ? "Looks good. This is the sample company, so nothing was really posted." : drafts.some((d) => d.later) ? "Scheduled." : "Posted."}
+              {page.demo ? "This is the sample company, so nothing was posted." : drafts.some((d) => d.later) ? "Scheduled." : "Posted."}
               {allDone && <Button onClick={() => (change({ note: "", drafts: [] }), setPicture(null))}>Write another</Button>}
             </div>
           )}
@@ -284,7 +300,7 @@ function DraftBox({ network, draft, channels, waitsFor, onChange, onRemove }: { 
   const length = postLength(network.id, draft.text);
   const copy = () => navigator.clipboard.writeText(draft.text).then(() => setCopied(true));
   return (
-    <div className="rounded-xl bg-base p-3">
+    <div className="rounded-xl bg-base p-3 ring-[rgb(var(--ring))] has-[textarea:focus-visible]:ring-1">
       <div className="mb-2 flex items-center gap-2.5">
         <AppMark app={network} className="h-6 w-6 rounded-md" />
         <span className="text-sm font-medium text-fg">{network.name}</span>
@@ -381,7 +397,7 @@ function Posts({ page, accounts, error, onReload, reading }: { page: MediaPage; 
       ) : !accounts ? (
         <Spinner />
       ) : list.length === 0 ? (
-        <p className="text-sm text-muted">{tab === "sent" ? "Nothing posted through Buffer yet." : "Nothing planned. Pick a time when you post, and it waits here."}</p>
+        <p className="text-sm text-muted">{tab === "sent" ? "Nothing posted through Buffer yet." : "Nothing planned."}</p>
       ) : (
         <ul className="grid gap-5">
           {list.map((p) => (
@@ -456,7 +472,7 @@ function AccountsCard({ page, accounts, error, reload }: { page: MediaPage; acco
           ))}
         </div>
         <p className="mb-4 text-sm leading-relaxed text-muted">
-          {page.buffer.state === "expired" ? "Your Buffer sign-in has ended." : "Buffer holds your social accounts, and one sign-in links them all. It has a free plan."} Until then you can write here and copy each post over.
+          {page.buffer.state === "expired" ? "Your Buffer sign-in has ended." : "One Buffer sign-in links all your accounts. It has a free plan."}
         </p>
         {waiting ? (
           <span className="flex items-center gap-2 text-xs text-subtle" role="status">
@@ -497,7 +513,7 @@ function AccountsCard({ page, accounts, error, reload }: { page: MediaPage; acco
       ) : !accounts ? (
         <Spinner />
       ) : accounts.channels.length === 0 ? (
-        <p className="text-sm text-muted">There are no accounts in Buffer yet. Add one there, then load this page again.</p>
+        <p className="text-sm text-muted">No accounts in Buffer yet. Add one there, then reload.</p>
       ) : (
         <ul className="grid gap-3">
           {accounts.channels.map((c) => (
@@ -505,13 +521,13 @@ function AccountsCard({ page, accounts, error, reload }: { page: MediaPage; acco
               <AppMark app={byId.get(c.network) ?? { name: c.network, logo: page.buffer.logo }} />
               <div className="min-w-0">
                 <div className="truncate text-sm font-medium text-fg">{c.name}</div>
-                <div className={cn("text-xs", c.ok ? "text-subtle" : "text-accent")}>{c.ok ? (byId.get(c.network)?.name ?? c.network) : "Connect it again in Buffer"}</div>
+                <div className={cn("text-xs", c.ok ? "text-subtle" : "text-accent")}>{c.ok ? (byId.get(c.network)?.name ?? c.network) : "Link it again in Buffer"}</div>
               </div>
             </li>
           ))}
         </ul>
       )}
-      {accounts && accounts.organizations > 1 && <p className="mt-3 text-xs text-subtle">You have several organizations in Buffer. This shows the first one.</p>}
+      {accounts && accounts.organizations > 1 && <p className="mt-3 text-xs text-subtle">Showing your first Buffer organization.</p>}
       <ErrorNote error={failed} className="mt-3" />
     </Card>
   );
@@ -525,6 +541,11 @@ function Mentions({ page }: { page: MediaPage }) {
   const [words, setWords] = useState(page.watch ?? me?.company_name ?? "");
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  function cancel() {
+    setWords(watch ?? "");
+    setError(null);
+    setEditing(false);
+  }
   const found = useAsync(`mentions-${watch ?? ""}`, () => api.mentions());
 
   async function save(next: string | null) {
@@ -553,21 +574,27 @@ function Mentions({ page }: { page: MediaPage }) {
       </Heading>
       {!watch || editing ? (
         <form
+          onKeyDown={(e) => e.key === "Escape" && watch && cancel()}
           onSubmit={(e) => {
             e.preventDefault();
             void save(words);
           }}
         >
-          <p className="mb-3 text-sm leading-relaxed text-muted">See when someone on Hacker News names you. FundaOS sends these words to its search, and nothing else.</p>
+          <p className="mb-3 text-sm leading-relaxed text-muted">Finds mentions on Hacker News. Only these words are sent to its search.</p>
           <input value={words} onChange={(e) => setWords(e.target.value)} maxLength={80} aria-label="Words to look for" placeholder="Your company's name" className={fieldClass} />
           <div className="mt-3 flex gap-2">
             <Button type="submit" disabled={words.trim().length < 3}>
               Look for this
             </Button>
             {watch && (
-              <Button type="button" variant="ghost" onClick={() => void save(null)}>
-                Stop looking
-              </Button>
+              <>
+                <Button type="button" variant="ghost" onClick={cancel}>
+                  Cancel
+                </Button>
+                <Button type="button" variant="ghost" className="ml-auto" onClick={() => void save(null)}>
+                  Stop looking
+                </Button>
+              </>
             )}
           </div>
           <ErrorNote error={error} className="mt-3" />
@@ -613,7 +640,14 @@ function Press({ page }: { page: MediaPage }) {
     <Card className="p-6">
       <Heading>Press in your inbox</Heading>
       {page.press.length === 0 ? (
-        <p className="text-sm leading-relaxed text-muted">Reporters, podcasts and creators who write to you show up here.</p>
+        page.mail === false ? (
+          <>
+            <p className="mb-3 text-sm leading-relaxed text-muted">Journalists and podcasts who wrote to you.</p>
+            <Button onClick={() => navigate(settingsLink("gmail"))}>Link Gmail</Button>
+          </>
+        ) : (
+          <p className="text-sm leading-relaxed text-muted">No press mail yet.</p>
+        )
       ) : (
         <ul className="grid gap-3">
           {page.press.map((p) => (

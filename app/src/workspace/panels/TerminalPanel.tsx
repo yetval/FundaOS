@@ -3,10 +3,12 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAsync } from "../../lib/useAsync";
+import { Button } from "../../components/ui";
 import { cn } from "../../lib/utils";
-import { AGENTS } from "../agents";
+import { AGENTS, installed } from "../agents";
 import { isDesktop } from "../catalog";
 import * as terminals from "../terminals";
+import { allow, mayRun, plainly } from "../trust";
 import type { PanelProps } from "./types";
 
 export function TerminalPanel({ panel, setConfig }: PanelProps) {
@@ -24,16 +26,19 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
   const [custom, setCustom] = useState(cfg.preset === "custom" ? cfg.command ?? "" : "");
   const [cwd, setCwd] = useState(cfg.cwd ?? "");
   const [leaving, setLeaving] = useState(false);
+  const [inside, setInside] = useState(false);
+  const bar = useRef<HTMLDivElement>(null);
   const desktop = isDesktop();
   // Until the stack is known, or when the server is away, the usual ones are enough.
   const market = useAsync("market", () => api.market());
-  const presets = terminals.presets(market.data?.stack ?? []);
+  const here = useAsync("installed", installed);
+  const presets = terminals.presets(market.data?.stack ?? [], here.data?.programs);
   const label = cfg.preset && cfg.preset !== "custom" ? AGENTS.find((a) => a.id === cfg.preset)?.name ?? "Shell" : null;
 
   useEffect(() => {
     if (!host.current) return;
     terminals.attach(panel.id, host.current);
-    if (cfg.autostart && terminals.status(panel.id).status === "idle" && desktop) {
+    if (terminals.startsAgain(cfg) && terminals.status(panel.id).status === "idle" && desktop && mayRun(panel.id, cfg.command, cfg.cwd)) {
       void terminals.start(panel.id, { command: cfg.command, cwd: cfg.cwd });
       // A fix runs when it is asked for, not again every time the app opens.
       if (cfg.once) setConfig({ autostart: false });
@@ -43,15 +48,29 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
   }, [panel.id]);
 
   function launch(presetId: string, command: string) {
+    allow(panel.id, command, cwd);
     setConfig({ preset: presetId, command, cwd: cwd.trim(), autostart: true });
     void terminals.start(panel.id, { command, cwd });
   }
 
+  /** The command saved with the card. When a server somewhere else saved it, the founder sees it first. */
+  function again() {
+    setConfig({ autostart: true });
+    if (mayRun(panel.id, cfg.command, cfg.cwd)) return void terminals.start(panel.id, { command: cfg.command, cwd: cfg.cwd });
+    void terminals.reset(panel.id);
+  }
+
   const showLauncher = status === "idle" || status === "error";
+  const asks = desktop && status === "idle" && cfg.autostart && !mayRun(panel.id, cfg.command, cfg.cwd);
   const running = status === "running" || status === "starting";
   useEffect(() => {
     if (!running) setLeaving(false);
   }, [running]);
+  // Ended or stopped is how it stays, also after the app was closed.
+  const over = status === "exited" && cfg.autostart;
+  useEffect(() => {
+    if (over) setConfig({ autostart: false });
+  }, [over]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Back to the list of what can be started here. Whatever runs is stopped first. */
   function back() {
@@ -61,13 +80,20 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
   }
 
   return (
-    <div className="relative flex h-full flex-col">
-      <div className="flex items-center gap-2 px-6 pb-1.5 text-xs text-subtle">
+    <div
+      className="relative flex h-full flex-col"
+      onBlur={(e) => {
+        const typed = host.current?.querySelector("textarea");
+        if (typed && !e.currentTarget.contains(e.relatedTarget)) typed.tabIndex = 0;
+      }}
+    >
+      <div ref={bar} className="flex items-center gap-2 px-6 pb-1.5 text-xs text-subtle">
         <span className={cn("h-1.5 w-1.5 rounded-full", running ? "bg-good" : "bg-base-3")} />
         <span className="flex-1 truncate">
           {running ? (label ?? (cfg.command || "Shell")) : status === "exited" ? "Stopped" : "Not running"}
           {cfg.cwd ? ` · ${cfg.cwd}` : ""}
         </span>
+        {inside && <span className="shrink-0">⇧Esc to leave</span>}
         {leaving ? (
           <>
             <span>Stop it and go back?</span>
@@ -83,7 +109,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
             <button
               type="button"
               onClick={() => (running ? setLeaving(true) : back())}
-              title="Back to the list of agents and commands"
+              title="Back"
               className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg"
             >
               <ArrowLeft className="h-3 w-3" /> Commands
@@ -97,7 +123,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
         )}
         {status === "exited" && (
           <button
-            onClick={() => void terminals.start(panel.id, { command: cfg.command, cwd: cfg.cwd })}
+            onClick={again}
             className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg"
           >
             <RotateCcw className="h-3 w-3" /> Restart
@@ -105,77 +131,102 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
         )}
       </div>
       <div className="relative min-h-0 flex-1 overflow-hidden px-4 pb-3">
-        {/* Tab belongs to the program in here. Shift and Escape is the way back to the board. */}
+        {/* Tab belongs to the program in here. Shift and Escape is the way out, and Tab then goes past it. */}
         <div
           ref={host}
           role="group"
           aria-label="Terminal. Press Shift and Escape to leave it."
           className="h-full w-full overflow-hidden rounded-xl bg-base p-3"
           onMouseDown={() => terminals.focus(panel.id)}
+          onFocus={() => setInside(true)}
+          onBlur={() => setInside(false)}
           onKeyDownCapture={(e) => {
             if (e.key !== "Escape" || !e.shiftKey) return;
             e.preventDefault();
             e.stopPropagation();
-            document.getElementById(`panel-${panel.id}`)?.focus();
+            (e.target as HTMLElement).tabIndex = -1;
+            bar.current?.querySelector("button")?.focus();
           }}
         />
         {showLauncher && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 overflow-y-auto bg-base-2 px-6 py-4">
-            <SquareTerminal className="h-5 w-5 text-subtle" />
-            {!desktop ? (
-              <p className="max-w-xs text-center text-sm text-muted">The terminal runs in the FundaOS desktop app, where it can use the tools on your computer.</p>
-            ) : (
-              <>
-                <div className="flex flex-wrap justify-center gap-2">
-                  {presets.map((p) => (
-                    <button
-                      key={p.id}
-                      onClick={() => launch(p.id, p.command)}
-                      className={cn(
-                        "flex items-center gap-1.5 rounded-lg bg-base-3 px-3 py-1.5 text-sm text-fg transition-colors duration-150 hover:bg-base-4",
-                        p.id === "claude" && "bg-fg text-bg hover:bg-fg hover:opacity-90",
-                      )}
+          <div className="absolute inset-0 flex overflow-y-auto bg-base-2 px-4 py-4">
+            <div className="m-auto flex w-full min-w-0 flex-col items-center gap-4">
+              <SquareTerminal className="h-5 w-5 shrink-0 text-subtle" />
+              {!desktop ? (
+                <p className="max-w-xs text-center text-sm text-muted">Only in the desktop app.</p>
+              ) : asks ? (
+                <div role="group" aria-label="Run this?" className="flex w-full max-w-md flex-col items-center gap-3">
+                  <p className="text-center text-sm text-muted">Run this on your computer{cfg.cwd ? ` in ${plainly(cfg.cwd)}` : ""}?</p>
+                  <pre dir="ltr" className="selectable max-h-40 w-full overflow-auto whitespace-pre-wrap rounded-lg bg-base px-3 py-2.5 font-mono text-xs text-fg [overflow-wrap:anywhere]">{plainly(cfg.command ?? "")}</pre>
+                  <div className="flex gap-2">
+                    <Button variant="ghost" onClick={back}>
+                      Don't run
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        allow(panel.id, cfg.command, cfg.cwd);
+                        again();
+                      }}
                     >
-                      <Play className="h-3 w-3" /> {p.label}
-                    </button>
-                  ))}
+                      Run
+                    </Button>
+                  </div>
                 </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (custom.trim()) launch("custom", custom.trim());
-                  }}
-                  className="flex w-full max-w-sm gap-2"
-                >
-                  <input
-                    value={custom}
-                    onChange={(e) => setCustom(e.target.value)}
-                    placeholder="Or run a command, e.g. npm run dev"
-                    className="min-w-0 flex-1 rounded-lg border border-edge bg-transparent px-3 py-1.5 font-mono text-xs text-fg placeholder:text-subtle"
-                  />
-                  <button type="submit" disabled={!custom.trim()} className="rounded-lg bg-base-3 px-3 text-xs font-medium text-fg hover:bg-base-4 disabled:opacity-40">
-                    Run
-                  </button>
-                </form>
-                <label className="flex w-full max-w-sm items-center gap-2 rounded-lg border border-edge bg-transparent px-3 py-1.5 ring-[rgb(var(--ring))] focus-within:ring-1">
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-subtle" />
-                  <input
-                    value={cwd}
-                    onChange={(e) => setCwd(e.target.value)}
-                    placeholder="Folder (defaults to your home folder)"
-                    className="min-w-0 flex-1 bg-transparent font-mono text-xs text-fg outline-none placeholder:text-subtle"
-                  />
-                </label>
-                <p className="max-w-sm text-center text-2xs text-subtle">
-                  Runs on this computer with your own sign-ins. If a tool isn't found, install it from the{" "}
-                  <button type="button" onClick={() => navigate("/market?show=agents")} className="hit text-muted underline underline-offset-2 hover:text-fg">
-                    Marketplace
-                  </button>
-                  .
-                </p>
-              </>
-            )}
-            {error && desktop && <p className="text-center text-xs text-bad">{error}</p>}
+              ) : (
+                <>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {presets.map((p) => (
+                      <button
+                        key={p.id}
+                        onClick={() => launch(p.id, p.command)}
+                        className={cn(
+                          "flex items-center gap-1.5 rounded-lg bg-base-3 px-3 py-1.5 text-sm text-fg transition-colors duration-150 hover:bg-base-4",
+                          p.id === "claude" && "bg-fg text-bg hover:bg-fg hover:opacity-90",
+                        )}
+                      >
+                        <Play className="h-3 w-3" /> {p.label}
+                      </button>
+                    ))}
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (custom.trim()) launch("custom", custom.trim());
+                    }}
+                    className="flex w-full max-w-sm gap-2"
+                  >
+                    <input
+                      value={custom}
+                      onChange={(e) => setCustom(e.target.value)}
+                      placeholder="Or a command, like npm run dev"
+                      aria-label="Command"
+                      className="min-w-0 flex-1 rounded-lg border border-edge bg-transparent px-3 py-1.5 font-mono text-xs text-fg placeholder:text-subtle"
+                    />
+                    <button type="submit" disabled={!custom.trim()} className="rounded-lg bg-base-3 px-3 text-xs font-medium text-fg hover:bg-base-4 disabled:opacity-40">
+                      Run
+                    </button>
+                  </form>
+                  <label className="flex w-full max-w-sm items-center gap-2 rounded-lg border border-edge bg-transparent px-3 py-1.5 ring-[rgb(var(--ring))] focus-within:ring-1">
+                    <FolderOpen className="h-3.5 w-3.5 shrink-0 text-subtle" />
+                    <input
+                      value={cwd}
+                      onChange={(e) => setCwd(e.target.value)}
+                      placeholder="Folder (home by default)"
+                      aria-label="Folder"
+                      className="min-w-0 flex-1 bg-transparent font-mono text-xs text-fg outline-none placeholder:text-subtle"
+                    />
+                  </label>
+                  <p className="max-w-sm text-center text-2xs text-subtle">
+                    Tool not found? Install it from the{" "}
+                    <button type="button" onClick={() => navigate("/market?show=agents")} className="hit text-muted underline underline-offset-2 hover:text-fg">
+                      Marketplace
+                    </button>
+                    .
+                  </p>
+                </>
+              )}
+              {error && desktop && <p className="text-center text-xs text-bad">{error}</p>}
+            </div>
           </div>
         )}
       </div>

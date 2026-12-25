@@ -1,6 +1,8 @@
 """Gmail and Google Calendar from pasted values, against stand-in servers. Never the real Google."""
 
 import asyncio
+import base64
+import json
 import logging
 import time
 from datetime import datetime, timedelta, timezone
@@ -565,3 +567,217 @@ def test_an_address_broken_over_two_lines_is_refused():
 )
 def test_reply_address(header, goes_to):
     assert gmail.reply_address(header, "ada@b.co") == goes_to
+
+
+# ---- Mail that is broken on purpose, or by accident
+
+
+@pytest.mark.parametrize(
+    ("header", "name", "address"),
+    [
+        ("ceo@bank.com <someone@else.co>", "ceo@bank.com", "someone@else.co"),
+        ("Acme, Inc. <hi@acme.co>", "Acme, Inc.", "hi@acme.co"),
+        ("Bob [Sales] <bob@acme.co>", "Bob [Sales]", "bob@acme.co"),
+        ('"x <ceo@bank.com>" <someone@else.co>', "x <ceo@bank.com>", "someone@else.co"),
+        ("Ann <ann@x.co>, Bob <bob@x.co>", "Ann", "ann@x.co"),
+        ("not an address", "", ""),
+        ("(" * 100_000, "", ""),
+        ("(" * 900 + "<a@x.co> <b@x.co>", "", "b@x.co"),
+        (None, "", ""),
+    ],
+)
+def test_the_sender_is_the_address_in_brackets(header, name, address):
+    found = gmail.sender_of(header)
+    assert found[1] == address and (not address or not name or found[0] == name)
+
+
+def test_replies_go_to_the_address_in_brackets():
+    assert gmail.reply_address("ann@x.co <bob@y.co>", "forms@z.co") == "bob@y.co"
+    assert gmail.reply_address("bob@y.co, bob@y.co", "forms@z.co") == "bob@y.co"
+    assert gmail.reply_address("a@x.co, Bob <b@x.co>", "forms@z.co") is None
+    assert gmail.reply_address("(" * 100_000, "forms@z.co") is None
+
+
+FROM = b"From: Eve <eve@x.co>\r\n"
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        FROM + b"".join(b"Content-Type: multipart/mixed; boundary=%d\r\n\r\n--%d\r\n" % (n, n) for n in range(3000)),
+        FROM + b"Content-Type: message/rfc822\r\n\r\n" * 3000,
+        FROM + b"Subject: =?utf-7?q?+2D0-?=\r\nContent-Type: text/plain; charset=utf-7\r\n\r\n+2D0-",
+        FROM + b"Content-Type: text/plain; charset=unicode_escape\r\n\r\n\\ud83d hello",
+        b"From: " + b"(" * 200_000 + b"\r\n\r\nHi",
+    ],
+    ids=["nested parts", "nested mails", "half an emoji", "escaped half an emoji", "nested comment"],
+)
+async def test_one_broken_email_never_stops_the_others(client, google, broken):
+    google.inbox = [Mail(mail(b"It is urgent"), 0xD00), Mail(broken, 0xD01)]
+    try:
+        assert client.post("/inbox/sync", headers=AUTH).json() == {"added": 2}
+        assert client.get("/inbox/imap-d01", headers=AUTH).status_code == 200
+        assert client.get("/inbox/imap-d00", headers=AUTH).json()["lane"] == "urgent"
+    finally:
+        await forget("imap-d")
+
+
+async def forget(prefix):
+    from sqlalchemy import delete
+
+    from app.db import SessionLocal
+    from app.models import Email
+
+    async with SessionLocal() as db:
+        await db.execute(delete(Email).where(Email.id.startswith(prefix)))
+        await db.commit()
+
+
+@pytest.mark.parametrize(
+    ("kind", "body"),
+    [
+        ("application/pdf\r\nContent-Disposition: attachment; filename=contract.pdf", "Attached: contract.pdf"),
+        ("text/calendar; method=REQUEST", "Calendar invite"),
+        ("message/rfc822", "Attached: another email"),
+    ],
+)
+def test_an_email_without_text_says_what_it_holds(kind, body):
+    assert gmail_imap.parse(FROM + f"Content-Type: {kind}\r\n\r\nX: y\r\n\r\nz".encode(), 1, None, None).body == body
+
+
+async def test_a_busy_weekend_is_read_to_the_end(client, google):
+    google.inbox = [Mail(mail(b"Checkout is down"), 0xE00)] + [Mail(mail(b"Hello"), 0xE00 + n) for n in range(1, 100)]
+    try:
+        assert client.post("/inbox/sync", headers=AUTH).json() == {"added": 100}
+        assert client.get("/inbox/imap-e00", headers=AUTH).json()["lane"] == "urgent"
+        google.log.clear()
+        assert client.post("/inbox/sync", headers=AUTH).json() == {"added": 0}
+        assert not [c for c in google.log if "BODY.PEEK" in c]
+    finally:
+        await forget("imap-e")
+
+
+# ---- The Gmail API
+
+
+def b64(text: bytes) -> str:
+    return base64.urlsafe_b64encode(text).decode()
+
+
+def part(kind, text=b"", **kw):
+    return {"mimeType": kind, "body": {"data": b64(text)}, **kw}
+
+
+@pytest.mark.parametrize(
+    ("payload", "body"),
+    [
+        ({"mimeType": "multipart/alternative", "parts": [part("text/plain", b" \r\n"), part("text/html", b"<p>The site is down</p>")]}, "The site is down"),
+        ({"mimeType": "multipart/mixed", "parts": [part("text/plain", b"See the log"), part("text/plain", b"LOG", filename="a.log")]}, "See the log"),
+        ({"mimeType": "multipart/mixed", "parts": [{"mimeType": "application/pdf", "filename": "contract.pdf", "body": {"attachmentId": "x"}}]}, "Attached: contract.pdf"),
+        (part("text/plain", "café".encode("latin-1"), headers=[{"name": "Content-Type", "value": 'text/plain; charset="iso-8859-1"'}]), "café"),
+        (part("text/plain", "café".encode(), headers=[{"name": "Content-Type", "value": "text/plain; charset=iso-8859-1"}]), "café"),
+    ],
+)
+def test_odd_mail_through_the_api(payload, body):
+    assert gmail.parse_message({"id": "1", "payload": payload}).body == body
+
+
+class GmailAPI:
+    """Enough of the Gmail API to send with. `lose` drops the answer: "answer" after taking the email, "email" before."""
+
+    def __init__(self):
+        self.sent, self.lose, self.down, self.asked = [], None, False, []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/gmail/v1/users/me")
+        self.asked.append(path)
+        if self.down:
+            raise httpx.ConnectError("offline")
+        if path == "/messages/send":
+            sent = json.loads(request.content)
+            if self.lose == "refuse":
+                return httpx.Response(400, json={"error": "Invalid To header"})
+            if self.lose != "email":
+                raw = message_from_bytes(base64.urlsafe_b64decode(sent["raw"] + "=="), policy=policy.default)
+                self.sent.append({"id": f"s{len(self.sent)}", "threadId": sent.get("threadId", "new"), "labelIds": ["SENT"], "raw": raw, "payload": {"headers": [{"name": k, "value": v} for k, v in raw.items()]}})
+            if self.lose == "bad gateway":
+                return httpx.Response(502)
+            if self.lose:
+                raise httpx.ReadTimeout("slow")
+            return httpx.Response(200, json={"id": self.sent[-1]["id"]})
+        rows = [{k: v for k, v in m.items() if k != "raw"} for m in self.sent]
+        if path == "/profile":
+            return httpx.Response(200, json={"emailAddress": ADDRESS})
+        if path.startswith("/threads/"):
+            rows = [m for m in rows if m["threadId"] == path.split("/")[2]]
+            return httpx.Response(200, json={"messages": rows}) if rows else httpx.Response(404)
+        if path == "/messages":
+            return httpx.Response(200, json={"messages": rows})
+        return httpx.Response(200, json=next(m for m in rows if m["id"] == path.split("/")[2]))
+
+
+@pytest.fixture
+def gmail_api(monkeypatch):
+    api = GmailAPI()
+    real = httpx.AsyncClient
+
+    async def signed_in(user_id, provider):
+        return ProviderClient(provider, "signin", token="t", user_id=user_id)
+
+    monkeypatch.setattr("app.integrations.client.get_client", signed_in)
+    monkeypatch.setattr(gmail, "get_client", signed_in)
+    monkeypatch.setattr("app.integrations.client.httpx.AsyncClient", lambda **kw: real(**kw, transport=httpx.MockTransport(api)))
+    monkeypatch.setattr(get_settings(), "demo_mode", False)
+    monkeypatch.setattr(gmail_imap, "SENT_CHECKS", (0, 0))
+    return api
+
+
+@pytest.mark.parametrize("lost", ["answer", "bad gateway"])
+async def test_an_answer_lost_by_the_api_never_sends_twice(gmail_api, lost):
+    gmail_api.lose = lost
+    await reply()
+    await gmail.send_new("founder", to=["a@vc.com", "b@vc.com"], subject="Update", body="Hi")
+    gmail_api.lose = None
+    await reply()
+    await gmail.send_new("founder", to=["b@vc.com", "a@vc.com"], subject="Update", body="Hi")
+    assert len(gmail_api.sent) == 2
+    await reply("Something else")
+    assert len(gmail_api.sent) == 3
+
+
+async def test_the_api_says_when_an_email_may_have_gone(gmail_api):
+    gmail_api.lose = "email"
+    with pytest.raises(ProviderError, match="may or may not have gone out"):
+        await reply()
+    gmail_api.lose = "refuse"
+    with pytest.raises(ProviderError, match=r"^Not sent\. Gmail turned the email down \(400\)\.$"):
+        await reply()
+    gmail_api.down = True
+    with pytest.raises(Unreachable):
+        await reply()
+    assert not gmail_api.sent
+
+
+async def test_investors_never_see_each_other_through_the_api(gmail_api):
+    await gmail.send_new("founder", to=["a@vc.com", "b@vc.com"], subject="Update", body="Hi")
+    assert gmail_api.sent[0]["raw"]["To"] == ADDRESS and gmail_api.sent[0]["raw"]["Bcc"] == "a@vc.com, b@vc.com"
+    gmail_api.sent.clear()
+    gmail_api.down = True
+    with pytest.raises(ProviderError):
+        await gmail.send_new("founder", to=["a@vc.com", "b@vc.com"], subject="Update", body="Hi")
+    assert "/messages/send" not in gmail_api.asked[-1]
+
+
+async def test_no_address_means_no_update_rather_than_a_shown_one(gmail_api, monkeypatch):
+    async def nobody(_):
+        return None
+
+    monkeypatch.setattr(gmail, "my_address", nobody)
+    with pytest.raises(ProviderError, match="Not sent"):
+        await gmail.send_new("founder", to=["a@vc.com", "b@vc.com"], subject="Update", body="Hi")
+    assert not gmail_api.sent
+
+
+async def test_a_line_break_in_the_message_id_can_be_replied_to(gmail_api):
+    await gmail.send_reply("founder", to="ann@x.co", subject="Hi", body="Hi", thread_id=None, in_reply_to="<a@x.co>\r\nBcc: x@y.co")
+    assert gmail_api.sent[0]["raw"]["Bcc"] is None

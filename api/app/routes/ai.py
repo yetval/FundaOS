@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -41,9 +42,12 @@ async def _sign_in(provider: str, now: setup.Setup, request: Request) -> dict[st
 
 
 # Anthropic's own command line tool signs in, in a terminal the founder sees. Its installer only runs when it isn't there.
+# The sign-in also becomes the one Claude Code and the SDKs use, and would bill their work to it, so the choice from before is put back.
 CLAUDE_SIGN_IN = (
     'PATH="$HOME/.local/bin:$PATH"; command -v ant >/dev/null || curl -fsSL https://platform.claude.com/install/ant.sh | sh; '
-    f"ant auth login --profile {setup.CLAUDE_PROFILE}"
+    'f="${ANTHROPIC_CONFIG_DIR:-$HOME/.config/anthropic}/active_config"; was=$(cat "$f" 2>/dev/null); '
+    f"ant auth login --profile {setup.CLAUDE_PROFILE}; "
+    f'if [ -n "$was" ] && [ "$was" != {setup.CLAUDE_PROFILE} ]; then echo "$was" > "$f"; else rm -f "$f"; fi'
 )
 
 
@@ -99,13 +103,15 @@ async def _models(provider: str, key: str) -> list[dict[str, str]]:
 
 
 class Key(BaseModel):
-    key: str = Field(min_length=8, max_length=500, pattern=r"^[!-~]+$")
+    key: str = Field(min_length=8, max_length=500)
 
 
 @router.put("/keys/{provider}")
 async def save_key(provider: ProviderId, body: Key, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """Try a key by listing its models, and save it unless the provider says it's wrong."""
     checked = True
+    if not re.fullmatch(r"[!-~]+", body.key):
+        raise HTTPException(status_code=422, detail="That doesn't look like a key. Copy it again, without spaces.")
     if body.key == setup.SIGNED_IN:  # stands for a sign-in on this computer, and isn't something to type
         raise HTTPException(status_code=400, detail="That isn't a key.")
     try:

@@ -196,6 +196,50 @@ def test_claude_gets_only_the_settings_it_takes():
     assert llm.claude_options("claude-haiku-4-5", "low") == {}
 
 
+async def test_two_servers_with_the_same_tool_dont_end_the_answer(fake, monkeypatch):
+    use(monkeypatch, agent=("openai", "m"))
+    fake.answers += [calls(("search", {})), says("done")]
+
+    def tool(answer):
+        async def call(_):
+            return answer
+
+        return providers.AgentTool("search", "", {"type": "object", "properties": {}}, call)
+
+    run = agent._Run()
+    assert await agent._work("agent", "Agent", "s", [{"role": "user", "content": "q"}], [tool("ours"), tool("theirs")], run, effort="low", max_iterations=3) == "done"
+    assert len(fake.asked[0][1]["tools"]) == 1 and fake.asked[1][1]["input"][-1]["output"] == "ours"
+
+
+async def test_what_was_paid_for_is_counted_even_without_an_answer(client, fake, monkeypatch):
+    from app.services import ai_usage
+
+    counted = []
+
+    async def record(_, tier, provider, model, sent, received):
+        counted.append((provider, sent, received))
+
+    monkeypatch.setattr(ai_usage, "record", record)
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", f"http://127.0.0.1:{fake.server_port}/anthropic")
+    llm._client.cache_clear()
+    use(monkeypatch, agent=("anthropic", "claude-sonnet-5-6"), subagent=("openai", "m"))
+
+    def claude(text, stop):
+        return 200, {"id": "m", "type": "message", "role": "assistant", "model": "c", "content": [{"type": "text", "text": text}], "stop_reason": stop, "stop_sequence": None, "usage": {"input_tokens": 50, "output_tokens": 16000}}
+
+    refusal = 200, {"status": "completed", "output": [{"type": "message", "content": [{"type": "refusal", "refusal": "no"}]}], "usage": {"input_tokens": 7, "output_tokens": 2}}
+    fake.answers += [claude('{"name": "Re', "max_tokens"), claude("I can", "refusal"), claude('{"name": "Rex", "age": 3}', "end_turn"), refusal]
+    with pytest.raises(llm.NoAnswer):
+        await llm.parse("s", "p", Pet)
+    with pytest.raises(llm.Refused):
+        await llm.parse("s", "p", Pet)
+    assert (await llm.parse("s", "p", Pet)).name == "Rex"
+    with pytest.raises(llm.Refused):
+        await llm.parse("s", "p", Pet, tier="subagent")
+    llm._client.cache_clear()
+    assert counted == [("anthropic", 50, 16000)] * 3 + [("openai", 7, 2)]
+
+
 # ---- Choosing in the app
 
 

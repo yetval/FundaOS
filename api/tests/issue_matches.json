@@ -1,0 +1,27 @@
+{
+  "same": [
+    ["CSV export still timing out?", "CSV export times out for workspaces over 50k rows"],
+    ["Re: CSV exports time out", "CSV export times out for workspaces over 50k rows"],
+    ["CSV export timeout in our Q4 workspace", "CSV export times out for workspaces over 50k rows"],
+    ["Usage meter counts events twice", "Usage meter double-counts retried events"],
+    ["Can\u2019t log in with Google", "Google login fails for new accounts on Safari"],
+    ["URGENT: invoice PDF is blank", "Blank invoice PDF when the logo is missing"],
+    ["Webhook deliveries keep failing", "Webhook delivery errors are not retried"]
+  ],
+  "different": [
+    ["CSV import times out", "CSV export times out for workspaces over 50k rows"],
+    ["PDF export times out", "CSV export times out for workspaces over 50k rows"],
+    ["PDF invoice export times out", "CSV invoice export times out"],
+    ["CSV export is missing columns", "CSV export times out for workspaces over 50k rows"],
+    ["Can I schedule a CSV export?", "CSV export times out for workspaces over 50k rows"],
+    ["Export times out", "CSV export times out for workspaces over 50k rows"],
+    ["Signup form is slow", "Signup form loses input on slow networks"],
+    ["Signup email never arrived", "Signup form loses input on slow networks"],
+    ["Enterprise plan + SSO pricing?", "Support SAML SSO"],
+    ["The app keeps crashing on login", "App crashes on export"],
+    ["Ticket 50412 about 50412 is broken", "Import of 50412 rows fails"],
+    ["Help!", "Help page is broken"],
+    ["", "CSV export times out"],
+    [null, "CSV export times out"]
+  ]
+}

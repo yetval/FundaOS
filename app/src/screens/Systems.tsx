@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { Bone, Button, CardTitle, Chip, ErrorNote, fieldClass, PageHeader, StatusDot } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { api, isOffline, type Incident, type Monitor } from "../lib/api";
+import { say } from "../lib/say";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { useKeys } from "../lib/keys";
@@ -13,9 +14,8 @@ import { clock, cn, timeAgo } from "../lib/utils";
 import { UNDO_MS } from "../workspace/undo";
 
 function duration(i: Incident): string {
-  const end = i.resolved_at ? new Date(i.resolved_at).getTime() : Date.now();
-  const mins = Math.max(1, Math.round((end - new Date(i.started_at).getTime()) / 60000));
-  return mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
+  const mins = Math.max(1, i.minutes_down);
+  return `${i.watched ? "" : "at least "}${mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}h ${mins % 60}m`}`;
 }
 
 export default function Systems() {
@@ -39,8 +39,9 @@ export default function Systems() {
   async function checkNow() {
     setChecking(true);
     setActionError(null);
-    await api.checkNow().catch(setActionError);
+    const done = await api.checkNow().then(() => true, (e: Error) => setActionError(e));
     await reload();
+    if (done) say("Checked");
     setChecking(false);
   }
 
@@ -50,7 +51,7 @@ export default function Systems() {
     setAddError(null);
     setSaving(true);
     try {
-      await api.addMonitor(name || "Website", url);
+      if ((await api.addMonitor(name, url)).known) throw new Error("You already watch this address.");
       setName("");
       setUrl("");
       setAdding(false);
@@ -71,7 +72,14 @@ export default function Systems() {
     await reload();
     setRemoved((m) => (m?.id === now.id ? null : m));
   }, [reload]);
-  useEffect(() => () => void finish(), [finish]);
+  useEffect(() => {
+    const now = () => void finish(); // closed before the time to undo was up
+    window.addEventListener("pagehide", now);
+    return () => {
+      window.removeEventListener("pagehide", now);
+      now();
+    };
+  }, [finish]);
 
   async function remove(m: Monitor) {
     await finish();
@@ -112,7 +120,7 @@ export default function Systems() {
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Name (e.g. Website)"
+                placeholder="Name"
                 aria-label="Name"
                 className={cn(fieldClass, "w-48")}
               />
@@ -130,7 +138,7 @@ export default function Systems() {
               </Button>
             </form>
             <ErrorNote error={addError} className="mt-3" />
-            {none && <p className="mt-3 text-xs text-subtle">FundaOS opens it every minute, and tells you here and in your brief when it's down.</p>}
+            {none && <p className="mt-3 text-xs text-subtle">Checked every minute. Outages show up in your brief.</p>}
           </div>
         )}
 
@@ -166,7 +174,8 @@ export default function Systems() {
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
-                <p className="tabular mt-5 text-sm text-muted">
+                {m.hours?.some((h) => h !== null) && <Day hours={m.hours} />}
+                <p className="tabular mt-3 text-sm text-muted">
                   {[
                     m.status === "up" ? "Up" : m.status === "down" ? "Down" : "Not checked yet",
                     uptimeText(m),
@@ -188,7 +197,7 @@ export default function Systems() {
               <CardTitle>Incidents, last 7 days</CardTitle>
             </div>
             {data.incidents.length === 0 && (
-              <div className="text-sm text-subtle">No incidents in the last 7 days. When a check fails, it shows up here with an explanation.</div>
+              <div className="text-sm text-subtle">No incidents.</div>
             )}
             <div className={cn(data.incidents.length > 0 && "rounded-2xl bg-base-2 p-3")}>
               {data.incidents.map((i) => {
@@ -220,7 +229,26 @@ export default function Systems() {
           </div>
         )}
       </div>
-      <UndoToast label={removed && `Stopped watching ${removed.name}`} onUndo={putBack} />
+      <UndoToast label={removed && `Stopped monitoring ${removed.name}`} onUndo={putBack} />
+    </div>
+  );
+}
+
+/** The last 24 hours, one bar each. The numbers are in the line below it. */
+function Day({ hours }: { hours: (number | null)[] }) {
+  const start = Date.now() - hours.length * 3_600_000;
+  const label = (n: number) => clock(new Date(start + n * 3_600_000).toISOString());
+  const bad = hours.filter((h) => h).length;
+  return (
+    <div role="img" aria-label={`Last 24 hours: ${bad ? `down during ${bad} of them` : "no outage seen"}`} className="mt-5 flex h-7 items-end gap-[3px]">
+      {hours.map((h, n) => (
+        <span key={n} title={`From ${label(n)}: ${h === null ? "not watched" : h ? `down ${h} min` : "up"}`} className="flex h-full flex-1 items-end">
+          <span className={cn("flex w-full items-end overflow-hidden rounded-[3px]", h === null ? "h-1 bg-base-4" : "h-full bg-[rgb(var(--good)/0.45)]")}>
+            {/* As much red as it was down, and enough to see for a minute. */}
+            {h ? <span className="w-full bg-bad" style={{ height: `${Math.max(35, (h / 60) * 100)}%` }} /> : null}
+          </span>
+        </span>
+      ))}
     </div>
   );
 }
@@ -290,7 +318,7 @@ function IncidentDetail({ id, onClose, onExplained }: { id: number; onClose: () 
               <p className="selectable mt-1 max-w-[60ch] text-sm leading-relaxed text-muted">{data.summary || "No explanation yet."}</p>
               {before && (
                 <p role="status" className="mt-2 text-xs text-subtle">
-                  This is a new explanation.{" "}
+                  New explanation.{" "}
                   <button onClick={() => void putBack()} className="text-muted underline underline-offset-4 hover:text-fg">
                     Undo
                   </button>

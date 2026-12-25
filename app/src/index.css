@@ -1,6 +1,9 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* A busy button is off to look at and to press, but keeps the focus. */
+@custom-variant disabled (&:is(:disabled, [aria-disabled="true"]));
+@custom-variant enabled (&:enabled:not([aria-disabled="true"]));
 
 @layer base {
   /* Light: a paper desk in daylight. */
@@ -218,22 +221,51 @@ option, optgroup { background-color: rgb(var(--bg-3)); color: rgb(var(--fg)); }
 /* More below the edge. */
 .card-more::after { content: ""; position: absolute; inset: auto 0 0; height: 44px; pointer-events: none; background: linear-gradient(to top, rgb(var(--bg-2)), rgb(var(--bg-2) / 0)); }
 
-/* Cards resize from the right edge, the bottom edge and the corner. The grip shows where the pointer is. */
+/* Cards resize from the line between them, the bottom edge and the corner. The grip shows where the pointer is. */
 .react-grid-item > .react-resizable-handle { z-index: 2; opacity: 0; transition: opacity 150ms; background: none; }
-.react-grid-item > .react-resizable-handle::after { content: ""; position: absolute; border: 0 !important; border-radius: 99px; background: rgb(var(--fg-3)); }
-.react-grid-item > .react-resizable-handle-se { right: 0; bottom: 0; width: 22px; height: 22px; cursor: nwse-resize; }
-.react-grid-item > .react-resizable-handle-se::after { inset: auto 6px 6px auto; width: 9px; height: 9px; background: none; border: solid rgb(var(--fg-3)) !important; border-width: 0 2px 2px 0 !important; border-radius: 0 0 6px 0; }
-.react-grid-item > .react-resizable-handle.react-resizable-handle-e { top: 24px; right: 0; bottom: 24px; width: 10px; height: auto; margin: 0; transform: none; cursor: ew-resize; }
-.react-grid-item > .react-resizable-handle.react-resizable-handle-e::after { inset: 50% 3px auto auto; width: 3px; height: 28px; margin-top: -14px; transform: none; }
-.react-grid-item > .react-resizable-handle.react-resizable-handle-s { left: 24px; right: 24px; bottom: 0; width: auto; height: 10px; margin: 0; transform: none; cursor: ns-resize; }
-.react-grid-item > .react-resizable-handle.react-resizable-handle-s::after { inset: auto auto 3px 50%; width: 28px; height: 3px; margin-left: -14px; transform: none; }
+.react-grid-item > .react-resizable-handle::after { content: ""; position: absolute; border: 0 !important; border-radius: 99px; background: rgb(var(--fg-3)); transition: background-color 150ms, scale 150ms; }
+.react-grid-item > .react-resizable-handle:hover::after { background: rgb(var(--fg)); }
+.react-grid-item > .react-resizable-handle-se, .react-grid-item > .react-resizable-handle-sw { bottom: 0; width: 24px; height: 24px; transform: none; }
+.react-grid-item > .react-resizable-handle-se { right: 0; cursor: nwse-resize; }
+.react-grid-item > .react-resizable-handle-sw { left: 0; cursor: nesw-resize; }
+.react-grid-item > .react-resizable-handle-se::after, .react-grid-item > .react-resizable-handle-sw::after { width: 9px; height: 9px; background: none !important; border: solid rgb(var(--fg-3)) !important; transform: none; }
+.react-grid-item > .react-resizable-handle-se::after { inset: auto 6px 6px auto; border-width: 0 2px 2px 0 !important; border-radius: 0 0 6px 0; }
+.react-grid-item > .react-resizable-handle-sw::after { inset: auto auto 6px 6px; border-width: 0 0 2px 2px !important; border-radius: 0 0 0 6px; }
+.react-grid-item > .react-resizable-handle-se:hover::after, .react-grid-item > .react-resizable-handle-sw:hover::after { border-color: rgb(var(--fg)) !important; }
+.react-grid-item > .react-resizable-handle.react-resizable-handle-e, .react-grid-item > .react-resizable-handle.react-resizable-handle-w { top: 24px; bottom: 24px; width: 12px; height: auto; margin: 0; transform: none; cursor: ew-resize; }
+.react-grid-item > .react-resizable-handle.react-resizable-handle-e { right: 0; }
+.react-grid-item > .react-resizable-handle.react-resizable-handle-w { left: 0; }
+.react-grid-item > .react-resizable-handle.react-resizable-handle-e::after { inset: 50% 3px auto auto; width: 4px; height: 32px; margin-top: -16px; transform: none; }
+.react-grid-item > .react-resizable-handle.react-resizable-handle-w::after { inset: 50% auto auto 3px; width: 4px; height: 32px; margin-top: -16px; transform: none; }
+.react-grid-item > .react-resizable-handle.react-resizable-handle-s { left: 24px; right: 24px; bottom: 0; width: auto; height: 12px; margin: 0; transform: none; cursor: ns-resize; }
+.react-grid-item > .react-resizable-handle.react-resizable-handle-s::after { inset: auto auto 3px 50%; width: 32px; height: 4px; margin-left: -16px; transform: none; }
 .react-grid-item > .react-resizable-handle:hover,
 .react-grid-item:hover > .react-resizable-handle-se,
-.customizing .react-grid-item > .react-resizable-handle { opacity: 1; }
-.react-grid-item.react-draggable-dragging { z-index: 30; }
-.react-grid-item.react-draggable-dragging .card { box-shadow: 0 30px 60px -18px rgb(0 0 0 / 0.65); }
-.customizing .card::before { content: ""; position: absolute; inset: 0; z-index: 15; pointer-events: none; border: 1.5px dashed rgb(var(--line-strong)); border-radius: inherit; }
-.react-grid-item.react-grid-placeholder { background: rgb(var(--fg)) !important; opacity: 0.07 !important; border-radius: var(--radius-2xl); }
+.react-grid-item:hover > .react-resizable-handle-sw,
+.customizing .react-grid-item.react-grid-item:hover > .react-resizable-handle.react-resizable-handle,
+.react-grid-item.resizing > .react-resizable-handle { opacity: 1; }
+/* The line on a card's left is the right edge of the one before it, which already shows a grip. */
+.customizing .react-grid-item > .react-resizable-handle:not(.react-resizable-handle-w, .react-resizable-handle-sw) { opacity: 0.45; }
+
+/* In the hand a card keeps its size, only smaller, and what is under it shows through. The numbers come from useArranging.ts. */
+.react-grid-item > .card { transition: scale 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms; }
+[data-held] .react-draggable-dragging { z-index: 30; width: var(--held-w) !important; height: var(--held-h) !important; cursor: grabbing; }
+[data-held] .react-draggable-dragging > .card { scale: var(--held-scale, 1); transform-origin: var(--held-at, center); opacity: 0.92; box-shadow: 0 30px 60px -18px rgb(0 0 0 / 0.65); }
+[data-held] .card-sizes, .resizing .card-sizes, [data-held] .react-draggable-dragging > .react-resizable-handle { opacity: 0 !important; }
+.react-grid-item.resizing { z-index: 10; }
+/* Where it lands. */
+.react-grid-item.react-grid-placeholder { background: rgb(var(--bg-4)) !important; opacity: 1 !important; border-radius: var(--radius-2xl); }
+.react-grid-item.react-grid-placeholder.placeholder-resizing { opacity: 0.5 !important; }
+
+/* A button in a card stops short of the bar above it and the gallery below it, so its focus is never covered. */
+.customizing .react-grid-item button { scroll-margin-top: 88px; }
+.customizing:has(> section) .react-grid-item button { scroll-margin-bottom: calc(min(46vh, 400px) + 1rem); }
+
+/* A card that was just added or looked for. */
+.react-grid-item[data-lit] > .card::before { content: ""; position: absolute; inset: 0; z-index: 15; pointer-events: none; border-radius: inherit; box-shadow: inset 0 0 0 2px rgb(var(--fg) / 0.7); animation: lit 1300ms ease-out both; }
+@keyframes lit { 0%, 45% { opacity: 1; } to { opacity: 0; } }
+/* Without motion it stays lit until it is taken away. */
+@media (prefers-reduced-motion: reduce) { .react-grid-item[data-lit] > .card::before { animation: none; } }
 
 /* Terminal scrollbars follow the theme too. */
 .xterm .xterm-viewport::-webkit-scrollbar-thumb { background: rgb(var(--border)); }
