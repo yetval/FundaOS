@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 
 from ..config import get_settings
-from .client import ProviderClient, ProviderError, Rejected, client_or_pasted, get_client, unreachable
+from .client import MayHaveGone, ProviderClient, ProviderError, Rejected, client_or_pasted, get_client, unreachable
 
 API = "/gmail/v1/users/me"
 
@@ -365,7 +365,7 @@ async def _send_api(client: ProviderClient, msg: EmailMessage, to: list[str], th
             with suppress(ProviderError, httpx.HTTPError):
                 if await _in_sent(client, mark, thread_id):
                     return {"id": mark}
-        raise ProviderError(gmail_imap.UNKNOWN)
+        raise MayHaveGone(gmail_imap.UNKNOWN)
 
 
 async def _send_pasted(user_id: str, msg: EmailMessage, to: list[str]) -> dict[str, Any]:

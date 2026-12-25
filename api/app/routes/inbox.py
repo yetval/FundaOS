@@ -14,7 +14,7 @@ from ..auth import current_user
 from ..db import get_db
 from ..integrations import gmail
 from ..models import Email, FixClaim, Promise, User
-from ..services import claims, inbox, older_mail, promises
+from ..services import claims, inbox, older_mail, promises, sending
 from ..trouble import Body
 
 router = APIRouter(prefix="/inbox", tags=["inbox"])
@@ -73,6 +73,7 @@ def promise_out(p: Promise, claim: FixClaim | None = None) -> dict:
         "told_at": at(p.told_at),
         "draft": p.draft,
         "draft_sources": p.draft_sources or [],
+        "send": sending.out(p),
     }
 
 
@@ -82,9 +83,17 @@ async def email_full(db: AsyncSession, e: Email) -> dict:
     mail = await promises.mail_of(db, p) if p else []
     mine = p if p and mail and mail[0].id == e.id else None
     claim = (await claims.holding(db, e.user_id, [claims.mail_key(e)])).get(claims.mail_key(e)) if mine else None
-    # `sending`: a reply is on its way right now, so nobody can say yet that it didn't go out.
     user = await db.get(User, e.user_id)
-    return {**email_out(e, full=True), "cc": copied(e, user and user.email), "sending": e.id in inbox._sending, "follow_ups": await promises.follow_ups(db, e), "promise": promise_out(mine, claim) if mine else None}
+    send = sending.out(e)
+    return {
+        **email_out(e, full=True),
+        "cc": copied(e, user and user.email),
+        "send": send,
+        # For apps from before `send`. They wait while it is true, and then say that nobody knows.
+        "sending": send is not None or bool(p and sending.state(p)),
+        "follow_ups": await promises.follow_ups(db, e),
+        "promise": promise_out(mine, claim) if mine else None,
+    }
 
 
 async def _get(db: AsyncSession, user: User, email_id: str) -> Email:
@@ -218,6 +227,7 @@ async def patch_email(email_id: str, patch: EmailPatch, user: User = Depends(cur
 class SendRequest(Body):
     body: str = Field(max_length=20000, pattern=r"\S")
     bug: bool = False  # the app says whether the email reads like a bug report, see looksLikeBug in app/src/lib/day.ts
+    again: bool | None = None  # see may_go in services/sending.py
 
 
 @router.post("/{email_id}/send")
@@ -225,9 +235,18 @@ async def send(email_id: str, req: SendRequest, user: User = Depends(current_use
     """Send a reply. Only ever called from an explicit click in the app."""
     e = await _get(db, user, email_id)
     try:
-        e = await inbox.send(db, user, e, req.body, req.bug)
+        e = await inbox.send(db, user, e, req.body, req.bug, req.again)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except inbox.AlreadySent as exc:
+    except sending.AlreadySent as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return await email_full(db, e)
+
+
+@router.post("/{email_id}/went-out")
+async def went_out(email_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """The founder says that a reply nobody could say about went out."""
+    try:
+        return await email_full(db, await inbox.went_out(db, user, await _get(db, user, email_id)))
+    except (sending.AlreadySent, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc

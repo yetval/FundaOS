@@ -17,6 +17,7 @@ from .firebase import init_firebase
 from .integrations.client import NotConnected, ProviderError
 from .routes import account, ai, apps, assistant, claims, core, customers, inbox, market, media, promises, raising, runway, systems, work
 from .services.secrets import CannotStore
+from .services.sending import NotSaved
 from .trouble import Trouble, refused
 
 
@@ -81,6 +82,11 @@ async def _refused(_: Request, exc: Refused):
 @app.exception_handler(CannotStore)
 async def _cannot_store(_: Request, exc: CannotStore):
     return JSONResponse(status_code=400, content={"detail": str(exc), "code": "cannot_store"})
+
+
+@app.exception_handler(NotSaved)
+async def _not_saved(_: Request, exc: NotSaved):
+    return JSONResponse(status_code=500, content={"detail": str(exc), "code": "sent_not_saved"})
 
 
 @app.get("/health")

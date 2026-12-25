@@ -17,6 +17,7 @@ from ..db import get_db
 from ..integrations import gmail
 from ..models import Brief, InvestorUpdate, User
 from ..services import brief as brief_service
+from ..services import sending
 from ..services import updates as update_service
 from ..trouble import Body, Id
 
@@ -105,6 +106,7 @@ def update_out(u: InvestorUpdate) -> dict:
         "recipients": u.recipients or [],
         "status": u.status,
         "sent_at": u.sent_at.isoformat() if u.sent_at else None,
+        "send": sending.out(u),
     }
 
 
@@ -166,16 +168,29 @@ async def delete_update(update_id: Id, user: User = Depends(current_user), db: A
     return {"ok": True}
 
 
+class SendUpdate(Body):
+    again: bool | None = None  # see may_go in services/sending.py
+
+
 @router.post("/updates/{update_id}/send")
-async def send_update(update_id: Id, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def send_update(update_id: Id, req: SendUpdate | None = None, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """Send to the recipient list. Only ever called from an explicit click in the app."""
     u = await _update(db, user, update_id)
     if u.status == "sent":
         raise HTTPException(status_code=409, detail="Already sent")
     try:
-        u = await update_service.send(db, user, u)
-    except update_service.AlreadySent as exc:
+        u = await update_service.send(db, user, u, req.again if req else None)
+    except sending.AlreadySent as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return update_out(u)
+
+
+@router.post("/updates/{update_id}/went-out")
+async def update_went_out(update_id: Id, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """The founder says that an update nobody could say about went out."""
+    try:
+        return update_out(await update_service.went_out(db, await _update(db, user, update_id)))
+    except (sending.AlreadySent, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc

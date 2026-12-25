@@ -20,6 +20,7 @@ from ..agent.agent import run_agent, system_prompt
 from ..config import get_settings
 from ..integrations import gmail
 from ..models import Email, User, utcnow
+from . import sending
 
 Lane = Literal["urgent", "reply", "fyi"]
 View = Literal["open", "snoozed", "sent", "done"]
@@ -571,35 +572,41 @@ async def rewrite(user: User, e: Email, text: str, how: str, instruction: str = 
     return result
 
 
-_sending: set[str] = set()
-
-
-class AlreadySent(RuntimeError):
-    pass
-
-
-async def send(db: AsyncSession, user: User, e: Email, body: str, bug: bool = False) -> Email:
-    """Send the reply. With `bug`, the email reads like a bug report, and its sender stays on Home until it is fixed."""
-    from . import promises
-
+async def send(db: AsyncSession, user: User, e: Email, body: str, bug: bool = False, again: bool | None = None) -> Email:
+    """Send the reply. With `bug`, the email reads like a bug report, and its sender stays on Home until it is fixed.
+    With `again`, the founder knows that an earlier try may have gone out."""
     if not e.from_email:
         raise ValueError("This email has no sender address to reply to")
-    if e.id in _sending:
-        raise AlreadySent("This reply is already being sent")
-    _sending.add(e.id)
-    try:
+
+    async def fresh() -> None:
+        await db.refresh(user)
+        await db.refresh(e)
+
+    with sending.only(e, busy="This reply is already being sent"):
         await db.refresh(e)
         if e.status == "sent":
-            raise AlreadySent("Already sent")
-        await deliver(user, e, body)
-        async with promises._locks[user.id]:
-            await db.refresh(e)  # typing may have been saved meanwhile, and what was sent has to win
-            mark_sent(e, body)
-            await _answer_older(db, e)
-            await promises.replied(db, user, e, bug)
-            await db.commit()
-    finally:
-        _sending.discard(e.id)
+            raise sending.AlreadySent("Already sent")
+        sending.may_go(e, again)
+        await sending.through(db, e, {"body": body, "bug": bug}, lambda: deliver(user, e, body), lambda at: _save_sent(db, user, e, body, bug, at), fresh)
+    return e
+
+
+async def _save_sent(db: AsyncSession, user: User, e: Email, body: str, bug: bool, at: datetime) -> None:
+    from . import promises
+
+    async with promises._locks[user.id]:
+        await db.refresh(e)  # typing may have been saved meanwhile, and what was sent has to win
+        mark_sent(e, body, at)
+        await _answer_older(db, e)
+        await promises.replied(db, user, e, bug)
+        await db.commit()
+
+
+async def went_out(db: AsyncSession, user: User, e: Email) -> Email:
+    """The founder found the reply in Sent, or knows from us that it went out."""
+    with sending.only(e, busy="This reply is still being sent"):
+        await db.refresh(e)
+        await sending.settle(e, lambda mark, at: _save_sent(db, user, e, mark["body"], bool(mark.get("bug")), at))
     return e
 
 
@@ -623,11 +630,12 @@ async def _answer_older(db: AsyncSession, e: Email) -> None:
         o.status, o.done_at, o.snoozed_until = "archived", datetime.now(timezone.utc), None
 
 
-def mark_sent(e: Email, body: str) -> None:
+def mark_sent(e: Email, body: str, at: datetime) -> None:
     e.draft = body
     e.status = "sent"
-    e.sent_at = datetime.now(timezone.utc)
+    e.sent_at = at
     e.snoozed_until = None
+    e.sending = None
 
 
 FIX_BODY_LIMIT = 2500
