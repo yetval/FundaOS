@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { api, ApiError, type EmailFull } from "./api";
 import { sendProblem } from "./drafts";
-import { dropDraft, keepEmail, peekEmail, place, refreshMail, replaced, setAway, takeOut } from "./inbox";
+import { dropDraft, keepEmail, peekEmail, refreshMail, replaced, setAway, takeOut } from "./inbox";
 import { dismiss, notify } from "./notices";
 import { onBack } from "./online";
 import { createOutbox, type News, type Outgoing } from "./outbox";
 import { loadPromises } from "./promiseStore";
+import { place } from "./place";
 import { beforeQuitting } from "./quit";
 
 /* Sending a reply: held for a few seconds, then sent, and said wherever the founder is by then. */

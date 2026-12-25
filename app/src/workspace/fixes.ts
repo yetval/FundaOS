@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
-import { api, type FixChanges } from "../lib/api";
+import { api, type FixChanges, type FixClaim } from "../lib/api";
 import * as cache from "../lib/cache";
 import { claimOf, forgetClaim, Held, holder, leave, lostTo, take } from "../lib/claims";
 import { notify } from "../lib/notices";
@@ -155,7 +155,7 @@ export const changedWords = (seen: FixSeen) => (seen === "changed" ? "Files chan
 
 export const useFixesSeen = (): ReadonlyMap<string, FixSeen> => useSyncExternalStore(subscribe, () => seen);
 
-function lose(emailId: string, { who, started_at }: { who: string; started_at: string }) {
+function lose(emailId: string, { who, started_at }: FixClaim) {
   if (lost.has(emailId)) return;
   lost.add(emailId);
   forgetClaim(emailId);

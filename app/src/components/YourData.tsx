@@ -8,7 +8,7 @@ import { useOutgoing } from "../lib/sending";
 import { apiUrl, deskKey, localServer, saveKeys, usingLocal, type ServerKey } from "../lib/server";
 import { saver } from "../workspace/saver";
 import { exact } from "../lib/fields";
-import { forgetFixesHere, forgetHere, forgetRepliesHere } from "../lib/forgetHere";
+import { fixesHere, forgetHere, forgetRepliesHere } from "../lib/forgetHere";
 import { count } from "../lib/format";
 import { Skeleton } from "./rows";
 import { Button, ErrorNote, fieldClass } from "./ui";
@@ -61,10 +61,11 @@ export default function YourData() {
     setBusy(true);
     setError(null);
     try {
+      const forgetFixes = await fixesHere();
       const { deleted } = await api.deleteMyMail();
       setNote(`${count(deleted)} stored ${deleted === 1 ? "email" : "emails"} deleted.`);
       forgetRepliesHere();
-      forgetFixesHere();
+      forgetFixes();
       cache.clear(); // the inbox and the brief on screen came from it
     } catch (e) {
       setError(e as Error);
@@ -79,6 +80,7 @@ export default function YourData() {
     setError(null);
     let keysGone = false;
     try {
+      const forgetFixes = await fixesHere();
       // The keys go first. With them, the server would fetch the mail again.
       if (keysHere.length) await saveKeys(Object.fromEntries(keysHere.map((k) => [k, ""])));
       keysGone = keysHere.length > 0;
@@ -87,7 +89,7 @@ export default function YourData() {
         saver.forget(me.id);
         localStorage.removeItem(deskKey(me.id));
       }
-      forgetHere();
+      forgetHere(forgetFixes);
       window.location.hash = "#/";
       window.location.reload();
     } catch (e) {

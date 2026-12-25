@@ -1,10 +1,10 @@
 import type { FixChanges } from "../lib/api";
+import { place } from "../lib/place";
 import { fingerprint, fixEmails, partsOf, type Part, type RepoWork, type Said } from "../lib/promises";
 import { peekPromises } from "../lib/promiseStore";
+import { createRecords } from "../lib/records";
 
 /* Where each fix was started on this computer, what changed there since, and which of that the founder says is the fix. */
-
-const FIXES_KEY = "fundaos.fixes";
 
 /** Where a fix was started, so its result can be found again from the email. */
 export interface FixStart {
@@ -21,15 +21,9 @@ export interface FixStart {
   over?: boolean;
 }
 
-function fixes(): Record<string, FixStart> {
-  try {
-    return JSON.parse(localStorage.getItem(FIXES_KEY) ?? "{}");
-  } catch {
-    return {};
-  }
-}
+export const fixes = createRecords<FixStart>("fundaos.fixes", () => localStorage, place);
 
-export const fixFor = (emailId: string): FixStart | null => fixes()[emailId] ?? null;
+export const fixFor = fixes.get;
 
 async function invoke<T>(command: string, args: Record<string, unknown>): Promise<T> {
   const { invoke } = await import("@tauri-apps/api/core");
@@ -48,27 +42,27 @@ const CLEAN = fingerprint(NOTHING);
  * A fix that is taken up again goes on from where it first began, or what it changed so far would be lost.
  */
 export async function rememberFix(emailId: string, cwd: string, root: string): Promise<void> {
-  const { [emailId]: previous, ...rest } = fixes();
+  const previous = fixFor(emailId);
   const goesOn = previous?.cwd === cwd && peekPromises()?.some((p) => p.ready_at && !p.shipped_at && fixEmails(p).includes(emailId));
   if (goesOn) {
     const { said: _, over: __, ...start } = previous!;
-    return localStorage.setItem(FIXES_KEY, JSON.stringify({ ...rest, [emailId]: { ...start, root, at: Date.now() } }));
+    return fixes.put(emailId, { ...start, root, at: Date.now() });
   }
   try {
     const base = await invoke<string>("repo_head", { cwd });
     const before = await invoke<FixChanges>("repo_changes", { cwd, base }).then(fingerprint, () => undefined);
-    localStorage.setItem(FIXES_KEY, JSON.stringify({ ...rest, [emailId]: { cwd, base, before, root, at: Date.now() } }));
+    fixes.put(emailId, { cwd, base, before, root, at: Date.now() });
   } catch {
-    localStorage.setItem(FIXES_KEY, JSON.stringify(rest));
+    fixes.put(emailId, null);
   }
 }
 
 const picked = ({ cwd, base }: FixStart, ids: string[], open: boolean) => invoke<FixChanges>("repo_picked", { cwd, base, ids, open });
 const rootOf = (f: FixStart) => f.root ?? f.cwd;
 
-/** The other fixes in the same repo, and which commits are theirs: whoever began later is nearer to a commit. */
+/** The other fixes in the same repo, whichever company they are for, and which commits are theirs: whoever began later is nearer to a commit. */
 async function neighbours(emailId: string, mine: FixStart, work: RepoWork): Promise<{ theirs: Set<string>; openTheirs: boolean }> {
-  const others = Object.entries(fixes()).filter(([id, f]) => id !== emailId && !f.over && rootOf(f) === rootOf(mine));
+  const others = fixes.everywhere().filter(([id, f]) => id !== emailId && !f.over && rootOf(f) === rootOf(mine));
   const theirs = new Set<string>();
   for (const [, other] of others) {
     if (!work.commits.length) break;
@@ -98,8 +92,8 @@ export async function changedBy(emailId: string): Promise<{ start: FixStart; cha
 }
 
 function note(emailId: string, what: Pick<FixStart, "said" | "over">) {
-  const { [emailId]: start, ...rest } = fixes();
-  if (start) localStorage.setItem(FIXES_KEY, JSON.stringify({ ...rest, [emailId]: { ...start, ...what } }));
+  const start = fixFor(emailId);
+  if (start) fixes.put(emailId, { ...start, ...what });
 }
 
 /** The founder says it is fixed, and which part of the changes that is. */

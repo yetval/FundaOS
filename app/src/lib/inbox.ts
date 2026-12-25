@@ -1,11 +1,10 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { api, type EmailFull, type EmailSummary, type Lane, type SideView, type Synced } from "./api";
-import { signedInAs } from "./auth";
 import * as cache from "./cache";
 import { withOwn } from "./claims";
 import { createDrafts, withTyped, type Typed } from "./drafts";
+import { place } from "./place";
 import { createReplaced } from "./replaced";
-import { serverName } from "./server";
 
 /* The lists of mail, shared by the top bar, the Home panel and the Inbox. "open" is what still needs the founder. */
 
@@ -121,7 +120,6 @@ export function keepEmail(email: EmailFull) {
   }
 }
 
-export const place = () => `${serverName()}:${signedInAs()}`;
 const FOLLOW_UP = "follow-up:";
 const drafts = createDrafts(
   (key, { text, sources }) => {

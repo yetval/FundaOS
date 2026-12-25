@@ -1,9 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { api, type InvestorUpdate } from "./api";
-import { signedInAs } from "./auth";
 import * as cache from "./cache";
 import { dismiss, notify } from "./notices";
-import { serverName } from "./server";
+import { place } from "./place";
 import { createDrafts } from "./updateDrafts";
 import { parseEmails } from "./utils";
 
@@ -30,7 +29,7 @@ export const drafts = createDrafts({
   onRow: putUpdate,
   refresh: () => cache.load("updates", () => api.updates(), true).catch(() => undefined),
   row: (id) => cache.peek<Saved>("updates")?.updates.find((u) => u.id === id),
-  place: () => `${serverName()}:${signedInAs()}`,
+  place,
   tell: (key, notice) => (notice ? notify({ key, ...notice, action: { label: "Open it", to: "/updates" } }) : dismiss(key)),
 });
 
