@@ -190,7 +190,7 @@ def build_server(ctx: FounderContext) -> MCPServer:
         names = {m.id: m.name for m in monitors}
         return {
             "monitors": [
-                {"name": m.name, "url": m.url, "status": m.last_status, "latency_ms": m.last_latency_ms} for m in monitors
+                {"name": m.name, "url": m.url, "status": m.last_status, "latency_ms": m.last_latency_ms, "last_checked_at": m.last_checked_at} for m in monitors
             ],
             "incidents": [
                 {

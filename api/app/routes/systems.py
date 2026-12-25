@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import re
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
@@ -61,6 +63,8 @@ async def overview(user: User = Depends(current_user), db: AsyncSession = Depend
                 "status": m.last_status,
                 "latency_ms": m.last_latency_ms,
                 "last_checked_at": m.last_checked_at.isoformat() if m.last_checked_at else None,
+                # The last look is a while ago: this computer was off, asleep or offline. The app says since when.
+                "stale": uptime.is_stale(m, datetime.now(timezone.utc)),
                 "uptime_24h": up[m.id][0],
                 # Checks only run while FundaOS does. The app says so when this is much less than a day.
                 "watched_24h_minutes": up[m.id][1],
@@ -95,18 +99,22 @@ def _site_url(raw: str) -> str | None:
     return url
 
 
+_adding: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
 @router.post("/monitors")
 async def add_monitor(body: MonitorIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     url = _site_url(body.url)
     if url is None:
         raise HTTPException(status_code=400, detail="Enter a full website address, like https://yourstartup.com")
     same = lambda u: u.lower().rstrip("/")  # noqa: E731
-    for known in (await db.execute(select(Monitor).where(Monitor.user_id == user.id))).scalars():
-        if same(known.url) == same(url):
-            return {"id": known.id, "name": known.name, "url": known.url, "status": known.last_status, "known": True}
-    m = Monitor(user_id=user.id, name=body.name.strip() or (urlparse(url).hostname or url).removeprefix("www."), url=url)
-    db.add(m)
-    await db.commit()
+    async with _adding[user.id]:  # pressing the button twice must not watch it twice
+        for known in (await db.execute(select(Monitor).where(Monitor.user_id == user.id))).scalars():
+            if same(known.url) == same(url):
+                return {"id": known.id, "name": known.name, "url": known.url, "status": known.last_status, "known": True}
+        m = Monitor(user_id=user.id, name=body.name.strip() or (urlparse(url).hostname or url).removeprefix("www."), url=url)
+        db.add(m)
+        await db.commit()
     await uptime.check_monitor(db, m)
     return {"id": m.id, "name": m.name, "url": m.url, "status": m.last_status}
 
@@ -126,12 +134,7 @@ async def delete_monitor(monitor_id: int, user: User = Depends(current_user), db
 
 @router.post("/check")
 async def check_now(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    monitors = (await db.execute(select(Monitor).where(Monitor.user_id == user.id))).scalars().all()
-    for m in monitors:
-        resolved = await uptime.check_monitor(db, m)
-        if resolved:
-            await uptime.summarize_recovery(db, user, resolved)
-    return {"checked": len(monitors)}
+    return {"checked": await uptime.run_all_checks(db, user.id)}
 
 
 async def _incident(db: AsyncSession, user: User, incident_id: int) -> Incident:

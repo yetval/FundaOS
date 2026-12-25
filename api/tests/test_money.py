@@ -415,6 +415,7 @@ async def test_no_network_is_not_an_outage(client, monkeypatch):
             await uptime.check_monitor(db, m)
         assert m.last_status == "up"
         monkeypatch.setattr(uptime, "_offline", lambda _: False)
+        monkeypatch.setattr(uptime, "AGAIN_SECONDS", 0)
         await uptime.check_monitor(db, m)
         assert m.last_status == "down"
     client.delete(f"/systems/monitors/{m.id}", headers={"Authorization": "Bearer test-token"})

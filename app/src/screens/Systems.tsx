@@ -8,7 +8,7 @@ import { say } from "../lib/say";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { useKeys } from "../lib/keys";
-import { uptimeText, watchedBriefly } from "../lib/uptime";
+import { notCheckedSince, uptimeText, watchedBriefly } from "../lib/uptime";
 import { useAsync } from "../lib/useAsync";
 import { clock, cn, timeAgo } from "../lib/utils";
 import { UNDO_MS } from "../workspace/undo";
@@ -165,7 +165,7 @@ export default function Systems() {
                 <div className="flex items-start gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2.5 text-base font-medium text-fg">
-                      <StatusDot status={m.status} />
+                      <StatusDot status={m.stale ? "unknown" : m.status} />
                       <span className="truncate">{m.name}</span>
                     </div>
                     <div className="selectable mt-0.5 truncate text-sm text-subtle">{m.url}</div>
@@ -176,7 +176,7 @@ export default function Systems() {
                 </div>
                 {m.hours?.some((h) => h !== null) && <Day hours={m.hours} />}
                 <p className="tabular mt-3 text-sm text-muted">
-                  {[
+                  {notCheckedSince(m) ?? [
                     m.status === "up" ? "Up" : m.status === "down" ? "Down" : "Not checked yet",
                     uptimeText(m),
                     m.latency_ms !== null && `${m.latency_ms} ms`,

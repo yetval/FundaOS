@@ -20,7 +20,7 @@ import { nameOf, promisedRows } from "../../lib/promises";
 import { useOutgoing } from "../../lib/sending";
 import { settingsLink } from "../../lib/settings";
 import { partsLeft, unfilled } from "../../lib/updates";
-import { uptimeText } from "../../lib/uptime";
+import { notCheckedSince, uptimeText } from "../../lib/uptime";
 import { useAsync } from "../../lib/useAsync";
 import { clock, cn, modKey, money, openExternal, timeAgo } from "../../lib/utils";
 import { useReconnect } from "../../lib/online";
@@ -430,10 +430,10 @@ export function SystemsPanel() {
       <div className="-mx-3">
         {d.monitors.map((m) => (
           <button key={m.id} onClick={() => navigate("/systems")} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left transition-colors duration-150 hover:bg-base-3">
-            <StatusDot status={m.status} />
+            <StatusDot status={m.stale ? "unknown" : m.status} />
             <span className="flex-1 truncate text-sm text-fg">{m.name}</span>
             <span className="tabular text-xs text-subtle">
-              {[m.status === "down" && "Down", uptimeText(m), m.latency_ms !== null && `${m.latency_ms}ms`].filter(Boolean).join(" · ")}
+              {notCheckedSince(m) ?? [m.status === "down" && "Down", uptimeText(m), m.latency_ms !== null && `${m.latency_ms}ms`].filter(Boolean).join(" · ")}
             </span>
           </button>
         ))}

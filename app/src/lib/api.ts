@@ -473,6 +473,8 @@ export interface Monitor {
   status: "up" | "down" | "unknown";
   latency_ms: number | null;
   last_checked_at: string | null;
+  /** The last check is a while ago, so the status is how it was then. Left out by an older server. */
+  stale?: boolean;
   uptime_24h: number | null;
   /** How much of the last 24 hours it was watched. Checks only run while FundaOS does. Older servers leave it out. */
   watched_24h_minutes?: number;
