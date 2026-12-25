@@ -29,7 +29,8 @@ def _is_recent(at: str | None) -> bool:
 
 async def find(db: AsyncSession, user: User, email_id: str) -> Email | None:
     """The stored email, or one of an investor's from the mailbox, kept with the mail that is done. FYI and done, it is
-    in no lane, and in none of the counts of leads, bugs and mail that waits."""
+    in no lane, and in none of the counts of leads, bugs and mail that waits. When a sync that is still catching up gets to
+    it, it goes where it would have gone without being opened, see inbox.only_opened."""
     if e := await inbox.stored(db, user, email_id):
         return e
     letters = _letters(user)
@@ -44,6 +45,8 @@ async def find(db: AsyncSession, user: User, email_id: str) -> Email | None:
         r = await gmail.fetch(user.id, email_id)
         if r is None:
             return None
+        if e := await inbox.stored(db, user, email_id):  # a sync brought it meanwhile
+            return e
         taken = await db.get(Email, email_id)  # another founder reads the same mailbox
         e = inbox.as_stored(user, r, inbox.own_id(user, email_id) if taken else email_id, status="archived", lane="fyi")
         db.add(e)

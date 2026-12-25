@@ -3,6 +3,7 @@
 import asyncio
 import dataclasses
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete, select, update
@@ -66,7 +67,7 @@ async def letter(at, monkeypatch, found=True):
 
     monkeypatch.setattr(gmail, "fetch", fetch)
     monkeypatch.setattr(inbox, "sync", sync)
-    uid = f"raiser-{id(asked)}"
+    uid = f"raiser-{uuid4().hex}"
     async with SessionLocal() as db:
         last = {"id": f"old-{uid}", "at": at.isoformat()}
         db.add(User(id=uid, investor_emails=[], github_repos=[], fundraise={"found": {"investors": [{"email": "grace@angel.co", "last": last}, {"email": "by@hand.co", "last": None}]}}))
@@ -122,22 +123,101 @@ async def test_two_founders_of_one_mailbox_each_open_their_own_copy(client, monk
         assert (await older_mail.find(db, me, email_id)).id == (await inbox.stored(db, me, mine.id)).id == mine.id and asked == [email_id]
 
 
-async def test_catching_up_leaves_what_was_opened_alone_and_opening_leaves_what_was_sorted_alone(client, monkeypatch):
-    at = datetime.now(timezone.utc) - timedelta(days=45)
-    uid, email_id, asked = await letter(at, monkeypatch)
-    raw = await gmail.fetch(uid, email_id)
-    other = gmail.RawEmail(f"{email_id}-b", "t2", "<n@x>", "Omar", "omar@fund.vc", None, "Can we talk?", "", "Can we talk about the round this week?", at, [])
+@pytest.fixture
+def catching_up(monkeypatch):
+    """A founder whose raise links to an email from 45 days ago, which the next sync still has to get to."""
 
-    async def list_recent(*_, known=(), **__):
-        return gmail.Batch(r for r in (raw, other) if not gmail.is_known(r.id, known))
+    async def make():
+        at = datetime.now(timezone.utc) - timedelta(days=45)
+        uid, email_id, _ = await letter(at, monkeypatch)
+        raw = await gmail.fetch(uid, email_id)
+        other = gmail.RawEmail(f"{email_id}-b", "t2", "<n@x>", "Omar", "omar@fund.vc", None, "Can we talk?", "", "Can we talk about the round this week?", at, [])
+        listed = []
 
-    monkeypatch.setattr(gmail, "list_recent", list_recent)
+        async def list_recent(*_, known=(), **__):
+            listed.append(gmail.Batch(r for r in (raw, other) if not gmail.is_known(r.id, known)))
+            return listed[-1]
+
+        monkeypatch.setattr(gmail, "list_recent", list_recent)
+        return uid, email_id, other.id, listed
+
+    return make
+
+
+async def opened_and_then(uid, email_id, do=None, times=1):
+    """The founder opens the email, does something, and the sync gets to it."""
     async with SessionLocal() as db:
         me = await db.get(User, uid)
-        assert (await older_mail.find(db, me, email_id)).status == "archived"
-        assert await inbox._sync(db, me) == 1  # only the other one is new
-        opened, late = await inbox.stored(db, me, email_id), await inbox.stored(db, me, other.id)
-        assert (opened.status, opened.lane) == ("archived", "fyi")
-        assert (late.status, late.lane) == ("new", "reply")
-        me.fundraise = {"found": {"investors": [{"email": "omar@fund.vc", "last": {"id": other.id, "at": at.isoformat()}}]}}
-        assert (await older_mail.find(db, me, other.id)).status == "new"
+        e = await older_mail.find(db, me, email_id)
+        assert (e.status, e.lane) == ("archived", "fyi")
+        if do:
+            await do(db, me, e)
+        added = [await inbox._sync(db, me) for _ in range(times)]
+        await db.refresh(e)
+        return e, added
+
+
+async def test_opening_an_email_never_hides_it_from_the_sync(client, catching_up):
+    uid, email_id, other, listed = await catching_up()
+    e, added = await opened_and_then(uid, email_id, times=2)
+    assert (e.status, e.lane, e.reason) == ("new", "reply", "A person wrote to you")
+    async with SessionLocal() as db:
+        me = await db.get(User, uid)
+        late = await inbox.stored(db, me, other)
+        assert (late.status, late.lane) == ("new", "reply")  # just like the one that wasn't opened
+        me.fundraise = {"found": {"investors": [{"email": "omar@fund.vc", "last": {"id": other, "at": late.received_at.isoformat()}}]}}
+        assert (await older_mail.find(db, me, other)).status == "new"
+    # It was here already, so it isn't counted as new, and it's fetched once.
+    assert added == [1, 0] and [len(b) for b in listed] == [2, 0]
+
+
+async def test_a_reply_that_was_started_comes_along(client, catching_up):
+    uid, email_id, *_ = await catching_up()
+
+    async def write(db, me, e):
+        e.draft = "Thanks Grace"
+        await db.commit()
+
+    e, _ = await opened_and_then(uid, email_id, write)
+    assert (e.status, e.lane, e.draft) == ("drafted", "reply", "Thanks Grace")
+
+
+async def test_what_the_founder_settled_stays_settled(client, catching_up, monkeypatch):
+    async def by_hand(db, me, e):  # back to the inbox, and then done
+        e.done_at = datetime.now(timezone.utc)
+        await db.commit()
+
+    async def answer(db, me, e):
+        await inbox.send(db, me, e, "Thanks Grace")
+
+    async def answer_the_next(db, me, e):
+        later = Email(id=f"{e.id}-next", user_id=me.id, thread_id=e.thread_id, from_email=e.from_email, received_at=e.received_at + timedelta(days=1), status="new", lane="reply", draft_sources=[])
+        db.add(later)
+        await db.commit()
+        await inbox.send(db, me, later, "Thanks Grace")
+
+    async def answered_before(db, me, e):
+        db.add(Email(id=f"{e.id}-next", user_id=me.id, thread_id=e.thread_id, from_email=e.from_email, received_at=e.received_at + timedelta(days=1), status="sent", draft="Hi", lane="reply", draft_sources=[]))
+        await db.commit()
+
+    for do, status in ((by_hand, "archived"), (answer, "sent"), (answer_the_next, "archived"), (answered_before, "archived")):
+        uid, email_id, *_ = await catching_up()
+        e, _ = await opened_and_then(uid, email_id, do, times=2)
+        assert e.status == status, do.__name__
+
+
+async def test_a_sync_that_brings_it_while_it_is_opened_leaves_one(client, monkeypatch):
+    at = datetime.now(timezone.utc) - timedelta(days=90)
+    uid, email_id, _ = await letter(at, monkeypatch)
+    real = gmail.fetch
+
+    async def slow(user_id, i):
+        async with SessionLocal() as db:
+            db.add(Email(id=i, user_id=uid, received_at=at, status="new", lane="reply", draft_sources=[]))
+            await db.commit()
+        return await real(user_id, i)
+
+    monkeypatch.setattr(gmail, "fetch", slow)
+    async with SessionLocal() as db:
+        assert (await older_mail.find(db, await db.get(User, uid), email_id)).status == "new"
+        assert len((await db.execute(select(Email).where(Email.user_id == uid))).scalars().all()) == 1
