@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..agent import llm
@@ -176,12 +176,23 @@ class Panel(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
 
 
+# A card's place and size: lowest and highest, in columns and rows.
+LIMITS = {"x": (0, 11), "y": (0, 1000), "w": (1, 12), "h": (1, 40)}
+
+
 class LayoutItem(BaseModel):
     i: str = Field(min_length=1, max_length=64)
-    x: int = Field(ge=0, le=24)
-    y: int = Field(ge=0, le=1000)
-    w: int = Field(ge=1, le=12)
-    h: int = Field(ge=1, le=40)
+    x: int
+    y: int
+    w: int
+    h: int
+
+    @field_validator("x", "y", "w", "h")
+    @classmethod
+    def within(cls, value: int, info: ValidationInfo) -> int:
+        """A card that is too big is made to fit. Refusing the board would lose what was typed in every other card."""
+        low, high = LIMITS[info.field_name or ""]
+        return max(low, min(high, value))
 
 
 class BoardContent(BaseModel):

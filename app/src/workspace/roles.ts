@@ -18,7 +18,7 @@ export const ROLES: RoleDef[] = [
   {
     id: "engineer",
     name: "Founding engineer",
-    blurb: "Open issues, AI tokens left, what shipped and what is down.",
+    blurb: "Open issues, what shipped, what is down and a terminal.",
     questions: ["What are the most recent issues?", "What did we ship this week?", "Did anything go down in the last 7 days?", "Which bugs are customers waiting on?"],
   },
   {

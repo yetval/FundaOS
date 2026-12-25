@@ -16,11 +16,12 @@ import { say } from "../lib/say";
 import { cn, modKey } from "../lib/utils";
 import CardGallery, { GALLERY_HEIGHT } from "../workspace/CardGallery";
 import CardMenu from "../workspace/CardMenu";
-import { canMove, moved, nextStop, readingOrder, stretched, tidied, whole, without, type Direction } from "../workspace/arrange";
+import { canMove, MAX_ROWS, moved, nextStop, readingOrder, risen, stretched, tidied, without, type Direction } from "../workspace/arrange";
 import { CardKind, OnBoard } from "../workspace/onBoard";
 import * as history from "../workspace/history";
 import { tintOf, titleHidden, WIDTHS } from "../workspace/look";
 import { GAP, ROW, useArranging } from "../workspace/useArranging";
+import { lowest, usual } from "../workspace/sizes";
 import { useMoreBelow } from "../workspace/useMoreBelow";
 import { BoardBar, NewBoard } from "../workspace/BoardBar";
 import {
@@ -327,7 +328,7 @@ export default function Home() {
   }, [board]);
 
   const minOf = useCallback((id: string) => PANEL_BY_TYPE[board.panels.find((p) => p.id === id)?.type ?? ""]?.minW ?? 2, [board.panels]);
-  const lowOf = useCallback((id: string) => PANEL_BY_TYPE[board.panels.find((p) => p.id === id)?.type ?? ""]?.minH ?? 2, [board.panels]);
+  const lowOf = useCallback((id: string, w: number) => lowest(board.panels.find((p) => p.id === id)?.type ?? "", w), [board.panels]);
   const gallery = useRef<HTMLElement>(null);
   const hand = useArranging({ board: containerRef, layout: board.layout, min: minOf, low: lowOf, onDrop: (def, id, at) => add(def, id, at) });
   const { carried } = hand;
@@ -338,7 +339,7 @@ export default function Home() {
         // The line between two cards is the left one's right edge, and the last card in a row has the one before it.
         const side = l.x + l.w < GRID_COLS || l.x === 0 ? "e" : "w";
         const fresh = l.i === carried?.id;
-        return { ...l, minW: fresh ? 1 : minOf(l.i), minH: fresh ? 1 : lowOf(l.i), resizeHandles: [side, "s", `s${side}`] as ResizeHandleAxis[] };
+        return { ...l, minW: fresh ? 1 : minOf(l.i), minH: fresh ? 1 : lowOf(l.i, l.w), maxH: MAX_ROWS, resizeHandles: [side, "s", `s${side}`] as ResizeHandleAxis[] };
       }),
     [board.layout, carried?.layout, carried?.id, minOf, lowOf],
   );
@@ -381,7 +382,7 @@ export default function Home() {
     update((d) =>
       changeBoard(d, d.active, (b) => {
         const next = duplicatePanel(b, panel.id, id);
-        return next === b ? b : { ...next, layout: whole(next.layout, (i) => (i === id ? minOf(panel.id) : minOf(i))) };
+        return next === b ? b : { ...next, layout: risen(next.layout) };
       }),
     );
     showPanel(id, panel.type);
@@ -422,7 +423,7 @@ export default function Home() {
     });
   const widen = (id: string, w: number) => size(id, (c) => ({ w, h: c.h }));
   const shift = (id: string, to: Direction) => {
-    const done = canMove(board.layout, id, to, minOf) && arrange((l) => whole(moved(l, id, to, minOf), minOf, id));
+    const done = canMove(board.layout, id, to) && arrange((l) => moved(l, id, to));
     say(done ? `Moved ${to}` : `Can't move ${to}`);
   };
 
@@ -444,8 +445,9 @@ export default function Home() {
     }, 0);
   }
 
-  const tidy = () => arrange((l) => tidied(l, minOf));
-  const untidy = useMemo(() => !sameLayout(tidied(board.layout, minOf), board.layout), [board.layout, minOf]);
+  const usualOf = useCallback((id: string, w: number) => usual(board.panels.find((p) => p.id === id)?.type ?? "", w), [board.panels]);
+  const tidy = () => arrange((l) => tidied(l, minOf, lowOf, usualOf));
+  const untidy = useMemo(() => customizing && !sameLayout(tidied(board.layout, minOf, lowOf, usualOf), board.layout), [customizing, board.layout, minOf, lowOf, usualOf]);
 
   /** The keys for the card that has the focus, while customizing. */
   function onCardKey(e: React.KeyboardEvent, p: WorkspacePanel) {
@@ -466,7 +468,7 @@ export default function Home() {
       const sideways = to === "left" || to === "right";
       if (!e.shiftKey) shift(p.id, to);
       else {
-        size(p.id, (c) => (sideways ? { w: nextStop(c.w, by, minOf(p.id)), h: c.h } : { w: c.w, h: Math.max(lowOf(p.id), c.h + by) }));
+        size(p.id, (c) => (sideways ? { w: nextStop(c.w, by, minOf(p.id)), h: c.h } : { w: c.w, h: Math.min(MAX_ROWS, Math.max(lowOf(p.id, c.w), c.h + by)) }));
         const w = activeBoard(docRef.current).layout.find((l) => l.i === p.id)?.w;
         say(sideways ? (WIDTHS.find((s) => s.w === w)?.name ?? "") : by > 0 ? "Taller" : "Shorter");
       }
@@ -503,14 +505,14 @@ export default function Home() {
             const since = steps.current.past.find((s) => s.boardId === before.id && s.at > at && s.offer !== offer);
             if (!since || sameLayout(since.before.layout, b.layout)) return putBackPanels(b, before, panels);
             const next = insertPanel(b, before, panels[0]);
-            return { ...next, layout: whole(next.layout, (i) => PANEL_BY_TYPE[next.panels.find((p) => p.id === i)?.type ?? ""]?.minW ?? 2) };
+            return { ...next, layout: risen(next.layout) };
           }),
       },
       forget,
       undo.LONG_UNDO_MS,
     );
     note([], offer);
-    update((d) => changeBoard(d, before.id, (b) => ({ ...removePanel(b, panel.id), layout: without(b.layout, panel.id, minOf) })));
+    update((d) => changeBoard(d, before.id, (b) => ({ ...removePanel(b, panel.id), layout: without(b.layout, panel.id, minOf, lowOf) })));
   }
 
   function startOver() {
@@ -680,7 +682,7 @@ export default function Home() {
               <Button variant="ghost" onClick={() => step("future")} disabled={!can.redo} aria-label="Redo" title={`Redo (⇧${modKey}Z)`} className="mr-2 px-2">
                 <Redo2 className="h-4 w-4" />
               </Button>
-              <Button variant="ghost" onClick={tidy} disabled={!untidy} title="Close the gaps">
+              <Button variant="ghost" onClick={tidy} disabled={!untidy} title="Close the gaps, and give tall cards their usual height">
                 Tidy up
               </Button>
               <Button variant="ghost" onClick={startOver} title="Back to the suggested cards">
@@ -767,7 +769,7 @@ export default function Home() {
                   width={board.layout.find((l) => l.i === p.id)?.w ?? 4}
                   customizing={customizing}
                   onWidth={(w) => widen(p.id, w)}
-                  canMove={(to) => canMove(board.layout, p.id, to, minOf)}
+                  canMove={(to) => canMove(board.layout, p.id, to)}
                   onMove={(to) => shift(p.id, to)}
                   onLook={() => note()}
                   sizing={hand.sizing?.id === p.id ? hand.sizing.w : undefined}

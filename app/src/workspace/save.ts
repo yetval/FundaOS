@@ -33,8 +33,8 @@ export interface Handlers {
 
 const newRev = () => Math.random().toString(36).slice(2, 12);
 
-/** `place` names the server and account that requests go to right now. */
-export function createSaver(put: (ws: Workspace, known?: (string | null)[]) => Promise<{ workspace: Workspace }>, store: Store, place: () => string = () => "") {
+/** `place` names the server and account that requests go to right now. `mend` puts right a copy the server would refuse. */
+export function createSaver(put: (ws: Workspace, known?: (string | null)[]) => Promise<{ workspace: Workspace }>, store: Store, place: () => string = () => "", mend: (ws: Workspace) => Workspace = (ws) => ws) {
   let unsaved: Unsaved | null = null;
   let known: (string | null)[] = [];
   let knownFor = "";
@@ -61,7 +61,8 @@ export function createSaver(put: (ws: Workspace, known?: (string | null)[]) => P
 
   function stored(user: string): Unsaved | null {
     try {
-      return JSON.parse(store.getItem(keyOf(place(), user)) ?? "null") as Unsaved | null;
+      const kept = JSON.parse(store.getItem(keyOf(place(), user)) ?? "null") as Unsaved | null;
+      return kept && { ...kept, ws: mend(kept.ws) };
     } catch {
       return null;
     }
