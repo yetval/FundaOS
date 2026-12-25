@@ -85,6 +85,12 @@
     border-radius: 6px;
   }
 
+  /* Where a screen starts. It takes the focus for Tab and for a screen reader, and there is nothing to press. */
+  main:focus-visible,
+  main h1:focus-visible {
+    outline: none;
+  }
+
   /* A field sits inside its own box, so its ring hugs the edge. Bare fields draw their ring on the box around them. */
   input:focus-visible,
   textarea:focus-visible,

@@ -23,6 +23,8 @@ export interface Page {
   twin: (el: Element) => Element | null;
   /** The outermost part to look in. */
   isEdge: (part: Element) => boolean;
+  /** Where the screen starts, when this part is or holds the screen. It goes before the top bar and any button. */
+  start?: (part: Element) => Element | null;
 }
 
 export function whereNext(el: Element, page: Page): Element | null {
@@ -38,11 +40,11 @@ export function whereNext(el: Element, page: Page): Element | null {
     if (twin) return twin;
   }
   for (const side of [spot.next, spot.prev]) {
-    const stop = side?.isConnected && page.stops(side)[0];
+    const stop = side?.isConnected && (page.start?.(side) ?? page.stops(side)[0]);
     if (stop) return stop;
   }
   for (let part: Element | null = spot.parent; part; part = part.parentElement) {
-    const stop = part.isConnected && page.stops(part)[0];
+    const stop = part.isConnected && ((!page.isEdge(part) && page.start?.(part)) || page.stops(part)[0]);
     if (stop) return stop;
     if (page.isEdge(part)) return null;
   }
@@ -66,6 +68,24 @@ function twin(el: Element): Element | null {
   const label = el.getAttribute("aria-label");
   const same = label ? [...document.querySelectorAll(`main ${el.localName}[aria-label="${CSS.escape(label)}"]`)] : [];
   return same.length === 1 ? same[0] : null;
+}
+
+/** The title of the screen on show. A screen reader starts there, and Tab goes on from it. It gets no ring. */
+export function screenStart(): HTMLElement | null {
+  const el = document.querySelector<HTMLElement>("main h1") ?? document.querySelector<HTMLElement>("main");
+  if (el && !el.hasAttribute("tabindex")) el.tabIndex = -1;
+  return el;
+}
+
+/*
+ * A shortcut or ⌘K leads to another screen, and the focus has to come along. Otherwise it stays on what was pressed
+ * before that, with a ring around the wrong place in the top bar.
+ */
+let arriving = false;
+export const comingTo = (to: string, from: string) => void (arriving = to.split("?")[0] !== from);
+export function arrived() {
+  if (arriving) screenStart()?.focus({ preventScroll: true });
+  arriving = false;
 }
 
 const KEPT = 12;
@@ -113,7 +133,7 @@ export function keepFocus() {
     if (!lost || lost.isConnected || byPointer || !isFree()) return;
     window.setTimeout(() => {
       if (last !== lost || !isFree()) return;
-      const to = whereNext(lost, { history, spots, stops, twin, opens: (p) => p.matches(OPENS) || Boolean(p.firstElementChild?.matches("form")), isEdge: (p) => p.matches(EDGE) });
+      const to = whereNext(lost, { history, spots, stops, twin, opens: (p) => p.matches(OPENS) || Boolean(p.firstElementChild?.matches("form")), isEdge: (p) => p.matches(EDGE), start: (p) => (p.matches("main") || p.querySelector("main") ? screenStart() : null) });
       (to as HTMLElement | null)?.focus();
     }, WAIT_MS);
   }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });

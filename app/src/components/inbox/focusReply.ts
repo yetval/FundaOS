@@ -8,5 +8,5 @@ export function focusReply(): boolean {
   return true;
 }
 
-/** Nothing holds the focus, so moving it takes the founder away from nothing. */
-export const focusIsFree = () => !document.activeElement || document.activeElement === document.body;
+/** Nothing holds the focus but the page or its title, so moving it takes the founder away from nothing. */
+export const focusIsFree = () => !document.activeElement || document.activeElement === document.body || document.activeElement.matches("main h1");

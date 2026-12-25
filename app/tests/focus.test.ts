@@ -13,7 +13,7 @@ class Part {
     for (const k of kids) k.parentElement = this;
   }
   get isConnected(): boolean {
-    return this.name === "main" || Boolean(this.parentElement?.isConnected);
+    return this.name === "main" || this.name === "window" || Boolean(this.parentElement?.isConnected);
   }
   contains(o: Part): boolean {
     return o === this || this.kids.some((k) => k.contains(o));
@@ -35,6 +35,7 @@ function page(history: Part[], opens: Part[] = [], twins: [Part, Part][] = []) {
     opens: (x) => opens.includes(part(x)),
     twin: (x) => (twins.filter(([a]) => a === part(x)).map(([, b]) => el(b))[0] ?? null),
     isEdge: (x) => part(x).name === "main",
+    start: (x) => el(part(x).all().find((q) => q !== part(x) && q.name === "title")!) ?? null,
   };
   const take = (gone: Part) => {
     const parent = gone.parentElement!;
@@ -95,4 +96,22 @@ test("with nothing left to go to, the focus is left alone", () => {
   const { take, next } = page([only]);
   take(only);
   assert.equal(next(only), null);
+});
+
+test("a window over the page that closes leads to the screen's title, and never to the top bar", () => {
+  const field = button("ask or jump");
+  const bar = new Part("bar", false, [field]);
+  new Part("window", false, [new Part("header", false, [button("logo"), button("inbox")]), new Part("main", false, [new Part("title"), button("add card")]), bar]);
+  const { take, next } = page([field], [bar]);
+  take(bar);
+  assert.equal(next(field), "title");
+});
+
+test("it still goes back to what opened it when that is there", () => {
+  const [field, reply] = [button("ask or jump"), button("reply")];
+  const bar = new Part("bar", false, [field]);
+  new Part("window", false, [new Part("header", false, [button("logo")]), new Part("main", false, [new Part("title"), reply]), bar]);
+  const { take, next } = page([reply, field], [bar]);
+  take(bar);
+  assert.equal(next(field), "reply");
 });

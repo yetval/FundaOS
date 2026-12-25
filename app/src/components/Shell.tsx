@@ -5,6 +5,7 @@ import { api, type Monitor, type Role } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { loadInbox, retryDrafts, useInbox } from "../lib/inbox";
+import { arrived, comingTo } from "../lib/focus";
 import { keep, returnTo, startAt } from "../lib/kept";
 import { useAsync } from "../lib/useAsync";
 import { holds, navFor, PAGES, shortcutTarget } from "../lib/nav";
@@ -90,11 +91,12 @@ export default function Shell({ children }: { children: ReactNode }) {
       e.preventDefault();
       setCommandOpen(false);
       setChatOpen(false);
+      comingTo(to, location.pathname);
       navigate(to);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [commandOpen, setCommandOpen, setChatOpen, navigate, role]);
+  }, [commandOpen, setCommandOpen, setChatOpen, navigate, role, location.pathname]);
 
   const outage = down.length > 0;
 
@@ -110,6 +112,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const page = PAGES.find((p) => p.to === location.pathname)?.label ?? (location.pathname === "/settings" ? "Settings" : "");
     document.title = page ? `${page} · FundaOS` : "FundaOS";
+    arrived();
   }, [location.pathname, role]);
 
   // On Windows and Linux the arrow keys change a closed list at once. The view follows on Enter or on leaving it.

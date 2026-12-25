@@ -6,6 +6,7 @@ import type { Role } from "../lib/api";
 import { useApp } from "../lib/app";
 import { matches, order, start } from "../lib/commands";
 import { useDialogFocus } from "../lib/dialog";
+import { comingTo } from "../lib/focus";
 import { useInbox } from "../lib/inbox";
 import { canLookUp } from "../lib/lookup";
 import { holds, navFor, type Page, PAGES } from "../lib/nav";
@@ -121,6 +122,7 @@ export default function CommandBar() {
       void switchRole(opt.role).then(
         () => {
           setCommandOpen(false);
+          comingTo("/", pathname);
           navigate("/");
         },
         (e: Error) => setProblem(e.message),
@@ -130,7 +132,10 @@ export default function CommandBar() {
     setCommandOpen(false);
     if (opt.kind === "ask") void ask(opt.label);
     else if (opt.kind === "action" && opt.run) opt.run();
-    else if (opt.to) navigate(opt.to);
+    else if (opt.to) {
+      comingTo(opt.to, pathname);
+      navigate(opt.to);
+    }
   }
 
   function onKey(e: React.KeyboardEvent) {
