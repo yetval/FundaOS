@@ -19,8 +19,12 @@ import { roleOf, ROLES } from "../workspace/roles";
 
 const ALL = ["You", "Money", "Business", "Apps", "Link", "AI models", "Website", "Investors"] as const;
 type Step = (typeof ALL)[number];
-/** A new company sees its runway from two numbers first, then links apps. The other steps wait in Settings and on the screens that need them. */
-const FIRST: readonly Step[] = ["You", "Money", "Business", "Apps", "Link"];
+/**
+ * What a new company is asked. The kind of business comes before the first "Finish later", because it picks the CEO's cards.
+ * The other two roles have cards of their own, so they aren't asked. The rest waits in Settings and on the screens that need it.
+ */
+const FIRST: readonly Step[] = ["You", "Business", "Money", "Apps", "Link"];
+const firstFor = (role: Role | null): readonly Step[] => (role === null || role === "ceo" ? FIRST : FIRST.filter((s) => s !== "Business"));
 /** These have forms of their own, where Enter saves. */
 const OWN_FORMS: Step[] = ["Apps", "Link", "AI models"];
 
@@ -54,11 +58,11 @@ export default function Onboarding() {
   const demo = Boolean(me?.server?.demo_mode);
   const navigate = useNavigate();
   const [again] = useState(Boolean(me?.onboarded)); // finishing the first run must not turn it into the longer one
-  const steps: readonly Step[] = again ? ALL : FIRST;
   const [step, setStep] = useState(0);
   const [name, setName] = useState(me?.name === "Founder" ? "" : me?.name || "");
   const [company, setCompany] = useState(me?.company_name || "");
   const [role, setRole] = useState<Role | null>(again ? roleOf(me) : (me?.role ?? null));
+  const steps = again ? ALL : firstFor(role);
   const [business, setBusiness] = useState<BusinessType | null>(me?.business_type ?? null);
   const [picked, setPicked] = useState<string[]>(me?.selected_apps ?? []);
   const [siteUrl, setSiteUrl] = useState("");
@@ -162,7 +166,9 @@ export default function Onboarding() {
     setStep((s) => Math.max(0, s - 1));
   }
 
-  const next = last ? "done" : step + 1;
+  const nothingToLink = at === "Apps" && apps.data !== null && !picked.length && !apps.data?.apps.some((a) => a.state !== "off");
+  // Without an app there is nothing to link.
+  const next = last || (nothingToLink && steps[step + 2] === undefined) ? "done" : nothingToLink ? step + 2 : step + 1;
 
   return (
     <div className="flex h-full bg-base px-6">
@@ -255,7 +261,12 @@ export default function Onboarding() {
                     Skip any you want. Keys are {usingLocal() ? "kept on this computer" : "kept on your server"}.
                   </p>
                 )}
-                {apps.data ? (
+                {apps.data && !picked.length && !apps.data.apps.some((a) => a.state !== "off") ? (
+                  <div className="space-y-3">
+                    <p className="text-sm text-muted">No apps picked yet. Gmail does the most: it shows who needs you today.</p>
+                    <Button onClick={() => { setError(null); setStep(steps.indexOf("Apps")); }}>Pick your apps</Button>
+                  </div>
+                ) : apps.data ? (
                   <LinkApps
                     data={apps.data}
                     ids={apps.data.apps.filter((a) => a.state !== "off" || picked.includes(a.id)).map((a) => a.id)}
@@ -308,13 +319,13 @@ export default function Onboarding() {
           <Button variant="ghost" className="-ml-3 mr-auto" onClick={back} disabled={step === 0 || busy}>
             Back
           </Button>
-          {!again && step > 0 && !last && (
+          {!again && step > 0 && next !== "done" && (
             <Button variant="ghost" onClick={() => void go("done")} disabled={busy}>
               Finish later
             </Button>
           )}
           <Button ref={forward} variant="primary" onClick={() => void go(next)} loading={busy}>
-            {last ? (again ? "Done" : "Open FundaOS") : "Next"} <ArrowRight className="h-4 w-4" />
+            {next === "done" ? (again ? "Done" : "Open FundaOS") : "Next"} <ArrowRight className="h-4 w-4" />
           </Button>
         </div>
       </div>

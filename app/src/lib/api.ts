@@ -707,7 +707,8 @@ export const api = {
   changeRaise: (patch: { round?: Round | null; target?: number | null }) => request<Raise>("PATCH", "/raise", patch),
   changeInvestor: (patch: { email: string; name?: string; firm?: string; stage?: Stage; amount?: number | null; hidden?: boolean }) =>
     request<Raise>("PUT", "/raise/investors", patch),
-  issues: () => request<Issues>("GET", "/issues"),
+  /** Without `github` only what this server knows itself, and `github` in the answer is empty. */
+  issues: (github = true) => request<Issues>("GET", github ? "/issues" : "/issues?ask_github=false"),
   /** What the people with open mail pay. An older server doesn't know. */
   waitingCustomers: () =>
     request<{ customers: Record<string, unknown>[]; checked: boolean }>("GET", "/customers/waiting").catch((e: unknown) => {

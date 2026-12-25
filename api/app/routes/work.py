@@ -21,8 +21,10 @@ _BUG = re.compile(r"\bbugs?\b|broken|crash|error|fail(?:s|ed|ing)?\b|timing out|
 
 
 @router.get("/issues")
-async def issues(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    """What is wrong right now, wherever it was noticed: sites that are down, customers' reports, GitHub."""
+async def issues(ask_github: bool = True, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """What is wrong right now, wherever it was noticed: sites that are down, customers' reports, GitHub.
+
+    When mail comes in the app asks again without GitHub, and keeps the issues it has."""
     down = (
         await db.execute(
             select(Incident, Monitor.name)
@@ -39,9 +41,10 @@ async def issues(user: User = Depends(current_user), db: AsyncSession = Depends(
             .limit(100)
         )
     ).scalars()
-    error = None
+    error, rows, connected = None, [], False
     try:
-        rows, connected = await github.open_issues(user.id, list(user.github_repos or [])), True
+        if ask_github:
+            rows, connected = await github.open_issues(user.id, list(user.github_repos or [])), True
     except NotConnected:
         rows, connected = [], False
     except ProviderError as exc:

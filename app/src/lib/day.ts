@@ -265,7 +265,11 @@ export function headline(open: number, written: number, brief: Pick<Brief, "head
   // An older server or brief doesn't say what it checked. Its own first line does.
   if (!brief.checked) return written > 0 ? "That's everything for today" : brief.headline.replace(/\.$/, "");
   if (brief.checked.length === 0) return "Nothing is linked yet";
-  if (brief.missing?.includes("gmail")) return `Nothing urgent in your ${list(brief.checked)}. Email isn't linked`;
+  if (brief.missing?.includes("gmail")) {
+    // The runway is all that was looked at, and the card beside it shows that.
+    const looked = brief.checked.filter((c) => c !== "cash");
+    return looked.length ? `Nothing urgent in your ${list(looked)}. Email isn't linked yet` : "Email isn't linked yet";
+  }
   if (waiting > 0) return `Nothing urgent. ${waiting} ${waiting === 1 ? "person is" : "people are"} waiting on a reply`;
   return written > 0 ? "That's everything for today" : "Nothing needs you right now";
 }

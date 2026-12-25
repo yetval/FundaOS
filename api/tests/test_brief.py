@@ -131,7 +131,7 @@ async def test_nothing_connected_says_what_to_connect_and_costs_no_ai(founder, r
     monkeypatch.setattr(llm, "parse", fail)
     b = await brief.today(db, user, 0)
     assert "urgent" not in b.headline.lower() and b.written_by == "rules"
-    assert [i["ref_id"] for i in b.items] == ["stripe", "gmail", "calendar", "company", "github"]
+    assert [i["ref_id"] for i in b.items] == ["gmail", "calendar", "stripe", "company", "github"]
     # Once one of them is there, the brief stops asking for it.
     user.cash_on_hand, user.monthly_expenses = 1_000_000, 20_000
     await db.commit()

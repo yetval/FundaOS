@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { setDevToken } from "../lib/auth";
 import { type LocalMode, localServer, openForSignIn, openLocal, openRemote } from "../lib/server";
 import { useSignInWait } from "../lib/signin";
-import { cn, openExternal } from "../lib/utils";
+import { openExternal } from "../lib/utils";
 
 const WIDE = "h-10 w-full";
 
@@ -86,11 +86,13 @@ export default function Welcome({ onReady }: { onReady: () => void }) {
               </button>
             </div>
           ) : (
-            // The one that works leads. Google needs FundaOS to be registered with it first.
-            <div className={cn("grid gap-2.5", !ready && "[&>:first-child]:order-2")}>
-              <Button variant={ready ? "primary" : "secondary"} className={WIDE} loading={starting === "google"} disabled={busy} onClick={() => void google()}>
-                {starting !== "google" && <img src="/google-g.svg" alt="" className="h-4 w-4" />} Continue with Google
-              </Button>
+            <div className="grid gap-2.5">
+              {/* Google needs FundaOS to be registered with it first. Without that the button could only fail. */}
+              {ready && (
+                <Button variant="primary" className={WIDE} loading={starting === "google"} disabled={busy} onClick={() => void google()}>
+                  {starting !== "google" && <img src="/google-g.svg" alt="" className="h-4 w-4" />} Continue with Google
+                </Button>
+              )}
               <Button variant={ready ? "secondary" : "primary"} className={WIDE} loading={starting === "company"} disabled={busy} onClick={() => void choose("company")}>
                 Continue without an account
               </Button>

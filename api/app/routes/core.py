@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..agent import llm
@@ -176,12 +176,23 @@ class Panel(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
 
 
+# A card's place and size: lowest and highest, in columns and rows.
+LIMITS = {"x": (0, 11), "y": (0, 1000), "w": (1, 12), "h": (1, 40)}
+
+
 class LayoutItem(BaseModel):
     i: str = Field(min_length=1, max_length=64)
-    x: int = Field(ge=0, le=24)
-    y: int = Field(ge=0, le=1000)
-    w: int = Field(ge=1, le=12)
-    h: int = Field(ge=1, le=40)
+    x: int
+    y: int
+    w: int
+    h: int
+
+    @field_validator("x", "y", "w", "h")
+    @classmethod
+    def within(cls, value: int, info: ValidationInfo) -> int:
+        """A card that is too big is made to fit. Refusing the board would lose what was typed in every other card."""
+        low, high = LIMITS[info.field_name or ""]
+        return max(low, min(high, value))
 
 
 class BoardContent(BaseModel):
@@ -224,9 +235,9 @@ async def save_workspace(ws: Workspace, user: User = Depends(current_user), db: 
         if _chars(p.config) > MAX_PANEL_CONFIG_CHARS:
             raise HTTPException(status_code=422, detail=f'The card "{p.title or p.type}" is too long to save. Shorten it.')
     if ws.role and ws.role != (user.role or "ceo"):
-        raise HTTPException(status_code=409, detail="Another view is open now, so these boards weren't saved. Reload the app.")
+        raise HTTPException(status_code=409, detail="Another view was opened in another window, so this change isn't saved yet.")
     if ws.known and (user.workspace or {}).get("rev") not in ws.known:
-        raise HTTPException(status_code=409, detail="These boards were changed in another window, so this change wasn't saved. Reload to see them.")
+        raise HTTPException(status_code=409, detail="These boards were changed in another window, so this change isn't saved yet.")
     data = ws.model_dump(exclude={"role", "known"})
     for board in (data, *data["boards"]):
         known = {p["id"] for p in board["panels"]}

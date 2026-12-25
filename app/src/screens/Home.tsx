@@ -8,8 +8,9 @@ import Boundary from "../components/Boundary";
 import { PageBar } from "../components/page";
 import { Button, cardTitle, ErrorNote, IconButton, pickClass } from "../components/ui";
 import UndoToast from "../components/UndoToast";
-import { api, isOffline, type BusinessType, type WorkspacePanel } from "../lib/api";
+import { api, ApiError, isOffline, type BusinessType, type WorkspacePanel } from "../lib/api";
 import { useApp } from "../lib/app";
+import { useToday } from "../lib/fresh";
 import { isTyping, useKeys } from "../lib/keys";
 import { useReconnect } from "../lib/online";
 import { isShortcut } from "../lib/access";
@@ -17,11 +18,15 @@ import { say } from "../lib/say";
 import { cn, modKey } from "../lib/utils";
 import CardGallery, { GALLERY_HEIGHT } from "../workspace/CardGallery";
 import CardMenu from "../workspace/CardMenu";
-import { canMove, moved, nextStop, readingOrder, stretched, tidied, whole, without, type Direction } from "../workspace/arrange";
+import { canMove, MAX_ROWS, moved, nextStop, readingOrder, risen, stretched, tidied, without, type Direction } from "../workspace/arrange";
 import { CardKind, OnBoard } from "../workspace/onBoard";
 import * as history from "../workspace/history";
+import * as steps from "../workspace/steps";
+import { keepTyped } from "../workspace/typed";
 import { tintOf, titleHidden, WIDTHS } from "../workspace/look";
 import { GAP, ROW, useArranging } from "../workspace/useArranging";
+import { carriedOver } from "../workspace/carry";
+import { lowest, usual } from "../workspace/sizes";
 import { useMoreBelow } from "../workspace/useMoreBelow";
 import { BoardBar, NewBoard } from "../workspace/BoardBar";
 import {
@@ -63,6 +68,9 @@ const sameLayout = (a: Board["layout"], b: Board["layout"]) => {
     return !was || (was.x === l.x && was.y === l.y && was.w === l.w && was.h === l.h);
   });
 };
+
+/** The same boards when nothing in them is different, so nothing is saved for it. */
+const sameContent = (now: Boards, next: Boards) => (JSON.stringify(now) === JSON.stringify(next) ? now : next);
 
 /** Scrolls just enough to show a card, without gliding for someone who asked for less motion. */
 const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
@@ -250,6 +258,7 @@ export default function Home() {
   const [doc, setDoc] = useState<Boards>(() => toBoards((me && saver.current(me)) ?? buildWorkspace(me?.business_type, roleOf(me))));
   const [business, setBusiness] = useState<BusinessType>(me?.business_type ?? "other");
   const role = roleOf(me);
+  useToday(); // the date at the top
   const [sheet, setSheet] = useState<"panels" | "board" | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const { width, containerRef, mounted } = useContainerWidth();
@@ -292,12 +301,38 @@ export default function Home() {
   useEffect(() => {
     const owner = meRef.current;
     if (owner) {
+      const left = saver.left(owner);
       saver.resume(owner, handlers);
+      // Typed here, and another window saved first. It goes back into the boards that are there now.
+      if (left) update((d) => sameContent(d, carriedOver(toWorkspace(d), left.ws, left.before)));
       if (!saver.current(owner)) saver.schedule(owner, toWorkspace(docRef.current), handlers);
     }
     return () => void saver.flush();
-  }, [handlers]);
+  }, [handlers, update]);
   useReconnect(() => void saver.flush());
+
+  /** The boards as another window saved them, with what was typed here put back in. */
+  async function loadLatest() {
+    try {
+      const before = saver.typedBefore(meRef.current!);
+      let latest = await api.me();
+      // Another view was opened there. This window goes on with its own.
+      if (roleOf(latest) !== role) latest = { ...latest, ...(await api.updateMe({ role })) };
+      const mine = toWorkspace(docRef.current);
+      saver.forget(latest.id);
+      const doc = latest.workspace ? carriedOver(latest.workspace, mine, before) : docRef.current;
+      ownRev.current = latest.workspace?.rev;
+      meRef.current = { ...latest, server: meRef.current?.server };
+      setMe(meRef.current);
+      steps.clear(); // it is about boards that are gone
+      docRef.current = doc;
+      setDoc(doc);
+      saver.schedule(meRef.current, toWorkspace(doc), handlers);
+      setError(null);
+    } catch (e) {
+      setError(e as Error);
+    }
+  }
 
   // Saved by something other than this screen, such as "Fix with AI" adding a terminal. Without this,
   // the next change here would save the older boards over it.
@@ -328,7 +363,7 @@ export default function Home() {
   }, [board]);
 
   const minOf = useCallback((id: string) => PANEL_BY_TYPE[board.panels.find((p) => p.id === id)?.type ?? ""]?.minW ?? 2, [board.panels]);
-  const lowOf = useCallback((id: string) => PANEL_BY_TYPE[board.panels.find((p) => p.id === id)?.type ?? ""]?.minH ?? 2, [board.panels]);
+  const lowOf = useCallback((id: string, w: number) => lowest(board.panels.find((p) => p.id === id)?.type ?? "", w), [board.panels]);
   const gallery = useRef<HTMLElement>(null);
   const hand = useArranging({ board: containerRef, layout: board.layout, min: minOf, low: lowOf, onDrop: (def, id, at) => add(def, id, at) });
   const { carried } = hand;
@@ -339,7 +374,7 @@ export default function Home() {
         // The line between two cards is the left one's right edge, and the last card in a row has the one before it.
         const side = l.x + l.w < GRID_COLS || l.x === 0 ? "e" : "w";
         const fresh = l.i === carried?.id;
-        return { ...l, minW: fresh ? 1 : minOf(l.i), minH: fresh ? 1 : lowOf(l.i), resizeHandles: [side, "s", `s${side}`] as ResizeHandleAxis[] };
+        return { ...l, minW: fresh ? 1 : minOf(l.i), minH: fresh ? 1 : lowOf(l.i, l.w), maxH: MAX_ROWS, resizeHandles: [side, "s", `s${side}`] as ResizeHandleAxis[] };
       }),
     [board.layout, carried?.layout, carried?.id, minOf, lowOf],
   );
@@ -382,7 +417,7 @@ export default function Home() {
     update((d) =>
       changeBoard(d, d.active, (b) => {
         const next = duplicatePanel(b, panel.id, id);
-        return next === b ? b : { ...next, layout: whole(next.layout, (i) => (i === id ? minOf(panel.id) : minOf(i))) };
+        return next === b ? b : { ...next, layout: risen(next.layout) };
       }),
     );
     showPanel(id, panel.type);
@@ -397,15 +432,11 @@ export default function Home() {
 
   // ---- Undo and redo for how the board is arranged ----
 
-  const steps = useRef(history.EMPTY);
-  const [can, setCan] = useState({ undo: false, redo: false });
-  function setSteps(next: history.History) {
-    steps.current = next;
-    setCan({ undo: next.past.length > 0, redo: next.future.length > 0 });
-  }
+  const { past, future } = useSyncExternalStore(steps.subscribe, steps.now);
+  const can = { undo: past.length > 0, redo: future.length > 0 };
   /** Remembers the board as it is, right before it changes. */
   const note = (added: string[] = [], offer?: number, before = activeBoard(docRef.current)) =>
-    setSteps(history.record(steps.current, { boardId: before.id, before, added, offer, at: performance.now() }));
+    steps.set(history.record(steps.now(), { boardId: before.id, before, added, offer, at: performance.now() }));
 
   const arrange = (fn: (layout: Board["layout"]) => Board["layout"]) => {
     const before = activeBoard(docRef.current);
@@ -423,7 +454,7 @@ export default function Home() {
     });
   const widen = (id: string, w: number) => size(id, (c) => ({ w, h: c.h }));
   const shift = (id: string, to: Direction) => {
-    const done = canMove(board.layout, id, to, minOf) && arrange((l) => whole(moved(l, id, to, minOf), minOf, id));
+    const done = canMove(board.layout, id, to) && arrange((l) => moved(l, id, to));
     say(done ? `Moved ${to}` : `Can't move ${to}`);
   };
 
@@ -445,8 +476,9 @@ export default function Home() {
     }, 0);
   }
 
-  const tidy = () => arrange((l) => tidied(l, minOf));
-  const untidy = useMemo(() => !sameLayout(tidied(board.layout, minOf), board.layout), [board.layout, minOf]);
+  const usualOf = useCallback((id: string, w: number) => usual(board.panels.find((p) => p.id === id)?.type ?? "", w), [board.panels]);
+  const tidy = () => arrange((l) => tidied(l, minOf, lowOf, usualOf));
+  const untidy = useMemo(() => customizing && !sameLayout(tidied(board.layout, minOf, lowOf, usualOf), board.layout), [customizing, board.layout, minOf, lowOf, usualOf]);
 
   /** The keys for the card that has the focus, while customizing. */
   function onCardKey(e: React.KeyboardEvent, p: WorkspacePanel) {
@@ -467,7 +499,7 @@ export default function Home() {
       const sideways = to === "left" || to === "right";
       if (!e.shiftKey) shift(p.id, to);
       else {
-        size(p.id, (c) => (sideways ? { w: nextStop(c.w, by, minOf(p.id)), h: c.h } : { w: c.w, h: Math.max(lowOf(p.id), c.h + by) }));
+        size(p.id, (c) => (sideways ? { w: nextStop(c.w, by, minOf(p.id)), h: c.h } : { w: c.w, h: Math.min(MAX_ROWS, Math.max(lowOf(p.id, c.w), c.h + by)) }));
         const w = activeBoard(docRef.current).layout.find((l) => l.i === p.id)?.w;
         say(sideways ? (WIDTHS.find((s) => s.w === w)?.name ?? "") : by > 0 ? "Taller" : "Shorter");
       }
@@ -501,27 +533,28 @@ export default function Home() {
         putBack: (d, panels) =>
           changeBoard(setActive(d, before.id), before.id, (b) => {
             // Cards moved or resized since then keep their new places.
-            const since = steps.current.past.find((s) => s.boardId === before.id && s.at > at && s.offer !== offer);
+            const since = steps.now().past.find((s) => s.boardId === before.id && s.at > at && s.offer !== offer);
             if (!since || sameLayout(since.before.layout, b.layout)) return putBackPanels(b, before, panels);
             const next = insertPanel(b, before, panels[0]);
-            return { ...next, layout: whole(next.layout, (i) => PANEL_BY_TYPE[next.panels.find((p) => p.id === i)?.type ?? ""]?.minW ?? 2) };
+            return { ...next, layout: risen(next.layout) };
           }),
       },
       forget,
       undo.LONG_UNDO_MS,
     );
     note([], offer);
-    update((d) => changeBoard(d, before.id, (b) => ({ ...removePanel(b, panel.id), layout: without(b.layout, panel.id, minOf) })));
+    update((d) => changeBoard(d, before.id, (b) => ({ ...removePanel(b, panel.id), layout: without(b.layout, panel.id, minOf, lowOf) })));
   }
 
   function startOver() {
     const before = activeBoard(docRef.current);
-    const { panels, layout: fresh } = buildWorkspace(business, role);
-    const added = new Set(panels.map((p) => p.id));
+    const { panels, layout } = keepTyped(before, buildWorkspace(business, role));
+    const stay = new Set(before.panels.filter((p) => panels.includes(p)).map((p) => p.id));
+    const added = new Set(panels.flatMap((p) => (stay.has(p.id) ? [] : [p.id])));
     const offer = undo.offer(
       {
-        label: "Board reset",
-        panels: before.panels,
+        label: stay.size ? "Board reset. What you typed is still here" : "Board reset",
+        panels: before.panels.filter((p) => !stay.has(p.id)),
         putBack: (d, old) =>
           changeBoard(setActive(d, before.id), before.id, (b) =>
             putBackPanels({ ...b, panels: b.panels.filter((p) => !added.has(p.id)), layout: b.layout.filter((l) => !added.has(l.i)) }, before, old),
@@ -531,7 +564,7 @@ export default function Home() {
       undo.LONG_UNDO_MS,
     );
     note([...added], offer);
-    update((d) => changeBoard(d, before.id, (b) => ({ ...b, panels, layout: fresh })));
+    update((d) => changeBoard(d, before.id, (b) => ({ ...b, panels, layout })));
   }
 
   function removeWholeBoard(id: string) {
@@ -553,35 +586,35 @@ export default function Home() {
 
   /** Exactly what the toast names, whatever else has changed since. */
   function takeBack(id: number) {
-    if (steps.current.past.at(-1)?.offer === id) return stepBack();
+    if (steps.now().past.at(-1)?.offer === id) return stepBack();
     const before = docRef.current.boards.flatMap((b) => b.panels);
     update((d) => undo.take(d, id) ?? d);
     const here = new Set(docRef.current.boards.flatMap((b) => b.panels.map((p) => p.id)));
     forget(before.filter((p) => !here.has(p.id)));
-    setSteps(history.forget(steps.current, id));
+    steps.set(history.forget(steps.now(), id));
   }
 
   /** One step back, or forward again. */
   function step(from: "past" | "future") {
-    const last = steps.current[from].at(-1);
+    const last = steps.now()[from].at(-1);
     if (!last) return;
     const now = docRef.current.boards.find((b) => b.id === last.boardId);
-    const { past, future } = steps.current;
+    const { past, future } = steps.now();
     const rest = from === "past" ? { past: past.slice(0, -1), future } : { past, future: future.slice(0, -1) };
-    if (!now) return setSteps(rest); // its board is gone
+    if (!now) return steps.set(rest); // its board is gone
     const next = history.restored(now, last, undo.withdraw(last.offer));
     const back = history.opposite(now, next, performance.now());
     const gone = now.panels.filter((p) => !next.panels.some((n) => n.id === p.id));
     // A program in one of them runs on for a while, in case this is redone.
     if (gone.length) back.offer = undo.offer({ label: "", panels: gone, putBack: (d) => d, quiet: true }, forget, undo.LONG_UNDO_MS);
     update((d) => changeBoard(setActive(d, now.id), now.id, () => next));
-    setSteps(from === "past" ? { ...rest, future: [...future, back] } : { ...rest, past: [...past, back] });
+    steps.set(from === "past" ? { ...rest, future: [...future, back] } : { ...rest, past: [...past, back] });
   }
   const stepBack = () => step("past");
 
   /** Z: the newest change, whether that was to the board or to a list in a card. */
   function undoLast() {
-    const last = steps.current.past.at(-1);
+    const last = steps.now().past.at(-1);
     const removal = undo.latest();
     if (last && (!removal || removal.id === last.offer || last.at > removal.at)) return stepBack();
     if (removal) takeBack(removal.id);
@@ -698,10 +731,10 @@ export default function Home() {
                 <IconButton label="Redo" title={`Redo (⇧${modKey}Z)`} onClick={() => step("future")} disabled={!can.redo} className="mr-2">
                   <Redo2 className="h-4 w-4" />
                 </IconButton>
-                <Button size="sm" variant="ghost" onClick={tidy} disabled={!untidy} title="Close the gaps">
+                <Button size="sm" variant="ghost" onClick={tidy} disabled={!untidy} title="Close the gaps, and give tall cards their usual height">
                   Tidy up
                 </Button>
-                <Button size="sm" variant="ghost" onClick={startOver} title="Back to the suggested cards">
+                <Button size="sm" variant="ghost" onClick={startOver} title="Back to the suggested cards. Cards you typed in stay">
                   Reset
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => toggle("board")} aria-expanded={sheet === "board"}>
@@ -715,6 +748,8 @@ export default function Home() {
             <Button
               size="sm"
               variant={customizing ? "primary" : "ghost"}
+              // As wide either way, so Add card stays under the pointer.
+              className="min-w-[6.75rem]"
               aria-pressed={customizing}
               onClick={() => {
                 setCustomizing(!customizing);
@@ -729,7 +764,7 @@ export default function Home() {
       />
       {sheet === "board" && <NewBoard onCreate={createBoard} onClose={closeSheet} />}
       {/* Offline changes are kept and saved later, and the top bar already says so. */}
-      <ErrorNote error={isOffline(error) ? null : error} className="mb-3" />
+      <ErrorNote error={isOffline(error) ? null : error} action={error instanceof ApiError && error.status === 409 ? { label: "Load the latest", run: () => void loadLatest() } : undefined} className="mb-3" />
 
       <div ref={containerRef} id="board" className="select-none" {...(several && { role: "tabpanel", "aria-labelledby": `tab-${board.id}` })}>
         {board.panels.length === 0 && !carried?.layout && (
@@ -777,7 +812,7 @@ export default function Home() {
                   width={board.layout.find((l) => l.i === p.id)?.w ?? 4}
                   customizing={customizing}
                   onWidth={(w) => widen(p.id, w)}
-                  canMove={(to) => canMove(board.layout, p.id, to, minOf)}
+                  canMove={(to) => canMove(board.layout, p.id, to)}
                   onMove={(to) => shift(p.id, to)}
                   onLook={() => note()}
                   sizing={hand.sizing?.id === p.id ? hand.sizing.w : undefined}
@@ -828,7 +863,7 @@ export default function Home() {
       <UndoToast
         label={removal?.label ?? null}
         onUndo={() => removal && takeBack(removal.id)}
-        z={!removal || !steps.current.past.some((s) => s.at > removal.at && s.offer !== removal.id)}
+        z={!removal || !steps.now().past.some((s) => s.at > removal.at && s.offer !== removal.id)}
         className={sheet === "panels" ? "bottom-[calc(min(46vh,400px)+1rem)] z-30" : undefined}
       />
     </div>

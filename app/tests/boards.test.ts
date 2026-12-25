@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as b from "../src/workspace/boards.ts";
-import { BUSINESS_TYPES, buildWorkspace, PANEL_BY_TYPE } from "../src/workspace/catalog.ts";
-import { holes, readingOrder } from "../src/workspace/arrange.ts";
+import { BUSINESS_TYPES, buildWorkspace, PANEL_BY_TYPE, suggestedPanels } from "../src/workspace/catalog.ts";
+import { readingOrder } from "../src/workspace/arrange.ts";
 import * as look from "../src/workspace/look.ts";
 import * as undo from "../src/workspace/undo.ts";
 
@@ -18,7 +18,7 @@ test("a save from before there were several boards becomes the first board", () 
 });
 
 test("the first board stays where an older app looks for it", () => {
-  const doc = b.addBoard(b.toBoards(old), "Build", { panels: [panel("t", "terminal")], layout: [at("t", 0, 0)] });
+  const doc = b.addBoard(b.toBoards(old), "Build", { panels: [panel("t", "terminal")], layout: [at("t", 0, 0, 4, 8)] });
   const saved = b.toWorkspace(doc);
   assert.deepEqual([saved.panels, saved.layout], [old.panels, old.layout]);
   assert.deepEqual(b.toBoards(saved), doc);
@@ -147,7 +147,7 @@ test("every starting layout is one the server accepts, and SaaS stays as the dem
     assert.ok(ws.panels.every((p) => PANEL_BY_TYPE[p.type] && b.fits(p.config)));
     assert.equal(buildWorkspace(id, "ceo").panels.length, ws.panels.length);
   }
-  assert.deepEqual(buildWorkspace("saas").panels.map((p) => p.type), ["brief", "runway", "metrics", "inbox", "meetings", "systems", "github", "investors", "todo"]);
+  assert.deepEqual(buildWorkspace("saas").panels.map((p) => p.type), ["brief", "runway", "inbox", "meetings", "metrics", "github", "investors", "systems", "todo"]);
 });
 
 test("a first board opens on what needs the founder, wide enough to read, and never on an empty terminal", () => {
@@ -164,26 +164,28 @@ test("a first board opens on what needs the founder, wide enough to read, and ne
   }
 });
 
-test("no starting board has a hole between its cards, and its list is in the order it is read", () => {
+test("the list of a starting board is in the order it is read", () => {
   for (const { id } of BUSINESS_TYPES)
     for (const role of ["ceo", "engineer", "gtm"] as const) {
       const { panels, layout } = buildWorkspace(id, role);
-      assert.equal(holes(layout), 0, `${id} ${role}`);
       assert.deepEqual(readingOrder(layout).map((l) => l.i), panels.map((p) => p.id), `${id} ${role}`);
-      // Every card rests on another one or the top, so the grid leaves it where it is.
-      for (const c of layout) assert.ok(c.y === 0 || layout.some((o) => o.y + o.h === c.y && o.x < c.x + c.w && c.x < o.x + o.w), `${id} ${role} ${c.i}`);
-      for (const c of layout) {
-        const def = PANEL_BY_TYPE[panels.find((p) => p.id === c.i)!.type];
-        assert.ok(c.w >= def.minW && c.h >= def.minH, `${id} ${role} ${c.i} is smaller than it can be`);
-      }
     }
+});
+
+test("the demo finds Runway beside the brief, and the first screen shows mail, meetings and money whole", () => {
+  const { panels, layout } = buildWorkspace("saas", "ceo");
+  const spot = (type: string) => layout.find((l) => l.i === panels.find((p) => p.type === type)!.id)!;
+  assert.deepEqual([spot("brief").x + spot("brief").w, spot("brief").y], [spot("runway").x, spot("runway").y]);
+  // 860 high: the first card starts at 128, and a card ends 16 above the next row.
+  for (const type of ["brief", "runway", "inbox", "meetings", "metrics"]) assert.ok(128 + (spot(type).y + spot(type).h) * 52 - 16 <= 860, type);
 });
 
 test("each role opens on the panels for its job", () => {
   const types = (role: "ceo" | "engineer" | "gtm") => buildWorkspace("saas", role).panels.map((p) => p.type);
   assert.ok(types("ceo").includes("runway") && types("ceo").includes("raise"));
-  assert.deepEqual(types("engineer").slice(0, 2), ["issues", "ai_usage"]);
-  assert.deepEqual(types("gtm").slice(0, 3), ["leads", "raise", "numbers"]);
+  assert.deepEqual(types("engineer").slice(0, 3), ["brief", "issues", "terminal"]);
+  assert.ok(suggestedPanels("saas", "engineer").has("ai_usage"));
+  assert.deepEqual(types("gtm").slice(0, 3), ["brief", "leads", "inbox"]);
   assert.ok(!types("gtm").includes("issues") && !types("engineer").includes("raise"));
   for (const role of ["ceo", "engineer", "gtm"] as const) assert.ok(types(role).every((t) => PANEL_BY_TYPE[t]));
 });

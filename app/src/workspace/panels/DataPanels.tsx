@@ -432,8 +432,8 @@ export function SystemsPanel() {
         {d.monitors.map((m) => (
           <button key={m.id} onClick={() => navigate("/systems")} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left transition-colors duration-150 hover:bg-base-3">
             <StatusDot status={m.status} />
-            <span className="flex-1 truncate text-sm text-fg">{m.name}</span>
-            <span className="tabular text-xs text-subtle">
+            <span className="max-w-[60%] shrink-0 truncate text-sm text-fg">{m.name}</span>
+            <span className="tabular min-w-0 flex-1 truncate text-right text-xs text-subtle">
               {[m.status === "down" && "Down", uptimeText(m), m.latency_ms !== null && `${m.latency_ms}ms`].filter(Boolean).join(" · ")}
             </span>
           </button>
@@ -529,7 +529,7 @@ export function InvestorsPanel() {
         className="mt-3 self-start"
         onClick={() => navigate(draft || sentThisMonth ? "/updates" : "/updates?new=1")}
       >
-        {draft ? (left ? "Finish it" : "Review draft") : sentThisMonth ? "Read it" : "Draft this month's update"}
+        {draft ? (left ? "Finish it" : "Review draft") : sentThisMonth ? "Read it" : "Draft it"}
       </Button>
     </div>
   );
