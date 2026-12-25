@@ -1,5 +1,5 @@
 import { MotionConfig } from "framer-motion";
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ServerCrash, TriangleAlert } from "lucide-react";
@@ -10,7 +10,8 @@ import { Button, fieldClass } from "./components/ui";
 import { api, ApiError, isOffline, type Me } from "./lib/api";
 import { AppProvider, useApp } from "./lib/app";
 import { AuthProvider, devToken, firebaseEnabled, setDevToken, signedInAs, useAuth } from "./lib/auth";
-import { apiUrl, findServer, forgetServer, localServer, openRemote, usingLocal } from "./lib/server";
+import { apiUrl, findServer, forgetServer, localServer, onStuck, openCopy, openRemote, showFolder, stuckNow, usingLocal } from "./lib/server";
+import { startError, startHelp, type StartError } from "./lib/startError";
 import { keepFocus } from "./lib/focus";
 import { readySay } from "./lib/say";
 import { cn } from "./lib/utils";
@@ -82,6 +83,30 @@ function Workspace() {
   );
 }
 
+function CantStart({ error, retry }: { error: StartError; retry: () => void }) {
+  const [problem, setProblem] = useState<StartError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const help = startHelp(error);
+  async function copy() {
+    setBusy(true);
+    await openCopy().then(retry, (e) => setProblem(startError(e)));
+    setBusy(false);
+  }
+  return (
+    <Center>
+      <StatusPanel
+        icon={<ServerCrash className="h-5 w-5" />}
+        loading={busy}
+        title={help.title}
+        description={help.description}
+        detail={(problem ?? error).message}
+        primaryAction={help.openCopy ? { label: help.openCopy, onClick: () => void (busy || copy()) } : { label: "Try again", onClick: retry }}
+        secondaryAction={{ label: "Show the folder", onClick: () => void showFolder().catch((e) => setProblem(startError(e))) }}
+      />
+    </Center>
+  );
+}
+
 function Boot() {
   const auth = useAuth();
   const [me, setMe] = useState<Me | null>(null);
@@ -93,13 +118,14 @@ function Boot() {
   const [demo, setDemo] = useState(false); // the sample company needs no account
   const inside = auth.signedIn || demo;
 
+  const stuck = useSyncExternalStore(onStuck, stuckNow);
   const account = signedInAs();
   useEffect(() => {
     setMe(null); // or the next account would open with this one's boards, and save them as its own
     if (!auth.ready || !inside) return;
     let current = true;
     setError(null);
-    findServer()
+    findServer(attempt > 0)
       .then(async (found) => {
         if (!current) return;
         setChosen(found);
@@ -134,19 +160,14 @@ function Boot() {
   }
   if (!inside) return <SignIn onDemo={() => setDemo(true)} />;
   if (chosen === false) return <Welcome onReady={() => setAttempt((a) => a + 1)} />;
-  // The server that comes with the app didn't start. The message says why.
-  if (error && !(error instanceof ApiError)) {
-    return (
-      <Center>
-        <StatusPanel
-          icon={<ServerCrash className="h-5 w-5" />}
-          title="FundaOS couldn't start"
-          description="Your data is still on this computer."
-          detail={error.message}
-          primaryAction={{ label: "Try again", onClick: () => setAttempt((a) => a + 1) }}
-        />
-      </Center>
-    );
+  // The server that comes with the app didn't start, or keeps stopping. The message says why.
+  const failed = error && !(error instanceof ApiError) ? startError(error) : stuck;
+  if (failed) {
+    const retry = () => {
+      setError(null);
+      setAttempt((a) => a + 1);
+    };
+    return <CantStart error={failed} retry={retry} />;
   }
   if (error && isOffline(error) && usingLocal()) {
     return (

@@ -16,6 +16,11 @@ use tauri::{AppHandle, Manager, State};
 
 /// The first start after a download can be slow, because the system checks every file.
 const START_TIMEOUT: Duration = Duration::from_secs(90);
+/// This many crashes in this time, and starting it again won't help.
+const CRASHES: usize = 3;
+const CRASHES_WITHIN: Duration = Duration::from_secs(120);
+/// How many older logs are kept: server.log.1 is the last one.
+const LOGS: usize = 3;
 const KEYS: [&str; 7] = [
   "ANTHROPIC_API_KEY",
   "STRIPE_API_KEY",
@@ -55,6 +60,35 @@ struct Ready {
   token: String,
 }
 
+/// The first line of a server that can't open its database (api/app/local.py).
+#[derive(Deserialize)]
+struct Closed {
+  problem: String,
+  why: String,
+}
+
+/// Why there is no server, for the window to say and to offer a way on.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Problem {
+  /// "damaged": the database can't be read. "crashing": it keeps stopping. Empty for anything else.
+  kind: String,
+  message: String,
+  /// When the newest copy of the database was made, in milliseconds since 1970. None when there is none.
+  copy: Option<u64>,
+}
+
+impl From<String> for Problem {
+  fn from(message: String) -> Self {
+    Problem { message, ..Default::default() }
+  }
+}
+
+impl From<&str> for Problem {
+  fn from(message: &str) -> Self {
+    message.to_string().into()
+  }
+}
+
 struct Running {
   child: Child,
   mode: Mode,
@@ -63,7 +97,16 @@ struct Running {
 }
 
 #[derive(Default)]
-pub struct LocalServer(Mutex<Option<Running>>);
+struct Held {
+  running: Option<Running>,
+  /// When it stopped by itself.
+  crashes: Vec<Instant>,
+  /// Why it isn't started again until the founder asks for it.
+  stuck: Option<Problem>,
+}
+
+#[derive(Default)]
+pub struct LocalServer(Mutex<Held>);
 
 #[derive(Serialize)]
 pub struct Info {
@@ -79,7 +122,7 @@ pub struct Info {
   google: bool,
 }
 
-fn lock(server: &LocalServer) -> MutexGuard<'_, Option<Running>> {
+fn lock(server: &LocalServer) -> MutexGuard<'_, Held> {
   server.0.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -127,24 +170,113 @@ fn command(app: &AppHandle) -> Option<Command> {
   None
 }
 
-fn last_lines(log: &Path) -> String {
+/// What a log says went wrong: the last line that names an error, without the parts only a programmer reads.
+fn reason(log: &Path) -> Option<String> {
   let text = fs::read(log).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-  let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-  lines[lines.len().saturating_sub(3)..].join("\n")
+  let line = text.lines().rev().find(|l| {
+    let name = l.split(':').next().unwrap_or_default();
+    !name.is_empty() && !name.contains(' ') && ["Error", "Exception", "Interrupt"].iter().any(|end| name.ends_with(end))
+  })?;
+  let line = line.trim();
+  // "sqlalchemy.exc.OperationalError: ..." starts where the name does.
+  let name = line.split(':').next().unwrap_or_default();
+  let short = &line[name.rfind('.').map_or(0, |dot| dot + 1)..];
+  Some(short.chars().take(300).collect())
 }
 
-fn start(app: &AppHandle, mode: Mode, account: Option<Account>) -> Result<Running, String> {
-  let dir = home(&data_dir(app)?, mode, account.as_ref())?;
+fn log_of(dir: &Path) -> PathBuf {
+  dir.join("server.log")
+}
+
+/// A new log. What the last server said stays beside it, because that is where a crash is explained.
+fn fresh_log(dir: &Path) -> std::io::Result<fs::File> {
+  let log = log_of(dir);
+  let older = |n: usize| dir.join(format!("server.log.{n}"));
+  if fs::metadata(&log).is_ok_and(|m| m.len() > 0) {
+    for n in (1..LOGS).rev() {
+      let _ = fs::rename(older(n), older(n + 1));
+    }
+    let _ = fs::rename(&log, older(1));
+  }
+  let _ = fs::remove_file(&log);
+  let mut options = fs::OpenOptions::new();
+  // To the end, also after the server shortened it.
+  options.append(true).create(true);
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::OpenOptionsExt;
+    options.mode(0o600);
+  }
+  options.open(log)
+}
+
+/// The copies of a company's database that the server made (api/app/backup.py), the newest first.
+fn copies(dir: &Path) -> Vec<PathBuf> {
+  let Ok(entries) = fs::read_dir(dir.join("backups")) else { return Vec::new() };
+  let copy = |name: &str| name.starts_with("company-") && name.ends_with(".db");
+  let mut found: Vec<PathBuf> = entries.flatten().filter(|e| e.file_name().to_str().is_some_and(copy)).map(|e| e.path()).collect();
+  found.sort();
+  found.reverse();
+  found
+}
+
+fn millis(at: std::time::SystemTime) -> u64 {
+  at.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+fn newest_copy(dir: &Path) -> Option<u64> {
+  copies(dir).first()?.metadata().ok()?.modified().ok().map(millis)
+}
+
+/// Puts the newest copy in place of the database. What was there is set aside and never deleted here.
+fn restore(dir: &Path) -> Result<(), String> {
+  let copy = copies(dir).into_iter().next().ok_or("There is no earlier copy on this computer.")?;
+  let now = dir.join("company.db");
+  let ready = dir.join("company.new");
+  let _ = fs::remove_file(&ready);
+  fs::copy(&copy, &ready).map_err(|e| format!("Can't read the copy: {e}"))?;
+  let aside = dir.join("backups").join(format!("damaged-{}.db", millis(std::time::SystemTime::now())));
+  let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+  for part in ["", "-wal", "-shm", "-journal"] {
+    let with = |path: &Path| PathBuf::from(format!("{}{part}", path.display()));
+    let (from, to) = (with(&now), with(&aside));
+    if !from.exists() {
+      continue;
+    }
+    if let Err(e) = fs::rename(&from, &to) {
+      for (from, to) in moved {
+        let _ = fs::rename(to, from);
+      }
+      return Err(format!("Can't set the damaged file aside, so nothing was changed: {e}"));
+    }
+    moved.push((from, to));
+  }
+  fs::rename(&ready, &now).map_err(|e| {
+    for (from, to) in &moved {
+      let _ = fs::rename(to, from);
+    }
+    format!("Can't put the copy in place, so nothing was changed: {e}")
+  })
+}
+
+/// Where the data is, and how the server is started. Apart from the window, so tests can start one of their own.
+struct Place<'a> {
+  base: PathBuf,
+  command: &'a dyn Fn() -> Option<Command>,
+}
+
+fn start(at: &Place, mode: Mode, account: Option<Account>) -> Result<Running, Problem> {
+  let dir = &home(&at.base, mode, account.as_ref())?;
+  let mut cmd = (at.command)().ok_or("This build of FundaOS doesn't include the server.")?;
   if let Some(who) = account.as_ref().filter(|_| mode == Mode::Company) {
     let text = serde_json::to_string(who).map_err(|e| e.to_string())?;
     write_private(&dir.join("account.json"), &text).map_err(|e| format!("Can't save your account: {e}"))?;
   }
-  let log = dir.join("server.log");
-  let log_file = fs::File::create(&log).map_err(|e| format!("Can't write {}: {e}", log.display()))?;
-  let mut cmd = command(app).ok_or("This build of FundaOS doesn't include the server.")?;
+  let log = log_of(dir);
+  let log_file = fresh_log(dir).map_err(|e| format!("Can't write {}: {e}", log.display()))?;
   cmd
     .arg("--data-dir")
-    .arg(&dir)
+    .arg(dir)
     .args(["--mode", if mode == Mode::Demo { "demo" } else { "company" }])
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
@@ -163,15 +295,19 @@ fn start(app: &AppHandle, mode: Mode, account: Option<Account>) -> Result<Runnin
     let _ = tx.send(line);
   });
   let line = rx.recv_timeout(START_TIMEOUT);
-  match line.as_ref().map(|l| serde_json::from_str::<Ready>(l)) {
-    Ok(Ok(ready)) => Ok(Running { child, mode, account, ready }),
-    other => {
-      let _ = child.kill();
-      let _ = child.wait();
-      let why = if other.is_err() { "It took too long.".to_string() } else { last_lines(&log) };
-      Err(format!("The server on this computer couldn't start. {why}\nFull log: {}", log.display()))
-    }
+  if let Ok(Ok(ready)) = line.as_ref().map(|l| serde_json::from_str::<Ready>(l)) {
+    return Ok(Running { child, mode, account, ready });
   }
+  let _ = child.kill();
+  let _ = child.wait();
+  let copy = newest_copy(dir).filter(|_| mode == Mode::Company);
+  if let Ok(Ok(closed)) = line.as_ref().map(|l| serde_json::from_str::<Closed>(l)) {
+    let damaged = closed.problem == "damaged";
+    let message = if damaged { "The file with your company's data is damaged" } else { "The file with your company's data can't be opened" };
+    return Err(Problem { kind: if damaged { closed.problem } else { String::new() }, message: format!("{message} ({}).", closed.why), copy });
+  }
+  let why = if line.is_err() { "It took too long.".to_string() } else { reason(&log).unwrap_or_else(|| "It didn't say why.".into()) };
+  Err(format!("The server on this computer couldn't start. {why}\nFull log: {}", log.display()).into())
 }
 
 fn stop(running: Option<Running>) {
@@ -191,7 +327,7 @@ fn stop(running: Option<Running>) {
 /// For when the app quits. If a start is still under way, the server notices the app is gone by itself.
 pub fn stop_now(server: &LocalServer) {
   if let Ok(mut guard) = server.0.try_lock() {
-    stop(guard.take());
+    stop(guard.running.take());
   }
 }
 
@@ -201,7 +337,26 @@ fn saved_choice(dir: &Path) -> Choice {
 
 fn save_choice(dir: &Path, mode: Option<Mode>, account: Option<Account>) -> Result<(), String> {
   let text = serde_json::to_string(&Choice { mode, account }).map_err(|e| e.to_string())?;
-  fs::write(dir.join("choice.json"), text).map_err(|e| format!("Can't save your choice: {e}"))
+  write_private(&dir.join("choice.json"), &text).map_err(|e| format!("Can't save your choice: {e}"))
+}
+
+/// The keys file, however an editor saved it. The server reads it the same way (api/app/local.py). One that is there and
+/// can't be read is an error: taken for empty, saving one key would throw away the others.
+fn read_keys(path: &Path) -> std::io::Result<String> {
+  let bytes = match fs::read(path) {
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
+    read => read?,
+  };
+  let wide = |from: fn([u8; 2]) -> u16| String::from_utf16_lossy(&bytes[2..].chunks_exact(2).map(|c| from([c[0], c[1]])).collect::<Vec<_>>());
+  Ok(match bytes.as_slice() {
+    [0xff, 0xfe, ..] => wide(u16::from_le_bytes),
+    [0xfe, 0xff, ..] => wide(u16::from_be_bytes),
+    [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+    _ => match std::str::from_utf8(&bytes) {
+      Ok(text) => text.into(),
+      Err(_) => bytes.iter().map(|b| char::from(*b)).collect(), // Latin-1
+    },
+  })
 }
 
 fn key_name(line: &str) -> Option<&str> {
@@ -210,7 +365,7 @@ fn key_name(line: &str) -> Option<&str> {
 }
 
 fn keys_set(dir: &Path) -> Vec<String> {
-  let text = fs::read_to_string(dir.join("keys.env")).unwrap_or_default();
+  let text = read_keys(&dir.join("keys.env")).unwrap_or_default();
   let set: Vec<&str> = text.lines().filter_map(key_name).collect();
   KEYS.iter().filter(|k| set.contains(k)).map(|k| k.to_string()).collect()
 }
@@ -223,7 +378,7 @@ fn names_google(text: &str) -> bool {
 /// Whether the founder's keys file or the installer has it (see app/scripts/build-server.mjs).
 fn google_ready(app: &AppHandle, dir: &Path) -> bool {
   let packed = app.path().resource_dir().map(|d| d.join("server/_internal/app/clients.env"));
-  [Ok(dir.join("keys.env")), packed].into_iter().flatten().any(|path| fs::read_to_string(path).is_ok_and(|text| names_google(&text)))
+  [Ok(dir.join("keys.env")), packed].into_iter().flatten().any(|path| read_keys(&path).is_ok_and(|text| names_google(&text)))
 }
 
 /// The keys file with `values` changed. An empty value removes the key. Other lines stay as they are.
@@ -278,21 +433,113 @@ fn info(app: &AppHandle, running: Option<&Running>) -> Result<Info, String> {
   })
 }
 
-/// Tells the window about the server. With `start`, also starts the one chosen before, unless it's already running.
-#[tauri::command(async)]
-pub fn local_server(app: AppHandle, server: State<'_, LocalServer>, start: bool) -> Result<Info, String> {
-  let mut guard = lock(&server);
-  let alive = guard.as_mut().is_some_and(|r| matches!(r.child.try_wait(), Ok(None)));
-  if !alive {
-    *guard = None;
-    if start && command(&app).is_some() {
-      let Choice { mode, account } = saved_choice(&data_dir(&app)?);
-      if let Some(mode) = mode {
-        *guard = Some(self::start(&app, mode, account)?);
-      }
+/// Notes a server that stopped by itself. After a few times in a row, starting it again won't help.
+fn crashed(held: &mut Held, dir: &Path, now: Instant) {
+  let Some(mut gone) = held.running.take() else { return };
+  let how = gone.child.try_wait().ok().flatten();
+  held.crashes.retain(|at| now.duration_since(*at) < CRASHES_WITHIN);
+  held.crashes.push(now);
+  if held.crashes.len() >= CRASHES {
+    held.stuck = Some(crashing(dir, how));
+  }
+}
+
+fn crashing(dir: &Path, how: Option<std::process::ExitStatus>) -> Problem {
+  let log = log_of(dir);
+  let why = reason(&log).unwrap_or_else(|| how.map_or("It didn't say why.".into(), |how| format!("It didn't say why ({how}).")));
+  Problem { kind: "crashing".into(), message: format!("{why}\nFull log: {}", log.display()), copy: None }
+}
+
+/// With `run`, starts the one chosen before, unless it's already running.
+fn look(held: &mut Held, at: &Place, run: bool, again: bool) -> Result<(), Problem> {
+  if again {
+    (held.crashes, held.stuck) = Default::default();
+  }
+  if held.running.as_mut().is_some_and(|r| matches!(r.child.try_wait(), Ok(None))) {
+    return Ok(());
+  }
+  if let Some((mode, account)) = held.running.as_ref().map(|r| (r.mode, r.account.clone())) {
+    crashed(held, &home(&at.base, mode, account.as_ref())?, Instant::now());
+  }
+  let Choice { mode, account } = saved_choice(&at.base);
+  let (true, true, Some(mode)) = (run, (at.command)().is_some(), mode) else { return Ok(()) };
+  // The page asks again and again. The answer stays the same until the founder presses "Try again".
+  if let Some(stuck) = &held.stuck {
+    return Err(stuck.clone());
+  }
+  held.running = Some(start(at, mode, account).inspect_err(|problem| held.stuck = Some(problem.clone()))?);
+  Ok(())
+}
+
+fn choose(held: &mut Held, at: &Place, mode: Option<Mode>, fresh: bool, account: Option<Account>, remember: bool) -> Result<(), Problem> {
+  let account = whose(mode, account, saved_choice(&at.base).account);
+  (held.crashes, held.stuck) = Default::default();
+  stop(held.running.take());
+  if fresh && mode == Some(Mode::Demo) {
+    forget_demo(&at.base)?;
+  }
+  if let Some(mode) = mode {
+    home(&at.base, mode, account.as_ref())?; // a wrong account is refused before it is remembered
+  }
+  if remember {
+    save_choice(&at.base, mode, account.clone())?;
+  }
+  if let Some(mode) = mode {
+    held.running = Some(start(at, mode, account)?);
+  }
+  Ok(())
+}
+
+fn change_keys(held: &mut Held, at: &Place, values: &BTreeMap<String, String>) -> Result<(), Problem> {
+  let open = held.running.as_ref().map(|r| (r.mode, r.account.clone()));
+  let dir = open.as_ref().map_or(Ok(at.base.clone()), |(mode, account)| home(&at.base, *mode, account.as_ref()))?;
+  save_keys(&dir.join("keys.env"), values)?;
+  if let Some((mode, account)) = open {
+    stop(held.running.take());
+    held.running = Some(start(at, mode, account)?);
+  }
+  Ok(())
+}
+
+fn open_copy(held: &mut Held, at: &Place) -> Result<(), Problem> {
+  let Choice { mode, account } = saved_choice(&at.base);
+  if mode != Some(Mode::Company) {
+    return Err("Only your own company has earlier copies.".into());
+  }
+  stop(held.running.take());
+  (held.crashes, held.stuck) = Default::default();
+  restore(&home(&at.base, Mode::Company, account.as_ref())?)?;
+  held.running = Some(start(at, Mode::Company, account)?);
+  Ok(())
+}
+
+fn forget_demo(dir: &Path) -> Result<(), String> {
+  for name in ["demo.db", "demo.db-journal", "demo.db-wal", "demo.db-shm"] {
+    match fs::remove_file(dir.join(name)) {
+      Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("Can't reset the sample company: {e}")),
+      _ => {}
     }
   }
-  info(&app, guard.as_ref())
+  Ok(())
+}
+
+fn save_keys(path: &Path, values: &BTreeMap<String, String>) -> Result<(), String> {
+  let now = read_keys(path).map_err(|e| format!("Can't read the keys you have now, so nothing was changed: {e}"))?;
+  write_private(path, &with_keys(&now, values)?).map_err(|e| format!("Can't save your keys: {e}"))
+}
+
+/// Does something with the server, and tells the window how things are after it.
+fn then_tell(app: &AppHandle, server: &LocalServer, work: impl FnOnce(&mut Held, &Place) -> Result<(), Problem>) -> Result<Info, Problem> {
+  let mut held = lock(server);
+  work(&mut held, &Place { base: data_dir(app)?, command: &|| command(app) })?;
+  Ok(info(app, held.running.as_ref())?)
+}
+
+/// Tells the window about the server. With `start`, also starts the one chosen before, unless it's already running.
+/// `again` is the founder asking for another try after it stopped too often.
+#[tauri::command(async)]
+pub fn local_server(app: AppHandle, server: State<'_, LocalServer>, start: bool, again: Option<bool>) -> Result<Info, Problem> {
+  then_tell(&app, &server, |held, at| look(held, at, start, again == Some(true)))
 }
 
 /// Switches to the sample company, the founder's own, or (with no mode) to a server somewhere else.
@@ -306,46 +553,30 @@ pub fn local_server_choose(
   fresh: bool,
   account: Option<Account>,
   remember: Option<bool>,
-) -> Result<Info, String> {
-  let mut guard = lock(&server);
-  let dir = data_dir(&app)?;
-  let account = whose(mode, account, saved_choice(&dir).account);
-  stop(guard.take());
-  if fresh && mode == Some(Mode::Demo) {
-    for name in ["demo.db", "demo.db-journal", "demo.db-wal", "demo.db-shm"] {
-      match fs::remove_file(dir.join(name)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("Can't reset the sample company: {e}")),
-        _ => {}
-      }
-    }
-  }
-  if let Some(mode) = mode {
-    home(&dir, mode, account.as_ref())?; // a wrong account is refused before it is remembered
-  }
-  if remember != Some(false) {
-    save_choice(&dir, mode, account.clone())?;
-  }
-  if let Some(mode) = mode {
-    *guard = Some(start(&app, mode, account)?);
-  }
-  info(&app, guard.as_ref())
+) -> Result<Info, Problem> {
+  then_tell(&app, &server, |held, at| choose(held, at, mode, fresh, account, remember != Some(false)))
 }
 
 /// Saves keys and restarts the server, so it uses them.
 #[tauri::command(async)]
-pub fn local_server_keys(app: AppHandle, server: State<'_, LocalServer>, values: BTreeMap<String, String>) -> Result<Info, String> {
-  let mut guard = lock(&server);
-  let open = guard.as_ref().map(|r| (r.mode, r.account.clone()));
+pub fn local_server_keys(app: AppHandle, server: State<'_, LocalServer>, values: BTreeMap<String, String>) -> Result<Info, Problem> {
+  then_tell(&app, &server, |held, at| change_keys(held, at, &values))
+}
+
+/// Opens the newest copy of the founder's database, after the one in use turned out to be damaged.
+#[tauri::command(async)]
+pub fn local_server_restore(app: AppHandle, server: State<'_, LocalServer>) -> Result<Info, Problem> {
+  then_tell(&app, &server, open_copy)
+}
+
+/// Shows the folder with the founder's data in Finder or Explorer.
+#[tauri::command(async)]
+pub fn local_server_folder(app: AppHandle) -> Result<(), String> {
+  use tauri_plugin_opener::OpenerExt;
   let base = data_dir(&app)?;
-  let dir = open.as_ref().map_or(Ok(base.clone()), |(mode, account)| home(&base, *mode, account.as_ref()))?;
-  let path = dir.join("keys.env");
-  let text = with_keys(&fs::read_to_string(&path).unwrap_or_default(), &values)?;
-  write_private(&path, &text).map_err(|e| format!("Can't save your keys: {e}"))?;
-  if let Some((mode, account)) = open {
-    stop(guard.take());
-    *guard = Some(start(&app, mode, account)?);
-  }
-  info(&app, guard.as_ref())
+  let Choice { mode, account } = saved_choice(&base);
+  let dir = home(&base, mode.unwrap_or(Mode::Company), account.as_ref())?;
+  app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| format!("Can't open {}: {e}", dir.display()))
 }
 
 #[cfg(test)]
@@ -437,5 +668,273 @@ mod tests {
     assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
     fs::remove_file(path).unwrap();
+  }
+
+  #[test]
+  fn the_reason_is_the_line_that_names_an_error() {
+    let dir = folder("reason");
+    let log = log_of(&dir);
+    let long = "Traceback (most recent call last):\n  File \"x.py\", line 3\nsqlalchemy.exc.OperationalError: (sqlite3.OperationalError) disk is full\n[SQL: PRAGMA x]\n(Background on this error at: https://sqlalche.me/e/21/4xp6)\nERROR:    Application startup failed. Exiting.\n";
+    fs::write(&log, long).unwrap();
+    assert_eq!(reason(&log).unwrap(), "OperationalError: (sqlite3.OperationalError) disk is full");
+    fs::write(&log, "INFO:     Started server process [1]\nERROR:    Application startup failed. Exiting.\n").unwrap();
+    assert_eq!(reason(&log), None);
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn older_logs_are_kept_and_only_a_few() {
+    let dir = folder("logs");
+    for n in 0..6 {
+      write!(fresh_log(&dir).unwrap(), "run {n}").unwrap();
+    }
+    let read = |name: &str| fs::read_to_string(dir.join(name)).ok();
+    assert_eq!(read("server.log").unwrap(), "run 5");
+    assert_eq!([read("server.log.1"), read("server.log.2"), read("server.log.3")].map(Option::unwrap), ["run 4", "run 3", "run 2"]);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 4);
+    drop(fresh_log(&dir).unwrap());
+    drop(fresh_log(&dir).unwrap()); // one that said nothing doesn't push out one that did
+    assert_eq!(read("server.log.1").unwrap(), "run 5");
+    #[cfg(unix)]
+    {
+      use std::os::unix::fs::PermissionsExt;
+      assert_eq!(fs::metadata(log_of(&dir)).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn saving_a_key_never_loses_the_others() {
+    let dir = folder("keys");
+    let path = dir.join("keys.env");
+    let utf16 = |text: &str| [0xff, 0xfe].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect::<Vec<u8>>();
+    for before in [b"# caf\xe9\nSTRIPE_API_KEY=rk_mine\n".to_vec(), "# caf\u{e9}\nSTRIPE_API_KEY=rk_mine\n".into(), b"\xef\xbb\xbf# caf\xc3\xa9\r\nSTRIPE_API_KEY=rk_mine\r\n".to_vec(), utf16("# caf\u{e9}\r\nSTRIPE_API_KEY=rk_mine\r\n")] {
+      fs::write(&path, before).unwrap();
+      assert_eq!(keys_set(&dir), ["STRIPE_API_KEY"]);
+      save_keys(&path, &values(&[("GITHUB_TOKEN", "ghp_new")])).unwrap();
+      assert_eq!(fs::read_to_string(&path).unwrap(), "# caf\u{e9}\nSTRIPE_API_KEY=rk_mine\nGITHUB_TOKEN=ghp_new\n");
+    }
+    // One that can't be read at all is left alone.
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert!(save_keys(&path, &values(&[("GITHUB_TOKEN", "x")])).unwrap_err().contains("nothing was changed"));
+    assert!(path.is_dir());
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn a_copy_takes_the_place_of_a_damaged_file_and_nothing_is_lost() {
+    let dir = folder("restore");
+    let write = |name: &str, text: &str| fs::write(dir.join(name), text).unwrap();
+    write("company.db", "damaged");
+    assert!(restore(&dir).unwrap_err().contains("no earlier copy"));
+    assert_eq!(fs::read_to_string(dir.join("company.db")).unwrap(), "damaged");
+
+    fs::create_dir(dir.join("backups")).unwrap();
+    write("company.db-wal", "unsaved");
+    write("backups/company-20261223T080000.db", "older");
+    write("backups/company-20261224T080000.db", "good");
+    write("backups/copying.new", "half");
+    assert!(newest_copy(&dir).is_some());
+    restore(&dir).unwrap();
+    assert_eq!(fs::read_to_string(dir.join("company.db")).unwrap(), "good");
+    assert!(!dir.join("company.db-wal").exists(), "it belongs to the damaged file");
+    assert_eq!(copies(&dir).len(), 2);
+    let aside: Vec<_> = fs::read_dir(dir.join("backups")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("damaged-")).map(|e| fs::read_to_string(e.path()).unwrap()).collect();
+    assert!(aside.len() == 2 && aside.contains(&"damaged".into()) && aside.contains(&"unsaved".into()));
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn the_choice_is_written_in_one_step() {
+    let dir = folder("choice-file");
+    save_choice(&dir, Some(Mode::Company), Some(account("a1"))).unwrap();
+    // What a crash halfway leaves is beside it, and not in it.
+    fs::write(dir.join("choice.new"), "{\"mode\":").unwrap();
+    assert_eq!(saved_choice(&dir).account, Some(account("a1")));
+    save_choice(&dir, None, None).unwrap();
+    assert!(saved_choice(&dir).mode.is_none() && !dir.join("choice.new").exists());
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("fundaos-server-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+  }
+
+  /// A stand-in for the server that does what the file "does" in its data folder says.
+  #[cfg(unix)]
+  mod with_a_server {
+    use super::*;
+
+    const FAKE: &str = r#"#!/bin/sh
+echo "start $4 $(cat "$2/keys.env" 2>/dev/null | wc -l | tr -d ' ')" >> "$2/starts"
+case "$(cat "$2/does" 2>/dev/null)" in
+  crash) echo '{"port":1,"token":"t"}'; echo "app.main.BoomError: it broke" >&2; exit 3 ;;
+  quiet) exit 3 ;;
+  *) if grep -q damaged "$2/company.db" 2>/dev/null; then echo '{"problem":"damaged","why":"file is not a database"}'; exit 1; fi
+     echo '{"port":4242,"token":"secret"}'; cat > /dev/null; echo stopped >> "$2/starts" ;;
+esac
+"#;
+
+    struct Desk {
+      base: PathBuf,
+      held: Held,
+    }
+
+    impl Desk {
+      fn new(name: &str) -> Desk {
+        let base = folder(name);
+        fs::write(base.join("fake.sh"), FAKE).unwrap();
+        Desk { base, held: Held::default() }
+      }
+
+      fn run(&mut self, work: impl FnOnce(&mut Held, &Place) -> Result<(), Problem>) -> Result<(), Problem> {
+        let fake = self.base.join("fake.sh");
+        let command = || {
+          let mut cmd = Command::new("/bin/sh");
+          cmd.arg(&fake);
+          Some(cmd)
+        };
+        work(&mut self.held, &Place { base: self.base.clone(), command: &command })
+      }
+
+      fn write(&self, name: &str, text: &str) {
+        fs::write(self.base.join(name), text).unwrap();
+      }
+
+      fn starts(&self) -> Vec<String> {
+        fs::read_to_string(self.base.join("starts")).unwrap_or_default().lines().map(String::from).collect()
+      }
+
+      fn wait_until_it_ends(&mut self) {
+        let _ = self.held.running.as_mut().unwrap().child.wait();
+      }
+    }
+
+    impl Drop for Desk {
+      fn drop(&mut self) {
+        stop(self.held.running.take());
+        let _ = fs::remove_dir_all(&self.base);
+      }
+    }
+
+    #[test]
+    fn it_starts_what_was_chosen_and_stops_when_asked() {
+      let mut desk = Desk::new("start");
+      desk.run(|held, at| look(held, at, true, false)).unwrap();
+      assert!(desk.held.running.is_none(), "nothing was chosen yet");
+      desk.run(|held, at| choose(held, at, Some(Mode::Demo), false, None, true)).unwrap();
+      let ready = &desk.held.running.as_ref().unwrap().ready;
+      assert_eq!((ready.port, ready.token.as_str()), (4242, "secret"));
+      desk.run(|held, at| look(held, at, true, false)).unwrap();
+      assert_eq!(desk.starts(), ["start demo 0"], "one that runs isn't started again");
+
+      stop(desk.held.running.take());
+      assert_eq!(desk.starts().last().unwrap(), "stopped", "it got to finish");
+      desk.run(|held, at| look(held, at, false, false)).unwrap();
+      assert!(desk.held.running.is_none());
+      desk.run(|held, at| look(held, at, true, false)).unwrap();
+      assert!(desk.held.running.is_some());
+    }
+
+    #[test]
+    fn choosing_switches_servers_and_remembers_it() {
+      let mut desk = Desk::new("choose");
+      desk.run(|held, at| choose(held, at, Some(Mode::Company), false, Some(account("a1")), true)).unwrap();
+      let own = desk.base.join("accounts/a1");
+      assert!(own.join("starts").exists() && own.join("account.json").exists() && own.join("server.log").exists());
+      // Only to sign in with, so the next start doesn't know about it.
+      desk.run(|held, at| choose(held, at, Some(Mode::Demo), false, None, false)).unwrap();
+      assert!(saved_choice(&desk.base).mode == Some(Mode::Company));
+      // Starting the sample over leaves the company alone.
+      for name in ["demo.db", "demo.db-wal", "company.db"] {
+        desk.write(name, "x");
+      }
+      desk.run(|held, at| choose(held, at, Some(Mode::Demo), true, None, true)).unwrap();
+      assert!(!desk.base.join("demo.db").exists() && !desk.base.join("demo.db-wal").exists() && desk.base.join("company.db").exists());
+      assert_eq!(saved_choice(&desk.base).account, Some(account("a1")));
+      assert!(desk.run(|held, at| choose(held, at, Some(Mode::Company), false, Some(account("../x")), true)).is_err());
+      assert!(saved_choice(&desk.base).mode == Some(Mode::Demo), "a wrong account isn't remembered");
+      desk.run(|held, at| choose(held, at, None, false, None, true)).unwrap();
+      assert!(desk.held.running.is_none() && saved_choice(&desk.base).mode.is_none());
+    }
+
+    #[test]
+    fn saving_keys_starts_it_again_with_them() {
+      let mut desk = Desk::new("save-keys");
+      desk.run(|held, at| choose(held, at, Some(Mode::Company), false, None, true)).unwrap();
+      desk.run(|held, at| change_keys(held, at, &values(&[("STRIPE_API_KEY", "rk_1")]))).unwrap();
+      assert_eq!(desk.starts(), ["start company 0", "stopped", "start company 1"]);
+      assert!(desk.run(|held, at| change_keys(held, at, &values(&[("NOT_A_KEY", "x")]))).is_err());
+      assert_eq!(desk.starts().len(), 3, "a wrong key doesn't stop it");
+    }
+
+    #[test]
+    fn one_that_keeps_stopping_is_left_alone_until_the_founder_asks() {
+      let mut desk = Desk::new("crash");
+      desk.write("does", "crash");
+      desk.run(|held, at| choose(held, at, Some(Mode::Company), false, None, true)).unwrap();
+      let mut last = Ok(());
+      for _ in 0..6 {
+        if desk.held.running.is_some() {
+          desk.wait_until_it_ends();
+        }
+        last = desk.run(|held, at| look(held, at, true, false));
+      }
+      let problem = last.unwrap_err();
+      assert_eq!(problem.kind, "crashing");
+      assert!(problem.message.starts_with("BoomError: it broke"), "{}", problem.message);
+      assert_eq!(desk.starts().len(), CRASHES);
+      assert!(fs::read_to_string(desk.base.join("server.log.1")).unwrap().contains("BoomError"));
+      desk.write("does", "");
+      desk.run(|held, at| look(held, at, true, true)).unwrap();
+      assert!(desk.held.running.is_some() && desk.held.crashes.is_empty());
+    }
+
+    #[test]
+    fn a_crash_now_and_then_is_only_started_again() {
+      let mut desk = Desk::new("now-and-then");
+      desk.write("does", "crash");
+      desk.run(|held, at| choose(held, at, Some(Mode::Company), false, None, true)).unwrap();
+      for _ in 0..4 {
+        desk.wait_until_it_ends();
+        desk.run(|held, at| look(held, at, true, false)).unwrap();
+        for at in &mut desk.held.crashes {
+          *at -= CRASHES_WITHIN / 2;
+        }
+      }
+    }
+
+    #[test]
+    fn a_damaged_database_can_be_exchanged_for_its_copy() {
+      let mut desk = Desk::new("damaged");
+      desk.write("company.db", "damaged");
+      let start = |held: &mut Held, at: &Place| look(held, at, true, false);
+      save_choice(&desk.base, Some(Mode::Company), None).unwrap();
+      let problem = desk.run(start).unwrap_err();
+      assert_eq!((problem.kind.as_str(), problem.copy), ("damaged", None));
+      assert_eq!(problem.message, "The file with your company's data is damaged (file is not a database).");
+      assert_eq!(desk.run(start).unwrap_err(), problem);
+      assert_eq!(desk.starts().len(), 1, "asking again gives the same answer, without starting it");
+      assert!(desk.run(open_copy).is_err());
+
+      fs::create_dir(desk.base.join("backups")).unwrap();
+      desk.write("backups/company-20261224T080000.db", "good");
+      assert!(desk.run(|held, at| look(held, at, true, true)).unwrap_err().copy.is_some());
+      desk.run(open_copy).unwrap();
+      assert!(desk.held.running.is_some());
+      assert_eq!(fs::read_to_string(desk.base.join("company.db")).unwrap(), "good");
+    }
+
+    #[test]
+    fn one_that_says_nothing_is_an_error_with_a_place_to_look() {
+      let mut desk = Desk::new("quiet");
+      desk.write("does", "quiet");
+      let problem = desk.run(|held, at| choose(held, at, Some(Mode::Demo), false, None, true)).unwrap_err();
+      assert!(problem.kind.is_empty() && problem.message.contains("It didn't say why") && problem.message.contains("server.log"));
+    }
   }
 }
