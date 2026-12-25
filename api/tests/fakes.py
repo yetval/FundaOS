@@ -121,6 +121,9 @@ class _Imap(socketserver.StreamRequestHandler):
                 self.say(f"* {len(google.inbox)} EXISTS")
             elif "X-GM-RAW" in command:
                 self.say("* SEARCH " + " ".join(str(i + 1) for i in range(len(google.inbox))))
+            elif "SEARCH X-GM-MSGID" in command:
+                wanted = int(command.rsplit(" ", 1)[1])
+                self.say("* SEARCH " + " ".join(str(i + 1) for i, mail in enumerate(google.inbox) if mail.gm_id == wanted))
             elif "HEADER Message-ID" in command:
                 wanted = command.rsplit(" ", 1)[1].strip('"')
                 hits = [str(i + 1) for i, raw in enumerate(google.sent) if message_from_bytes(raw)["Message-ID"] == wanted]

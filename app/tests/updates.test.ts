@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EMPTY_PLAN } from "../src/lib/runway.ts";
-import { cashLines, hasCash, nextPart, numbersMissing, numbersUsed, partsLeft, suggested, undecided, unfilled, withCash, withoutCash } from "../src/lib/updates.ts";
+import { blank, cashLines, hasCash, nextPart, numbersMissing, numbersUsed, partsLeft, suggested, undecided, unfilled, withCash, withoutCash } from "../src/lib/updates.ts";
 
 test("an outline counts the parts only the founder can write, by the server's own words", () => {
   const server = readFileSync(new URL("../../api/app/services/updates.py", import.meta.url), "utf8");
@@ -86,4 +86,10 @@ test("the raise suggests who said yes first, with why, and names who is still de
   assert.deepEqual(suggested(investors, []).map((s) => `${s.name}: ${s.why}`), ["Grace: committed $50,000", "Dana: in due diligence"]);
   assert.deepEqual(suggested(investors, ["GRACE@g.com", "dana@northside.vc"]), []);
   assert.deepEqual(undecided(investors, ["Dana@northside.vc", "ben@c.vc", "grace@g.com"]), ["Dana, in due diligence", "Ben, passed"]);
+});
+
+test("an update without a subject or without a word in it isn't ready", () => {
+  assert.equal(blank("December", "Hi"), null);
+  assert.equal(blank("  ", "Hi"), "Add a subject.");
+  assert.equal(blank("December", " \n "), "There's nothing in it yet.");
 });

@@ -148,7 +148,7 @@ export default function Market() {
       <Card
         title="Agents and skills"
         tabs={tabs.map((t) => (
-          <Tab key={t.id} on={!searching && kind === t.id} count={t.count} onClick={() => show(t.id)}>
+          <Tab key={t.id} on={!searching && kind === t.id} count={!searching && kind === t.id && t.count !== undefined ? found.length : t.count} onClick={() => show(t.id)}>
             {t.name}
           </Tab>
         ))}

@@ -122,3 +122,9 @@ test("names read like names", () => {
   assert.equal(readable("pr-review-toolkit"), "PR Review Toolkit");
   assert.equal(readable("adobe-for-creativity"), "Adobe for Creativity");
 });
+
+test("the agent with that very name comes first, then names that start with it", () => {
+  const item = (name: string, about = "") => ({ name, maker: "", about });
+  const items = [item("GitHub Copilot CLI"), item("Kimi Code", "Works like Pi"), item("Pi"), item("apipilot"), item("pi-tools")];
+  assert.deepEqual(search(items, "pi").map((i) => i.name), ["Pi", "pi-tools", "GitHub Copilot CLI", "apipilot", "Kimi Code"]);
+});

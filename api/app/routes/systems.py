@@ -14,6 +14,7 @@ from ..auth import current_user
 from ..db import get_db
 from ..models import Check, Incident, Monitor, User
 from ..services import uptime
+from ..trouble import Body, Id
 
 router = APIRouter(prefix="/systems", tags=["systems"])
 
@@ -73,7 +74,7 @@ async def overview(user: User = Depends(current_user), db: AsyncSession = Depend
     }
 
 
-class MonitorIn(BaseModel):
+class MonitorIn(Body):
     name: str = Field("", max_length=200)  # empty: named after its address
     url: str = Field(max_length=2000)
 
@@ -112,7 +113,7 @@ async def add_monitor(body: MonitorIn, user: User = Depends(current_user), db: A
 
 
 @router.delete("/monitors/{monitor_id}")
-async def delete_monitor(monitor_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def delete_monitor(monitor_id: Id, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     m = await db.get(Monitor, monitor_id)
     if not m or m.user_id != user.id:
         raise HTTPException(status_code=404, detail="Monitor not found")
@@ -142,18 +143,18 @@ async def _incident(db: AsyncSession, user: User, incident_id: int) -> Incident:
 
 
 @router.get("/incidents/{incident_id}")
-async def get_incident(incident_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def get_incident(incident_id: Id, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     i = await _incident(db, user, incident_id)
     m = await db.get(Monitor, i.monitor_id)
     return incident_out(i, {i.monitor_id: m.name if m else "?"}, full=True)
 
 
-class IncidentIn(BaseModel):
+class IncidentIn(Body):
     summary: str = Field(min_length=1, max_length=8000)
 
 
 @router.patch("/incidents/{incident_id}")
-async def edit_incident(incident_id: int, body: IncidentIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def edit_incident(incident_id: Id, body: IncidentIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """Puts back the explanation the founder had, when a new one is worse."""
     i = await _incident(db, user, incident_id)
     i.summary = body.summary
@@ -163,7 +164,7 @@ async def edit_incident(incident_id: int, body: IncidentIn, user: User = Depends
 
 
 @router.post("/incidents/{incident_id}/summarize")
-async def summarize(incident_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def summarize(incident_id: Id, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     i = await uptime.summarize_incident(db, user, await _incident(db, user, incident_id))
     m = await db.get(Monitor, i.monitor_id)
     return incident_out(i, {i.monitor_id: m.name if m else "?"}, full=True)

@@ -19,6 +19,7 @@ from ..integrations.client import ProviderError, connection_status
 from ..logos import logo
 from ..models import User
 from ..services import media
+from ..trouble import Body
 
 router = APIRouter(prefix="/media", tags=["media"])
 
@@ -48,7 +49,7 @@ async def accounts(fresh: bool = False, user: User = Depends(current_user)):
     return await buffer.overview(user.id, fresh)
 
 
-class Watch(BaseModel):
+class Watch(Body):
     words: str | None = Field(None, max_length=80)
 
 

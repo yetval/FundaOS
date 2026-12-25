@@ -31,7 +31,7 @@ function useHealth(pathname: string): Monitor[] {
     const t = window.setInterval(load, 60_000);
     return () => window.clearInterval(t);
   }, [pathname]);
-  return data?.monitors.filter((m) => m.status === "down") ?? [];
+  return data?.monitors?.filter((m) => m.status === "down") ?? [];
 }
 
 export default function Shell({ children }: { children: ReactNode }) {
@@ -78,11 +78,6 @@ export default function Shell({ children }: { children: ReactNode }) {
   });
 
   const reachable = useReachable();
-  useEffect(() => {
-    if (reachable) return;
-    const t = window.setInterval(() => void api.me().catch(() => undefined), 3000);
-    return () => window.clearInterval(t);
-  }, [reachable]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -90,6 +85,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       if (e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandOpen(!commandOpen);
+        setChatOpen(false); // it would lie on top, and hide what is typed
         return;
       }
       // On Windows and Linux, Ctrl belongs to the program running in the terminal.

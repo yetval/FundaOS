@@ -9,6 +9,12 @@ const onX = (text: string) => [...text].reduce((n, c) => n + (/[\u0000-\u10ff\u2
 /** What a reader sees as one character. A family emoji is one, and not five. */
 const graphemes = (text: string) => [...new Intl.Segmenter().segment(text)].length;
 
+/** Whether a file starts the way a JPG, PNG or WebP does. The server looks at the same bytes (api/app/routes/media.py). */
+export function isPicture(start: Uint8Array): boolean {
+  const is = (at: number, ...bytes: number[]) => bytes.every((b, i) => start[at + i] === b);
+  return is(0, 0xff, 0xd8, 0xff) || is(0, 0x89, 0x50, 0x4e, 0x47) || (is(0, 0x52, 0x49, 0x46, 0x46) && is(8, 0x57, 0x45, 0x42, 0x50));
+}
+
 /** How long a post is, the way its network counts. X and Mastodon count a link as 23, whatever its length. */
 export function postLength(network: string, text: string): number {
   switch (network) {

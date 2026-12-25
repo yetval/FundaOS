@@ -18,6 +18,7 @@ from ..integrations.client import _integration_key, connection_status
 from ..models import User
 from ..services import meetings, stored
 from ..services.metrics import business_metrics
+from ..trouble import Body
 from ..integrations.client import NotConnected, ProviderError
 
 router = APIRouter()
@@ -54,7 +55,7 @@ async def me(user: User = Depends(current_user)):
     }
 
 
-class ProfilePatch(BaseModel):
+class ProfilePatch(Body):
     name: str | None = Field(None, max_length=200)
     company_name: str | None = Field(None, max_length=200)
     cash_on_hand: float | None = Field(None, ge=0, le=1e12)
@@ -81,6 +82,8 @@ def open_view(user: User, role: str) -> None:
 @router.patch("/me")
 async def update_me(patch: ProfilePatch, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     data = patch.model_dump(exclude_unset=True)
+    if data.get("onboarded", True) is None:
+        del data["onboarded"]
     if "investor_emails" in data:
         data["investor_emails"] = gmail.valid_addresses(data["investor_emails"] or [])
     if "github_repos" in data:
@@ -195,7 +198,7 @@ class LayoutItem(BaseModel):
         return max(low, min(high, value))
 
 
-class BoardContent(BaseModel):
+class BoardContent(Body):
     panels: list[Panel] = Field(default_factory=list, max_length=MAX_PANELS)
     layout: list[LayoutItem] = Field(default_factory=list, max_length=MAX_PANELS)
 

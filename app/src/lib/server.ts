@@ -3,6 +3,8 @@
  * or one at an address the founder typed in (or that was built in).
  */
 
+import { cleanAddress, isServer, savedAddress } from "./address.ts";
+
 const API_URL_KEY = "fundaos.apiUrl";
 
 export type LocalMode = "demo" | "company";
@@ -37,7 +39,7 @@ export interface LocalServer {
 let local: LocalServer = { available: false, mode: null, url: null, token: null, keys: [], account: null, google: false };
 
 const builtIn = () => import.meta.env?.VITE_API_URL || "";
-const saved = () => localStorage.getItem(API_URL_KEY) || "";
+const saved = () => savedAddress(localStorage.getItem(API_URL_KEY));
 
 async function call(command: string, args: Record<string, unknown>): Promise<LocalServer> {
   const { invoke } = await import("@tauri-apps/api/core");
@@ -64,9 +66,6 @@ export const serverName = () => (usingLocal() ? `local-${local.mode}${local.acco
 /** Where posts being written are kept. The demo and each account have their own, because everyone here has the same id. */
 export const deskKey = (id: string) => `fundaos.media.${usingLocal() && serverName() !== "local-company" ? `${serverName()}.` : ""}${id}`;
 
-export function setApiUrl(url: string) {
-  localStorage.setItem(API_URL_KEY, url.trim());
-}
 
 /**
  * Finds the server when the app opens. False means the founder hasn't chosen one yet.
@@ -105,9 +104,11 @@ export async function hasLocal(): Promise<boolean> {
   return call("local_server", { start: false }).then((s) => s.available, () => false);
 }
 
-/** Uses the server at `url`, and stops the one on this computer. */
-export async function openRemote(url: string) {
-  setApiUrl(url);
+/** Uses the server at an address someone typed, and stops the one on this computer. An address where no FundaOS server answers changes nothing. */
+export async function openRemote(typed: string) {
+  const url = cleanAddress(typed);
+  if (!(await isServer(url, 10_000))) throw new Error(`No FundaOS server answers at ${url}. Check the address, and that the server is running and lets this app in (ALLOWED_ORIGINS).`);
+  localStorage.setItem(API_URL_KEY, url);
   if (local.url) await call("local_server_choose", { mode: null, fresh: false, account: null });
 }
 

@@ -421,7 +421,7 @@ export default function Runway() {
         <Card title="Cash lasts">
           <div className="mb-5 flex flex-wrap gap-x-12 gap-y-4">
             <Figure label={next ? "Today's path" : undefined} forecast={base} months={baseMonths} today={today} mark={next ? "bg-subtle" : "bg-fg"} />
-            {next && <Figure label={planLabel(plan, today)} forecast={next} months={forecastText(next)} today={today} mark="bg-fg" />}
+            {next && <Figure label={planLabel(plan, today, now)} forecast={next} months={forecastText(next)} today={today} mark="bg-fg" />}
           </div>
           {base.months === 0 && (!next || next.months === 0) ? (
             <p className="text-sm text-muted">No cash left. Add a raise to see how long it would last.</p>

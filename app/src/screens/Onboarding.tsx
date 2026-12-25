@@ -14,6 +14,7 @@ import { mayReload } from "../lib/quit";
 import { EMPTY_PLAN, forecast, forecastText, monthsText, runwaySource, startingPoint, untilText } from "../lib/runway";
 import { usingLocal } from "../lib/server";
 import { OPEN } from "../lib/motion";
+import { changeServer } from "../components/ServerForm";
 import { cn, money, parseAmount, parseEmails } from "../lib/utils";
 import { BUSINESS_TYPES } from "../workspace/catalog";
 import { roleOf, ROLES } from "../workspace/roles";
@@ -180,6 +181,11 @@ export default function Onboarding() {
           {!again && demo && me && (
             <Button variant="ghost" className="-mr-3 ml-auto" disabled={busy} onClick={() => void mayReload().then((yes) => (yes ? restartDemo(me, false) : undefined)).catch(setError)}>
               Use the sample company
+            </Button>
+          )}
+          {!again && !demo && !usingLocal() && (
+            <Button variant="ghost" className="-mr-3 ml-auto" disabled={busy} onClick={changeServer}>
+              Change server
             </Button>
           )}
           {again && (

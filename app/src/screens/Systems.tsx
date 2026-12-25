@@ -10,6 +10,7 @@ import { say } from "../lib/say";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { useKeys } from "../lib/keys";
+import { removedSites } from "../lib/removedSites";
 import { uptimeText, watchedBriefly } from "../lib/uptime";
 import { useAsync } from "../lib/useAsync";
 import { clock, cn, timeAgo } from "../lib/utils";
@@ -36,7 +37,7 @@ export default function Systems() {
   // Removed from view at once, and from the server when the time to undo is up.
   const [removed, setRemoved] = useState<Monitor | null>(null);
   const pending = useRef<{ id: number; timer: number } | null>(null);
-  const monitors = data?.monitors.filter((m) => m.id !== removed?.id);
+  const monitors = data?.monitors.filter((m) => m.id !== removed?.id && !removedSites.ids().includes(m.id));
   const none = data?.monitors.length === 0;
   const incidentId = params.get("incident");
 
@@ -72,21 +73,20 @@ export default function Systems() {
     if (!now) return;
     pending.current = null;
     window.clearTimeout(now.timer);
-    await api.deleteMonitor(now.id).catch(setActionError);
+    await removedSites.finish(now.id).catch(setActionError);
     await reload();
     setRemoved((m) => (m?.id === now.id ? null : m));
   }, [reload]);
+  useEffect(() => () => void finish(), [finish]); // left before the time to undo was up
   useEffect(() => {
-    const now = () => void finish(); // closed before the time to undo was up
-    window.addEventListener("pagehide", now);
-    return () => {
-      window.removeEventListener("pagehide", now);
-      now();
-    };
-  }, [finish]);
+    // The window closed on these, or the server was away.
+    const left = removedSites.ids().filter((id) => id !== pending.current?.id);
+    if (left.length) void Promise.allSettled(left.map(removedSites.finish)).then(() => reload());
+  }, [reload]);
 
   async function remove(m: Monitor) {
     await finish();
+    removedSites.add(m.id); // so it stays gone when the window closes before the time to undo is up
     setRemoved(m);
     pending.current = { id: m.id, timer: window.setTimeout(() => void finish(), UNDO_MS) };
   }
@@ -94,6 +94,7 @@ export default function Systems() {
   function putBack() {
     if (!pending.current) return;
     window.clearTimeout(pending.current.timer);
+    removedSites.keep(pending.current.id);
     pending.current = null;
     setRemoved(null);
   }
@@ -202,7 +203,7 @@ export default function Systems() {
         }
       >
         {(adding || none) && <Card title="Watch a website">{form}</Card>}
-        {!none && (
+        {(!none || actionError || incidentId || data!.incidents.length > 0) && (
           <Card title="Incidents, last 7 days">
             <ErrorNote
               error={error && isOffline(error) ? "Your websites show up here when the server is back." : (error ?? actionError)}
@@ -210,7 +211,8 @@ export default function Systems() {
               className="mb-3"
             />
             {loading && !data && <Skeleton row="entity" count={2} label="Loading incidents" />}
-            {data?.incidents.length === 0 && <p className="text-sm text-subtle">No incidents.</p>}
+            {data?.incidents.length === 0 && <p className="text-sm text-subtle">{none ? "Nothing is being watched yet." : "No incidents."}</p>}
+            {data && incidentId && !data.incidents.some((i) => String(i.id) === incidentId) && <p role="status" className="my-2 text-sm text-muted">That incident is older than 7 days, or its website isn't watched any more.</p>}
             {data && (
               <div className="-mx-3">
               {data.incidents.map((i) => {

@@ -1,44 +1,44 @@
+import { isServer } from "./address";
+import { ApiError, cutOff, readAnswer, unsure } from "./answers";
 import { getToken } from "./auth";
-import { setReachable } from "./online";
+import { askWith, lost } from "./online";
 import type { Plan } from "./runway";
 import { type Account, apiUrl, revive, type ServerKey } from "./server";
 
-export class ApiError extends Error {
-  status: number;
-  code?: string;
-  provider?: string;
-  constructor(status: number, message: string, code?: string, provider?: string) {
-    super(message);
-    this.status = status;
-    this.code = code;
-    this.provider = provider;
-  }
-}
+export { ApiError };
 
 // How long to wait before saying so. Without an end, one lost answer would leave a screen loading for good.
 const READ_MS = 30_000;
 const WRITE_MS = 180_000; // writing a brief or answering a question can take an AI model a while
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+askWith(async () => {
+  const there = await isServer(apiUrl(), 5000);
+  if (!there) revive();
+  return there;
+});
+
+/** `needs` are fields the answer can't do without. Every server there ever was has them. */
+async function request<T>(method: string, path: string, body?: unknown, needs: readonly string[] = []): Promise<T> {
   const token = await getToken();
   const reading = method === "GET";
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), reading ? READ_MS : WRITE_MS);
   try {
-    return await answer<T>(method, path, body, token, stop.signal);
+    return await answer<T>(method, path, body, token, stop.signal, needs);
   } catch (e) {
     if (!stop.signal.aborted) throw e;
-    if (!reading) throw new ApiError(0, "The server took too long to answer. It may still have worked, so check before you try again.", "timeout");
-    // The same as not being reached: the top bar says so, and what is on screen loads again once it answers.
-    setReachable(false);
+    if (!reading) throw unsure("The server took too long to answer.");
+    if (await lost()) throw cutOff(true);
+    // The top bar says so, and what is on screen loads again once it answers.
     throw new ApiError(0, `The FundaOS server at ${apiUrl()} didn't answer`, "offline");
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function answer<T>(method: string, path: string, body: unknown, token: string | null | undefined, signal: AbortSignal): Promise<T> {
+async function answer<T>(method: string, path: string, body: unknown, token: string | null | undefined, signal: AbortSignal, needs: readonly string[]): Promise<T> {
   let res: Response;
+  let text: string;
   try {
     res = await fetch(`${apiUrl()}${path}`, {
       method,
@@ -49,24 +49,13 @@ async function answer<T>(method: string, path: string, body: unknown, token: str
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     });
+    text = await res.text();
   } catch (e) {
     if (signal.aborted) throw e;
-    setReachable(false);
-    revive();
+    if (await lost()) throw cutOff(method === "GET");
     throw new ApiError(0, `Can't reach the FundaOS server at ${apiUrl()}`, "offline");
   }
-  setReachable(true);
-  const data = await res.json().catch((e) => {
-    if (signal.aborted) throw e;
-    return {};
-  });
-  if (!res.ok) {
-    // A rejected field comes back as a list, each entry with its own message.
-    const first = Array.isArray(data.detail) ? data.detail[0]?.msg : data.detail;
-    const detail = typeof first === "string" ? first : res.status >= 500 ? "FundaOS had a problem. Try again in a moment." : `Request failed (${res.status})`;
-    throw new ApiError(res.status, detail, data.code, data.provider);
-  }
-  return data as T;
+  return readAnswer<T>(res.status, text, { reading: method === "GET", needs });
 }
 
 /** True when the server couldn't be reached at all. The top bar already says so. */
@@ -601,35 +590,35 @@ const tzOffset = () => -new Date().getTimezoneOffset();
 // ---- Endpoints ----
 
 export const api = {
-  me: () => request<Me>("GET", "/me"),
-  updateMe: (patch: Partial<Me>) => request<Me>("PATCH", "/me", patch),
+  me: () => request<Me>("GET", "/me", undefined, ["id"]),
+  updateMe: (patch: Partial<Me>) => request<Me>("PATCH", "/me", patch, ["id"]),
   /** A link for the browser. `account` in the state is who signed in there. */
   googleSignIn: () => request<{ url: string }>("POST", "/account/google"),
   googleState: () => request<{ account: Account | null; failed: string | null }>("GET", "/account/google"),
   restartDemo: (setup: boolean) => request<{ ok: boolean }>("POST", "/demo/restart", { setup }),
-  myData: () => request<StoredData>("GET", "/me/data"),
+  myData: () => request<StoredData>("GET", "/me/data", undefined, ["access"]),
   /** Deletes the stored copy of the mail. Nothing changes in Gmail. */
   deleteMyMail: () => request<{ deleted: number }>("DELETE", "/me/mail"),
   /** Deletes the account and everything stored for it, keys and sign-ins included. */
   deleteMe: () => request<{ ok: boolean }>("DELETE", "/me", { keys_too: true }),
-  connections: () => request<{ providers: Connections; nango_enabled: boolean }>("GET", "/connections"),
+  connections: () => request<{ providers: Connections; nango_enabled: boolean }>("GET", "/connections", undefined, ["providers"]),
   connectSession: (provider: Provider) =>
     request<{ connect_link: string; token: string }>("POST", "/connections/session", { provider }),
   /** Tries keys on the server without saving them. */
   checkKeys: async (values: Partial<Record<ServerKey, string>>) =>
     (await request<{ results: Partial<Record<ServerKey, KeyResult>> }>("POST", "/connections/check", { values })).results,
-  metrics: () => request<Metrics>("GET", "/metrics"),
+  metrics: () => request<Metrics>("GET", "/metrics", undefined, ["cash_on_hand", "monthly_expenses"]),
   /** `known` are the versions this change follows. With any other on the server, another window was there first. */
   saveWorkspace: (ws: Workspace, known?: (string | null)[]) => request<{ workspace: Workspace }>("PUT", "/me/workspace", { ...ws, known }),
-  githubActivity: (days = 7) => request<GithubActivity>("GET", `/github/activity?days=${days}`),
-  meetingsToday: () => request<{ connected: boolean; events: MeetingPrep[] }>("GET", `/calendar/today?tz_offset=${tzOffset()}`),
+  githubActivity: (days = 7) => request<GithubActivity>("GET", `/github/activity?days=${days}`, undefined, ["repos"]),
+  meetingsToday: () => request<{ connected: boolean; events: MeetingPrep[] }>("GET", `/calendar/today?tz_offset=${tzOffset()}`, undefined, ["events"]),
   meetingBrief: (id: string) =>
     request<AIPrep>("POST", `/calendar/prep/${encodeURIComponent(id)}?tz_offset=${tzOffset()}`),
 
-  inbox: (view: "open" | SideView = "open") => request<{ emails: EmailSummary[] }>("GET", `/inbox?view=${view}`),
-  searchInbox: (q: string) => request<{ emails: EmailSummary[]; more: boolean }>("GET", `/inbox/search?q=${encodeURIComponent(q)}`),
+  inbox: (view: "open" | SideView = "open") => request<{ emails: EmailSummary[] }>("GET", `/inbox?view=${view}`, undefined, ["emails"]),
+  searchInbox: (q: string) => request<{ emails: EmailSummary[]; more: boolean }>("GET", `/inbox/search?q=${encodeURIComponent(q)}`, undefined, ["emails"]),
   syncInbox: () => request<{ added: number }>("POST", "/inbox/sync"),
-  email: (id: string) => request<EmailFull>("GET", `/inbox/${encodeURIComponent(id)}`),
+  email: (id: string) => request<EmailFull>("GET", `/inbox/${encodeURIComponent(id)}`, undefined, ["id"]),
   draft: (id: string, fix?: FixChanges) =>
     request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/draft`, fix && { fix }),
   patchEmail: (id: string, patch: Partial<Pick<EmailFull, "draft" | "draft_sources" | "status" | "lane" | "snoozed_until">>) =>
@@ -644,7 +633,7 @@ export const api = {
   /** With `bug`, the email reads like a bug report, and its sender stays on Home until it is fixed. */
   send: (id: string, body: string, bug = false) => request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/send`, { body, bug }),
 
-  promises: () => request<Promises>("GET", "/promises"),
+  promises: () => request<Promises>("GET", "/promises", undefined, ["promises"]),
   fixNews: (email_id: string, news: "started" | "ready" | "undone" | "stopped", commits: string[] = [], files = 0) =>
     request<Promises>("POST", "/promises/fix", { email_id, news, commits, files }),
   /** Looks whether a merged pull request shipped a fix. The server asks GitHub every couple of minutes at most. */
@@ -654,19 +643,19 @@ export const api = {
   draftFollowUp: (id: number, email_id: string, fix?: FixChanges) => request<EmailFull>("POST", `/promises/${id}/draft`, { email_id, fix }),
   tell: (id: number, email_id: string, body: string) => request<EmailFull>("POST", `/promises/${id}/tell`, { email_id, body }),
 
-  systems: () => request<{ monitors: Monitor[]; incidents: Incident[] }>("GET", "/systems"),
+  systems: () => request<{ monitors: Monitor[]; incidents: Incident[] }>("GET", "/systems", undefined, ["monitors", "incidents"]),
   addMonitor: (name: string, url: string) => request<Monitor & { known?: boolean }>("POST", "/systems/monitors", { name, url }),
   deleteMonitor: (id: number) => request<{ ok: boolean }>("DELETE", `/systems/monitors/${id}`),
   checkNow: () => request<{ checked: number }>("POST", "/systems/check"),
-  incident: (id: number) => request<Incident>("GET", `/systems/incidents/${id}`),
+  incident: (id: number) => request<Incident>("GET", `/systems/incidents/${id}`, undefined, ["id"]),
   explainIncident: (id: number) => request<Incident>("POST", `/systems/incidents/${id}/summarize`),
   /** Puts back an earlier explanation. */
   restoreIncident: (id: number, summary: string) => request<Incident>("PATCH", `/systems/incidents/${id}`, { summary }),
 
   /** Today's brief. The server writes it on the first call of the founder's day, and only once. */
-  brief: () => request<{ brief: Brief }>("POST", `/brief/today?tz_offset=${tzOffset()}`),
+  brief: () => request<{ brief: Brief }>("POST", `/brief/today?tz_offset=${tzOffset()}`, undefined, ["brief"]),
   refreshBrief: () => request<{ brief: Brief }>("POST", `/brief/refresh?tz_offset=${tzOffset()}`),
-  runwayPlan: () => request<{ plan: Plan | null }>("GET", "/runway/plan"),
+  runwayPlan: () => request<{ plan: Plan | null }>("GET", "/runway/plan", undefined, ["plan"]),
   saveRunwayPlan: (plan: Plan) => request<{ plan: Plan }>("PUT", "/runway/plan", plan),
   ask: (question: string, history: ChatTurn[]) =>
     request<{ answer: string; sources: string[]; team: TeamMember[] }>("POST", "/ask", {
@@ -674,14 +663,14 @@ export const api = {
       history: history.slice(-20).map(({ role, content }) => ({ role, content })),
     }),
 
-  apps: () => request<Apps>("GET", "/apps"),
+  apps: () => request<Apps>("GET", "/apps", undefined, ["apps"]),
   /** A link that opens the app's own sign-in in the browser. It works once. */
   signIn: (id: string) => request<{ url: string }>("POST", `/apps/${id}/signin`),
   saveToken: (id: string, token: string) => request<{ checked: boolean }>("PUT", `/apps/${id}/token`, { token }),
   unlinkApp: (id: string) => request<{ ok: boolean }>("DELETE", `/apps/${id}`),
 
-  ai: () => request<AiState>("GET", "/ai"),
-  aiModels: (provider: AiProvider) => request<{ models: { id: string; name: string }[] }>("GET", `/ai/models/${provider}`),
+  ai: () => request<AiState>("GET", "/ai", undefined, ["providers", "tiers"]),
+  aiModels: (provider: AiProvider) => request<{ models: { id: string; name: string }[] }>("GET", `/ai/models/${provider}`, undefined, ["models"]),
   saveAiKey: (provider: AiProvider, key: string) => request<AiState & { checked: boolean }>("PUT", `/ai/keys/${provider}`, { key }),
   removeAiKey: (provider: AiProvider) => request<AiState>("DELETE", `/ai/keys/${provider}`),
   /** A link for the browser. For Claude, it looks whether the sign-in in the terminal works. */
@@ -691,35 +680,37 @@ export const api = {
   changeAi: (patch: Partial<Record<Tier, { provider: AiProvider; model: string } | null>> & { monthly_budget?: number | null }) =>
     request<AiState>("PATCH", "/ai", patch),
 
-  market: () => request<Market>("GET", "/market"),
+  market: () => request<Market>("GET", "/market", undefined, ["agents", "skills", "stack"]),
   changeStack: (id: string, on: boolean) => request<{ stack: string[] }>("PUT", "/market/stack", { id, on }),
 
-  media: () => request<MediaPage>("GET", "/media"),
-  mediaAccounts: (fresh = false) => request<Accounts>("GET", `/media/accounts${fresh ? "?fresh=true" : ""}`),
-  mentions: () => request<MentionList>("GET", "/media/mentions"),
+  media: () => request<MediaPage>("GET", "/media", undefined, ["networks", "buffer", "press"]),
+  mediaAccounts: (fresh = false) => request<Accounts>("GET", `/media/accounts${fresh ? "?fresh=true" : ""}`, undefined, ["channels", "planned", "sent"]),
+  mentions: () => request<MentionList>("GET", "/media/mentions", undefined, ["items"]),
   watchFor: (words: string | null) => request<{ watch: string | null }>("PUT", "/media/watch", { words }),
   writePosts: (about: string, networks: string[]) => request<{ posts: { network: string; text: string; added: string[] }[] }>("POST", "/media/write", { about, networks }),
   /** Only the Post button calls this. */
-  publishPosts: (body: PublishRequest) => request<{ results: PostResult[] }>("POST", "/media/post", body),
+  publishPosts: (body: PublishRequest) => request<{ results: PostResult[] }>("POST", "/media/post", body, ["results"]),
 
-  raise: () => request<Raise>("GET", "/raise"),
+  raise: () => request<Raise>("GET", "/raise", undefined, ["round", "target", "investors"]),
   scanRaise: () => request<Raise>("POST", "/raise/scan"),
-  changeRaise: (patch: { round?: Round | null; target?: number | null }) => request<Raise>("PATCH", "/raise", patch),
+  changeRaise: (patch: { round?: Round | "none" | null; target?: number | null }) => request<Raise>("PATCH", "/raise", patch),
   changeInvestor: (patch: { email: string; name?: string; firm?: string; stage?: Stage; amount?: number | null; hidden?: boolean }) =>
     request<Raise>("PUT", "/raise/investors", patch),
   /** Without `github` only what this server knows itself, and `github` in the answer is empty. */
-  issues: (github = true) => request<Issues>("GET", github ? "/issues" : "/issues?ask_github=false"),
+  issues: (github = true) => request<Issues>("GET", github ? "/issues" : "/issues?ask_github=false", undefined, ["down", "reports", "github"]),
   /** What the people with open mail pay. An older server doesn't know. */
   waitingCustomers: () =>
-    request<{ customers: Record<string, unknown>[]; checked: boolean }>("GET", "/customers/waiting").catch((e: unknown) => {
+    request<{ customers: Record<string, unknown>[]; checked: boolean }>("GET", "/customers/waiting", undefined, ["customers"]).catch((e: unknown) => {
       if (e instanceof ApiError && e.status === 404) return { customers: [], checked: false };
       throw e;
     }),
-  leads: () => request<{ mail: boolean; leads: Lead[] }>("GET", "/leads"),
+  leads: () => request<{ mail: boolean; leads: Lead[] }>("GET", "/leads", undefined, ["leads"]),
 
-  updates: () => request<{ updates: InvestorUpdate[] }>("GET", "/updates"),
+  updates: () => request<{ updates: InvestorUpdate[] }>("GET", "/updates", undefined, ["updates"]),
   generateUpdate: () => request<InvestorUpdate>("POST", "/updates/generate"),
-  patchUpdate: (id: number, patch: Partial<Pick<InvestorUpdate, "subject" | "body" | "recipients">>) =>
+  patchUpdate: (id: number, patch: Partial<Pick<InvestorUpdate, "subject" | "body" | "recipients">> & { body_was?: string }) =>
     request<InvestorUpdate>("PATCH", `/updates/${id}`, patch),
+  /** Only a draft. What was sent stays on record. */
+  deleteUpdate: (id: number) => request<{ ok: boolean }>("DELETE", `/updates/${id}`),
   sendUpdate: (id: number) => request<InvestorUpdate>("POST", `/updates/${id}/send`),
 };

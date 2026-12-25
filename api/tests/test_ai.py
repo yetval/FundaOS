@@ -287,3 +287,11 @@ async def test_tokens_are_counted_against_the_budget(client, fake, monkeypatch):
         assert usage["used"] == 1200 and usage["left"] == 0
         assert usage["by_model"] == [{"tier": "agent", "provider": "openai", "model": "m", "input": 900, "output": 300, "calls": 3}]
         assert await db.get(AiUsage, 1) is not None
+
+
+def test_a_question_never_gets_a_made_up_forecast(client, fake, monkeypatch):
+    client.get("/me", headers=AUTH)
+    use(monkeypatch, orchestrator=("openai", "lead"))
+    fake.answers += [says("Which of the two costs more?")]
+    assert client.post("/ask", headers=AUTH, json={"question": "what if we fire 2 people"}).json()["answer"] == "Which of the two costs more?"
+    assert "never give a number of months" in json.dumps(fake.asked[0][1])

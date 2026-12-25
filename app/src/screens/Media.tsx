@@ -10,9 +10,9 @@ import { api, isOffline, type Accounts, type MediaPage, type Network, type Socia
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { useGrow } from "../lib/grow";
-import { forInput, goesOut, numbers, postLength } from "../lib/media";
+import { forInput, goesOut, isPicture, numbers, postLength } from "../lib/media";
 import { dismiss, notify } from "../lib/notices";
-import { createDesk, type Desk, type Draft } from "../lib/posts";
+import { createDesk, heldBack, type Desk, type Draft, type When } from "../lib/posts";
 import { deskKey } from "../lib/server";
 import { useSignInWait } from "../lib/signin";
 import { settingsLink } from "../lib/settings";
@@ -102,7 +102,8 @@ const inAccounts = (n: number) => `${n} ${n === 1 ? "account" : "accounts"}`;
 function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Accounts | null; onPosted: () => void }) {
   const { me } = useApp();
   const aiOff = me?.server?.ai_enabled === false;
-  const [{ note, picked, drafts }, desk] = useDesk(me?.id ?? "");
+  const [now, desk] = useDesk(me?.id ?? "");
+  const { note, picked, drafts, when, at, picture, lostPicture } = now;
   const [writing, setWriting] = useState(false);
   const posting = drafts.some((d) => d.posting);
   useEffect(() => {
@@ -111,9 +112,12 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
     return () => void onScreen--;
   }, []);
   const [error, setError] = useState<Error | null>(null);
-  const [when, setWhen] = useState<"now" | "queue" | "at">("now");
-  const [at, setAt] = useState(() => forInput(new Date(Date.now() + 3_600_000)));
-  const [picture, setPicture] = useState<{ name: string; url: string } | null>(null);
+  const [, look] = useState(0); // a time that was still to come passes while the page is open
+  useEffect(() => {
+    if (when !== "at") return;
+    const t = window.setInterval(() => look((n) => n + 1), 15_000);
+    return () => window.clearInterval(t);
+  }, [when]);
   const file = useRef<HTMLInputElement>(null);
   const writes = page.networks.filter((n) => n.writes);
   const byId = useMemo(() => new Map(page.networks.map((n) => [n.id, n])), [page.networks]);
@@ -146,7 +150,10 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
   const going = ready.filter((r) => !r.why);
   const waitsFor = new Map(ready.map((r) => [r.draft.network, r.why]));
 
+  const held = heldBack(now);
+
   async function post() {
+    if (heldBack(desk.get())) return look((n) => n + 1);
     const later = when !== "now";
     const done = await desk.post(
       going.map(({ draft, channel }) => ({ network: draft.network, channel })),
@@ -166,18 +173,21 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
     else notify({ key: "media-post", tone: "good", text: page.demo ? "This is the sample company, so nothing was posted." : `${later ? "Scheduled" : "Posted"} to ${inAccounts(done.ok)}` });
   }
 
-  function choose(chosen: File | undefined) {
+  async function choose(chosen: File | undefined) {
     if (!chosen) return;
+    setError(null);
     if (chosen.size > 10_000_000) return setError(new Error("That picture is over 10 MB. Use a smaller one."));
+    if (!isPicture(new Uint8Array(await chosen.slice(0, 12).arrayBuffer().catch(() => new ArrayBuffer(0))))) return setError(new Error("Use a JPG, PNG or WebP picture."));
     const reader = new FileReader();
-    reader.onload = () => setPicture({ name: chosen.name, url: String(reader.result) });
+    reader.onload = () => desk.setPicture({ name: chosen.name, url: String(reader.result) });
     reader.onerror = () => setError(new Error("That picture couldn't be read."));
     reader.readAsDataURL(chosen);
   }
 
   const toggle = (id: string) => change({ picked: picked.includes(id) ? picked.filter((n) => n !== id) : [...picked, id] });
   const canWrite = note.trim().length >= 3 && picked.length > 0 && !writing && !posting;
-  const allDone = drafts.length > 0 && drafts.every((d) => d.done);
+  // A post for a network without an account is copied by hand, so it never gets done here.
+  const allDone = drafts.some((d) => d.done) && drafts.every((d) => d.done || !channelsOf(d.network).length);
 
   return (
     <Card title="New post">
@@ -240,11 +250,11 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
           })}
           {ready.length > 0 && (
             <div className="mt-1 flex flex-wrap items-center gap-2">
-              <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => (choose(e.target.files?.[0]), (e.target.value = ""))} />
+              <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => (void choose(e.target.files?.[0]), (e.target.value = ""))} />
               {picture ? (
                 <span className="flex items-center gap-2 rounded-lg bg-base-3 p-1.5 pr-2">
                   <img src={picture.url} alt="The picture for these posts" className="h-9 w-9 rounded-md object-cover" />
-                  <IconButton label="Remove the picture" onClick={() => setPicture(null)}>
+                  <IconButton label="Remove the picture" onClick={() => desk.setPicture(null)}>
                     <X className="h-3.5 w-3.5" />
                   </IconButton>
                 </span>
@@ -253,22 +263,32 @@ function Composer({ page, accounts, onPosted }: { page: MediaPage; accounts: Acc
                   <ImagePlus className="h-4 w-4" /> Add a picture
                 </Button>
               )}
-              <select value={when} onChange={(e) => setWhen(e.target.value as typeof when)} aria-label="When to post" className={cn(fieldClass, "ml-auto w-44")}>
+              <select value={when} onChange={(e) => change({ when: e.target.value as When, ...(e.target.value === "at" && !at && { at: forInput(new Date(Date.now() + 3_600_000)) }) })} aria-label="When to post" className={cn(fieldClass, "ml-auto w-44")}>
                 <option value="now">Right away</option>
                 <option value="queue">Next free slot</option>
                 <option value="at">At a time</option>
               </select>
-              {when === "at" && <input type="datetime-local" value={at} min={forInput(new Date())} onChange={(e) => setAt(e.target.value)} aria-label="Date and time" className={cn(fieldClass, "w-52")} />}
-              <Button variant="primary" onClick={() => void post()} loading={posting} disabled={!going.length || writing || (when === "at" && !at)}>
+              {when === "at" && <input type="datetime-local" value={at} min={forInput(new Date())} onChange={(e) => change({ at: e.target.value })} aria-label="Date and time" className={cn(fieldClass, "w-52")} />}
+              <Button variant="primary" onClick={() => void post()} loading={posting} disabled={!going.length || writing || (held !== null && !posting)}>
                 {when === "now" ? "Post" : "Schedule"}
                 {(posting || going.length > 0) && ` to ${inAccounts(posting ? drafts.filter((d) => d.posting).length : going.length)}`}
               </Button>
+              {held && going.length > 0 && !posting && (
+                <p role="status" className="basis-full text-right text-xs text-muted">
+                  {held}{" "}
+                  {lostPicture && (
+                    <button type="button" onClick={() => desk.setPicture(null)} className="hit text-fg underline underline-offset-4">
+                      Post without it
+                    </button>
+                  )}
+                </p>
+              )}
             </div>
           )}
           {!posting && drafts.some((d) => d.done) && (
             <div className="flex items-center gap-3 text-sm text-muted" role="status">
               {page.demo ? "This is the sample company, so nothing was posted." : drafts.some((d) => d.later) ? "Scheduled." : "Posted."}
-              {allDone && <Button onClick={() => (change({ note: "", drafts: [] }), setPicture(null))}>Write another</Button>}
+              {allDone && <Button onClick={desk.clear}>Write another</Button>}
             </div>
           )}
         </div>

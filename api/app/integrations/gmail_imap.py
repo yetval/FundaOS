@@ -216,11 +216,12 @@ _CACHE_SIZE = 200
 
 
 def _fetch_mail(
-    conn: imaplib.IMAP4_SSL, acct: Account, query: str, limit: int, folder: str = "INBOX", known: Collection[str] = ()
+    conn: imaplib.IMAP4_SSL, acct: Account, query: str, limit: int, folder: str = "INBOX", known: Collection[str] = (), one: int | None = None
 ) -> list[RawEmail]:
+    """Mail that matches a Gmail search, or the `one` with Gmail's own number."""
     _ok(conn.select(folder, readonly=True))
     quoted = '"' + re.sub(r'(["\\])', r"\\\1", " ".join(query.split())) + '"'
-    uids = ((_ok(conn.uid("SEARCH", "X-GM-RAW", quoted))[0]) or b"").split()[-(LISTED if known else limit) :]
+    uids = ((_ok(conn.uid("SEARCH", *(("X-GM-MSGID", str(one)) if one else ("X-GM-RAW", quoted))))[0]) or b"").split()[-(LISTED if known else limit) :]
     if not uids:
         return []
     gm_ids: dict[bytes, int] = {}
@@ -263,6 +264,14 @@ async def list_recent(acct: Account, days: int, limit: int, known: Collection[st
 async def search(acct: Account, query: str, limit: int) -> list[RawEmail]:
     """Mail in any folder that matches a Gmail search, except what the founder sent."""
     return await _session(acct, lambda conn: _fetch_mail(conn, acct, query, limit, _folders(conn).get("\\all") or "INBOX"))
+
+
+async def fetch(acct: Account, gmail_id: str) -> RawEmail | None:
+    """One email in any folder, by the id Gmail's API would have for it."""
+    if not re.fullmatch(r"[0-9a-f]{1,16}", gmail_id):
+        return None
+    found = await _session(acct, lambda conn: _fetch_mail(conn, acct, "", 1, _folders(conn).get("\\all") or "INBOX", one=int(gmail_id, 16)))
+    return found[0] if found else None
 
 
 async def check(acct: Account) -> None:
