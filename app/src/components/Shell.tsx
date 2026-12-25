@@ -198,7 +198,7 @@ export default function Shell({ children }: { children: ReactNode }) {
               onBlur={choose}
               onChange={(e) => (byKey.current ? setChoosing(e.target.value as Role) : void openView(e.target.value as Role))}
               aria-label="View"
-              className="mr-1 cursor-pointer text-right [field-sizing:content] rounded-lg bg-transparent px-2 py-1.5 text-sm text-muted outline-none transition-colors duration-150 hover:bg-base-3 hover:text-fg focus-visible:ring-1 focus-visible:ring-[rgb(var(--ring))]"
+              className="mr-1 text-right [field-sizing:content] rounded-lg bg-transparent px-2 py-1.5 text-sm text-muted outline-none transition-colors duration-150 hover:bg-base-3 hover:text-fg focus-visible:ring-1 focus-visible:ring-[rgb(var(--ring))]"
             >
               {ROLES.map((r) => (
                 <option key={r.id} value={r.id}>

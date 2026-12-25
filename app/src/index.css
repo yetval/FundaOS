@@ -63,6 +63,15 @@
     caret-color: rgb(var(--accent));
   }
 
+  /* The arrow for everything that is pressed, as in other apps on a computer. Only a link in a text gets the hand. */
+  a,
+  button,
+  select,
+  summary,
+  label {
+    cursor: default;
+  }
+
   code,
   kbd,
   .font-mono {

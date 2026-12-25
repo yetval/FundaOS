@@ -362,7 +362,7 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
             ))}
           </dl>
           {cash && (
-            <label className="mt-4 flex w-fit cursor-pointer items-center gap-2 text-sm text-fg">
+            <label className="mt-4 flex w-fit items-center gap-2 text-sm text-fg">
               <input
                 type="checkbox"
                 checked={cashIn}
