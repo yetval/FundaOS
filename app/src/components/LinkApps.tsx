@@ -99,8 +99,8 @@ function DemoLinks({ apps, linked, onAllLinked }: { apps: AppInfo[]; linked: () 
                   <CheckCircle2 aria-hidden className="h-4 w-4" /> Linked
                 </span>
                 <span className="rounded-md bg-base-3 px-1.5 py-0.5 text-2xs font-medium text-muted">Demo</span>
-                <button type="button" onClick={() => void run(a.id, () => unlinkSample(a.id))} disabled={busy !== null} className="hit hover:text-fg" aria-label={`Unlink ${a.name}`}>
-                  Unlink
+                <button type="button" onClick={() => void run(a.id, () => unlinkSample(a.id))} disabled={busy !== null} className="hit hover:text-fg disabled:opacity-70" aria-label={`Unlink ${a.name}`}>
+                  {busy === a.id ? "Unlinking…" : "Unlink"}
                 </button>
               </span>
             ) : (
@@ -183,7 +183,7 @@ export default function LinkApps({
   // One Google sign-in is Gmail and the calendar, so taking away either ends the mail too.
   const holdsMail = (app: AppInfo) => app.id === "gmail" || (app.id === "calendar" && data.apps.some((a) => a.id === "gmail" && a.via === "signin"));
   const [asking, setAsking] = useState<{ app: AppInfo; emails: number } | null>(null);
-  const [unlinking, setUnlinking] = useState(false);
+  const [unlinking, setUnlinking] = useState<string | null>(null);
 
   async function startUnlink(app: AppInfo) {
     setError(null);
@@ -198,7 +198,7 @@ export default function LinkApps({
   }
 
   async function unlink(app: AppInfo, deleteCopy: boolean) {
-    setUnlinking(true);
+    setUnlinking(app.id);
     try {
       await api.unlinkApp(app.id);
       // After the sign-in has ended, or the next sync would bring the mail back.
@@ -210,7 +210,7 @@ export default function LinkApps({
       setError({ id: app.id, error: e as Error });
     } finally {
       setAsking(null);
-      setUnlinking(false);
+      setUnlinking(null);
       await linked();
     }
   }
@@ -242,8 +242,8 @@ export default function LinkApps({
                       <CheckCircle2 className="h-4 w-4" /> Linked
                     </span>
                     {(a.how !== "core" || a.via === "signin") && (
-                      <button type="button" onClick={() => void startUnlink(a)} disabled={unlinking} className="hit hover:text-fg" aria-label={`Unlink ${a.name}`}>
-                        Unlink
+                      <button type="button" onClick={() => void startUnlink(a)} disabled={unlinking !== null} className="hit hover:text-fg disabled:opacity-70" aria-label={`Unlink ${a.name}`}>
+                        {unlinking === a.id ? "Unlinking…" : "Unlink"}
                       </button>
                     )}
                   </span>
@@ -273,7 +273,7 @@ export default function LinkApps({
               </div>
               {a.how === "key" && a.state !== "linked" && <TokenField app={a} onTyped={markTyped} onSaved={linked} />}
               {asking?.app.id === a.id && (
-                <UnlinkMail emails={asking.emails} both={a.id === "calendar" || data.apps.some((x) => x.id === "calendar" && x.via === "signin")} busy={unlinking} onUnlink={(copy) => void unlink(a, copy)} onCancel={() => setAsking(null)} />
+                <UnlinkMail emails={asking.emails} both={a.id === "calendar" || data.apps.some((x) => x.id === "calendar" && x.via === "signin")} busy={unlinking !== null} onUnlink={(copy) => void unlink(a, copy)} onCancel={() => setAsking(null)} />
               )}
               <ErrorNote error={error?.id === a.id ? error.error : null} className="mt-2" />
             </div>
