@@ -38,5 +38,5 @@ export function mended(ws: Workspace): Workspace {
   const first = mendBoard(ws, grown);
   const boards = ws.boards?.map((b) => mendBoard(b, grown));
   if (first === ws && !boards?.some((b, n) => b !== ws.boards![n])) return ws;
-  return { ...first, ...(boards && { boards }) };
+  return { ...first, version: Math.max(ws.version ?? 1, ARRANGED), ...(boards && { boards }) };
 }
