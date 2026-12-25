@@ -117,11 +117,11 @@ function DemoLinks({ apps, linked, onAllLinked }: { apps: AppInfo[]; linked: () 
             linked={a.state === "linked"}
             control={
               a.state === "linked" ? (
-                <Button size="sm" variant="ghost" onClick={() => void run(a.id, () => unlinkSample(a.id))} disabled={busy !== null} aria-label={`Unlink ${a.name}`}>
+                <Button key="unlink" size="sm" variant="ghost" onClick={() => void run(a.id, () => unlinkSample(a.id))} disabled={busy !== null} aria-label={`Unlink ${a.name}`}>
                   {busy === a.id ? "Unlinking…" : "Unlink"}
                 </Button>
               ) : (
-                <Button size="sm" className="w-full" data-link onClick={() => void run(a.id, () => linkSample(a.id, !onAllLinked))} loading={busy === a.id} disabled={busy !== null} aria-label={`Link ${a.name}`}>
+                <Button key="link" size="sm" className="w-full" data-link onClick={() => void run(a.id, () => linkSample(a.id, !onAllLinked))} loading={busy === a.id} disabled={busy !== null} aria-label={`Link ${a.name}`}>
                   Link
                 </Button>
               )

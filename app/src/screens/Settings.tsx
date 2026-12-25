@@ -1,9 +1,10 @@
+import { Cpu } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import AppPicker from "../components/AppPicker";
 import LinkApps, { useApps } from "../components/LinkApps";
 import { Page } from "../components/page";
-import { LineRow, Skeleton } from "../components/rows";
+import { EntityRow, Skeleton } from "../components/rows";
 import { areaClass, Button, Card, ErrorNote, fieldClass, tabClass } from "../components/ui";
 import YourData from "../components/YourData";
 import { api } from "../lib/api";
@@ -73,10 +74,23 @@ function AppsSection({ apps: { data, error, load } }: { apps: ReturnType<typeof 
       <div className="min-w-0 max-w-[720px]">
         {!data.demo && <Hint>{usingLocal() ? "Keys and sign-ins are saved in files on this computer. Programs you run can open them too." : "Keys and sign-ins are kept on your own server."}</Hint>}
         <LinkApps data={data} ids={shown} load={load} onLinked={refreshMe} />
-        <ul className="mt-2">
-          <LineRow label="AI models" onOpen={() => navigate("/models")}>
-            {me?.server?.ai_enabled ? "Choose which company does what" : "Off. Mail is sorted and replies are written with simple rules."}
-          </LineRow>
+        <ul className="mt-4">
+          <EntityRow
+            mark={
+              <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-base-3 text-muted">
+                <Cpu className="h-4 w-4" />
+              </span>
+            }
+            name="AI models"
+            nameWidth={128}
+            about={me?.server?.ai_enabled ? "On, with companies you picked" : "Off. Simple rules sort mail and write replies"}
+            value={null}
+            control={
+              <Button size="sm" variant="ghost" onClick={() => navigate("/models")}>
+                {me?.server?.ai_enabled ? "Choose models" : "Set up AI"}
+              </Button>
+            }
+          />
         </ul>
         <Button className="mt-4 min-[1640px]:hidden" onClick={() => setPicking(!open)} aria-expanded={open}>
           {open ? "Hide the apps" : "Link more apps"}
@@ -201,6 +215,11 @@ function useCompanyForm() {
 
 function CompanySection({ company: { form, set, tidy, save, saving, saved, changed, error } }: { company: ReturnType<typeof useCompanyForm> }) {
   const fields = useRef<HTMLDivElement>(null);
+  const problem = useRef<HTMLDivElement>(null);
+  // In a low window it would come up under the edge.
+  useEffect(() => {
+    if (error) problem.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
   return (
     <>
       <div ref={fields} tabIndex={-1} className={cn(split, "gap-y-5 outline-none")}>
@@ -253,16 +272,18 @@ function CompanySection({ company: { form, set, tidy, save, saving, saved, chang
               onClick={(e) => {
                 const button = e.currentTarget;
                 // The button goes once everything is saved. The keyboard goes on from the fields.
-                void save().then((done) => done && document.activeElement === button && fields.current?.focus({ preventScroll: true }));
+                void save().then((done) => done && [button, document.body].includes(document.activeElement as HTMLElement) && fields.current?.focus({ preventScroll: true }));
               }}
             >
               Save
             </Button>
           )}
-          {saved && !changed ? <span className="text-sm text-good">Saved</span> : <span className="text-xs text-accent">{saving ? "Saving…" : "Not saved yet"}</span>}
+          {saved && !changed && <span className="text-sm text-good">Saved</span>}
         </div>
       )}
-      <ErrorNote error={error} className="mt-3" />
+      <div ref={problem} className="max-w-[720px] scroll-mb-5">
+        <ErrorNote error={error} className="mt-3" />
+      </div>
     </>
   );
 }
@@ -456,7 +477,7 @@ export default function Settings() {
     <Page title="Settings" showTitle>
       {/* The bottom of the pane is 24px from the bottom of the window, so a short section has nothing to scroll. */}
       <div className="-mb-4 grid grid-cols-[clamp(300px,32.6%,420px)_minmax(0,1fr)] items-start gap-4">
-        <div ref={list} role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={onKey} className="sticky top-2 grid gap-0.5">
+        <div ref={list} role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={onKey} className="sticky top-2 grid min-w-0 grid-cols-1 gap-0.5">
           {SECTIONS.map(({ id, name }) => {
             const on = id === section;
             return (

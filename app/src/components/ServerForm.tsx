@@ -39,10 +39,10 @@ export default function ServerForm({ askToken, first = false, onDone }: { askTok
           <input {...exact} type="password" value={token} onChange={(e) => setToken(e.target.value)} autoFocus={first} onFocus={(e) => first && e.target.select()} className={`${fieldClass} mt-1.5`} />
         </label>
       )}
+      <ErrorNote error={error} />
       <Button type="submit" variant={first ? "primary" : "secondary"} className={wideClass} loading={busy}>
         Use this server
       </Button>
-      <ErrorNote error={error} />
     </form>
   );
 }

@@ -224,8 +224,8 @@ export default function Onboarding() {
             );
           })}
         </div>
-        {/* 8px at the sides for the ring of a field, and 8 more at the right for the scrollbar, so the fields end where the buttons do. */}
-        <div className="-ml-2 -mr-4 min-h-0 flex-1 overflow-y-scroll overflow-x-hidden pb-2 pl-2 pr-2">
+        {/* 16px at the sides for the rows and rings that go past the text, and 8 more at the right for the scrollbar, so the fields end where the buttons do. */}
+        <div className="-ml-4 -mr-6 min-h-0 flex-1 overflow-y-scroll overflow-x-hidden px-4 pb-2">
           {/* The old step leaves at once, or someone who types fast would still be typing in it. */}
           <motion.div key={step} initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} transition={OPEN} className="space-y-5" onKeyDown={onEnter}>
             {at === "You" && (
@@ -261,7 +261,7 @@ export default function Onboarding() {
                 <p className="text-sm text-muted">
                   {again ? "Your boards stay as they are." : "This picks your first cards."}
                 </p>
-                <div className="grid grid-cols-2 gap-2">
+                <div role="group" aria-label="Kind of company" className="grid grid-cols-2 gap-2">
                   {BUSINESS_TYPES.map((b) => (
                     <button key={b.id} onClick={() => { setBusiness(b.id); setError(null); }} aria-pressed={business === b.id} className={choice(business === b.id)}>
                       <div className="text-sm font-medium text-fg">{b.name}</div>
@@ -436,7 +436,8 @@ function Money({ sample, cash, setCash, expenses, setExpenses, toLink }: { sampl
         </TextButton>
         . Runway then follows what you really spend. With another bank, type two numbers. Leave both empty to skip.
       </p>
-      <div className="grid grid-cols-2 gap-4">
+      {/* As high as it gets with how an amount is read, so the answer under it stays where it is. */}
+      <div className="grid min-h-26 grid-cols-2 gap-4">
         <Field label="Cash in the bank (USD)">
           <input className={input} value={cash} onChange={(e) => setCash(e.target.value)} onBlur={() => setCash(tidied(cash))} placeholder="1,200,000" inputMode="decimal" autoFocus />
           <Reading text={cash} />

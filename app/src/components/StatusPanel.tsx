@@ -9,13 +9,13 @@ export const wideClass = "h-10 w-full";
 
 /**
  * The one frame for everything that is there before the app is, or in its place: the first screen, signing in, and what
- * went wrong with the server. It stands a little above the middle, where the eye puts it, and scrolls when a window is low.
+ * went wrong with the server. The logo is at the same height in all of them, so nothing jumps when one follows another.
  */
 export function StartFrame({ inside = false, className, children }: { inside?: boolean; className?: string; children: ReactNode }) {
   const Frame = inside ? "div" : "main"; // in place of one screen, the app around it has a main of its own
   return (
-    <div className="flex h-full overflow-y-auto bg-base px-6">
-      <Frame data-frame="" className={cn("m-auto w-full max-w-[22rem] pb-[calc(2rem+8vh)] pt-8", className)}>
+    <div className="flex h-full overflow-y-scroll bg-base px-6">
+      <Frame data-frame="" className={cn("mx-auto h-fit w-full max-w-[22rem] pb-8 pt-[clamp(1.5rem,25vh-5rem,13rem)]", className)}>
         {!inside && <Brand className="mb-9 h-9" />}
         {children}
       </Frame>
@@ -52,7 +52,7 @@ export default function StatusPanel({ title, description, detail, loading = fals
           {loading && <Spinner className="h-5 w-5 shrink-0" />}
         </h1>
         {description && <p className="mt-2.5 text-sm leading-relaxed text-muted">{description}</p>}
-        {detail && <p tabIndex={0} className="selectable mt-4 max-h-32 overflow-y-auto whitespace-pre-line rounded-lg bg-base-2 px-3 py-2.5 text-xs text-muted [overflow-wrap:anywhere]">{detail}</p>}
+        {detail && <p className="selectable mt-4 max-h-32 overflow-y-auto whitespace-pre-line rounded-lg bg-base-2 px-3 py-2.5 text-xs text-muted [overflow-wrap:anywhere]">{detail}</p>}
       </div>
       {formFirst && form}
       {(primaryAction || secondaryAction) && (
