@@ -4,6 +4,7 @@ mod quit;
 mod repo;
 mod server;
 mod tools;
+mod window;
 
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, Url, Wry};
@@ -67,6 +68,7 @@ pub fn run() {
     .manage(server::LocalServer::default())
     .manage(quit::Quit::default())
     .manage(quit::Reload::default())
+    .manage(window::Kept::default())
     .plugin(first())
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_dialog::init()) // only for repo_pick: the page has no permission to use it by itself
@@ -78,6 +80,7 @@ pub fn run() {
       quit::quit_answer,
       quit::terminals_working,
       quit::reload_answer,
+      window::window_theme,
       repo::repo_look,
       repo::repo_pick,
       repo::repo_head,
@@ -87,12 +90,16 @@ pub fn run() {
       server::local_server_choose,
       server::local_server_keys
     ])
-    .on_window_event(|window, event| {
-      if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+    .on_window_event(|window, event| match event {
+      tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => window::note(window),
+      tauri::WindowEvent::Focused(false) => window::save(window.app_handle()),
+      tauri::WindowEvent::CloseRequested { api, .. } => {
+        window::save(window.app_handle());
         if !quit::may_quit(window.app_handle()) {
           api.prevent_close();
         }
       }
+      _ => {}
     })
     .setup(|app| {
       if cfg!(debug_assertions) {
@@ -102,6 +109,7 @@ pub fn run() {
             .build(),
         )?;
       }
+      window::open(app.handle())?;
       Ok(())
     });
   #[cfg(target_os = "macos")]
@@ -115,6 +123,7 @@ pub fn run() {
     .expect("error while building tauri application")
     .run(|app, event| {
       if let tauri::RunEvent::Exit = event {
+        window::save(app);
         if let Some(copy) = &app.state::<OnlyCopy>().0 {
           copy.close();
         }

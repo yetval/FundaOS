@@ -20,7 +20,10 @@
         "resizable": true,
         "fullscreen": false,
         "center": true,
-        "zoomHotkeysEnabled": true
+        "zoomHotkeysEnabled": true,
+        "theme": "Dark",
+        "backgroundColor": "#0e0e0d",
+        "create": false
       }
     ],
     "security": {
