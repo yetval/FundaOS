@@ -442,6 +442,8 @@ async def seed_user(db: AsyncSession, user: User, setup: bool = False) -> None:
             written_by="rules",
         )
     )
+    # And one from a month ago, which the investor update measures growth against.
+    db.add(Brief(user_id=user.id, created_at=_ago(days=30), headline="Nothing urgent in your email, revenue and sites today.", items=[], facts={"mrr": 17_300.0, "currency": "usd", "missing": []}, written_by="rules"))
     await _keep(db, user, Open())
 
 

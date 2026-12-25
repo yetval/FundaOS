@@ -81,7 +81,7 @@ def _email_row(e: Email, full: bool = False) -> dict[str, Any]:
 
 def runway(ctx: FounderContext, mrr: float | None) -> dict[str, Any]:
     if ctx.cash_on_hand is None or ctx.monthly_expenses is None:
-        return {"runway_months": None, "note": "Founder has not entered cash on hand and monthly expenses."}
+        return {"runway_months": None, "note": "Add your cash and monthly expenses in Settings."}
     net_burn = ctx.monthly_expenses - (mrr or 0)
     if net_burn <= 0:
         return {"runway_months": None, "net_burn": round(net_burn, 2), "note": "Revenue covers expenses (default alive)."}

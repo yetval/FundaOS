@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { api, type ChatTurn, type Me, type Role } from "./api";
 import * as cache from "./cache";
-import { canLookUp, lookUp } from "./lookup";
+import { canLookUp, isWhatIf, lookUp } from "./lookup";
 import { saver } from "../workspace/saver";
 import * as undo from "../workspace/undo";
 import { roleOf } from "../workspace/roles";
@@ -71,7 +71,8 @@ export function AppProvider({ initialMe, children }: { initialMe: Me; children: 
       setChatOpen(true);
       setAsking(true);
       const aiOff = me?.server?.ai_enabled === false;
-      const looking = aiOff && canLookUp(q);
+      // The forecast answers what-ifs about cash itself, with AI on too: a model has nothing to work them out with.
+      const looking = (aiOff && canLookUp(q)) || isWhatIf(q);
       try {
         if (looking) {
           const found = await lookUp(q, api, { now: new Date(), investors: me?.investor_emails ?? [], sample: Boolean(me?.server?.demo_mode) });

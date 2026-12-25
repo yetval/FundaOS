@@ -193,8 +193,7 @@ export function forecast(now: Now, plan: Plan, today: Date): Forecast {
 
 /** Where today's numbers come from, and what is missing from them. */
 export function runwaySource(m: Metrics, sample = false): string {
-  if (sample) return "Sample bank data";
-  if (m.cash_source === "mercury") return "Live from Mercury";
+  if (m.cash_source === "mercury") return sample ? "Sample bank data" : "Live from Mercury";
   if (relinkPart(m.bank_error)) return "The numbers you entered, until Mercury is linked again";
   if (m.bank_error) return "Mercury didn't answer. These are the numbers you entered";
   if (m.error) return "Stripe didn't answer, so revenue counts as zero";
