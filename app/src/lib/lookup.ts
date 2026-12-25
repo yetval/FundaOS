@@ -1,7 +1,7 @@
 import type { api, ChatTurn, Incident, Lead, Metrics } from "./api";
 import { headline, people, planDay } from "./day.ts";
 import * as cache from "./cache.ts";
-import { CAP_MONTHS, EMPTY_PLAN, forecast, forecastText, monthsInWords, planLabel, planText, runwaySource, startingPoint, untilText, type Plan } from "./runway.ts";
+import { CAP_MONTHS, EMPTY_PLAN, forecast, forecastText, monthsText, planLabel, planText, runwaySource, startingPoint, untilText, type Plan } from "./runway.ts";
 import { waitingLine } from "./promises.ts";
 import { money, timeAgo } from "./utils.ts";
 import { answerWhatIf, readWhatIf } from "./whatIf.ts";
@@ -49,7 +49,7 @@ const runway: Look = async (read, { now, sample }) => {
   const until = untilText(forecast(at, EMPTY_PLAN, now), now);
   const from = `${money(at.cash)} in cash${at.burn > 0 ? ` and ${money(at.burn)} net burn a month` : ", and money in covers money out"}`;
   // Past ten years the sentence after it says all there is to say.
-  return say(m.runway_months === null || m.runway_months > CAP_MONTHS ? `${until}. You have ${from}.${planned}` : `${monthsInWords(m.runway_months)}. ${until}, from ${from}.${planned}`, runwaySource(m, sample), "/runway", "Open Runway");
+  return say(m.runway_months === null || m.runway_months > CAP_MONTHS ? `${until}. You have ${from}.${planned}` : `${monthsText(m.runway_months)}. ${until}, from ${from}.${planned}`, runwaySource(m, sample), "/runway", "Open Runway");
 };
 
 /** "How long does our cash last if we hire two people?" Null for any other kind of question. */

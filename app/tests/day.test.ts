@@ -43,7 +43,7 @@ test("what a customer pays shows without a meeting, and once with one", () => {
 });
 
 test("an investor's email carries the two numbers, whatever the case of the address", () => {
-  assert.deepEqual(factsFor(dana, known).map((f) => f.value), ["$18,420 MRR", "15.5 mo"]);
+  assert.deepEqual(factsFor(dana, known).map((f) => f.value), ["$18,420 MRR", "15.5 months"]);
   assert.equal(factsFor(dana, { ...known, metrics: { ...metrics, mrr_change_pct: -2 } })[0].note, "Down 2% this week");
 });
 

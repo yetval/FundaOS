@@ -1,5 +1,5 @@
 import type { Brief, BriefItem, EmailSummary, HomePromise, Incident, Issues, MeetingPrep, Metrics } from "./api";
-import { monthsInWords, monthsText } from "./runway.ts";
+import { monthsText } from "./runway.ts";
 import { clock, money } from "./utils.ts";
 
 /*
@@ -164,7 +164,7 @@ function runwayItem(m: Metrics): BriefItem | null {
   const months = m.runway_months;
   if (months == null || months >= SHORT_MONTHS) return null;
   const detail = [`${money(m.cash_on_hand)} in the bank, ${money(m.net_burn ?? null)} net burn a month.`, ...(m.runway_notes ?? [])].join(" ");
-  return { title: `${monthsInWords(months)} of runway left`, detail, kind: "metric", priority: months < LOW_MONTHS ? "high" : "medium", ref_id: "runway" };
+  return { title: `${monthsText(months)} of runway left`, detail, kind: "metric", priority: months < LOW_MONTHS ? "high" : "medium", ref_id: "runway" };
 }
 
 function incidentItem(i: Incident): BriefItem {

@@ -64,6 +64,15 @@ export const weekday = (d: When, now = new Date()) => written(d, { weekday: "sho
 /** Fri, Dec 25, 10:02 PM */
 export const moment = (d: When, now = new Date()) => `${weekday(d, now)}, ${clock(d)}`;
 
+const dayOf = (d: Date, ahead: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + ahead).toDateString();
+
+/** "today 4:30 PM", "tomorrow 8:00 AM", "yesterday 10:02 PM" or "Mon, Jan 4, 8:00 AM". */
+export function when(d: When, now = new Date()): string {
+  const day = new Date(d).toDateString();
+  const near = ([["today", 0], ["tomorrow", 1], ["yesterday", -1]] as const).find(([, ahead]) => day === dayOf(now, ahead));
+  return near ? `${near[0]} ${clock(d)}` : moment(d, now);
+}
+
 /** Dec 1, 2026 */
 export const fullDay = (d: When) => written(d, { month: "short", day: "numeric", year: "numeric" });
 

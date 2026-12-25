@@ -14,6 +14,7 @@ import { Loading, SetUp } from "./shared";
 import { editable, LIMITS, parseAmount } from "../../lib/amount";
 import { cn, money, openExternal, timeAgo } from "../../lib/utils";
 import Reading from "../../components/Reading";
+import { compact, count } from "../../lib/format";
 
 /* The panels that belong to a role: issues and AI tokens for the engineer, leads and the raise for go-to-market. */
 
@@ -104,8 +105,7 @@ function Meter({ filled, label, bad, className }: { filled: number; label: strin
   );
 }
 
-const count = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
-export const tokens = (n: number) => count.format(n);
+export const tokens = compact;
 
 /** What is left of the month's budget, and who used the rest. */
 export function TokenUsage({ state, change }: { state: AiState; change: (work: () => Promise<AiState>) => Promise<AiState> }) {
@@ -194,7 +194,7 @@ export function TokenUsage({ state, change }: { state: AiState; change: (work: (
                   <span className="tabular shrink-0 text-muted">{tokens(all)}</span>
                 </div>
                 <div className="text-subtle">
-                  {TIERS.find((t) => t.id === m.tier)?.name} · {m.calls.toLocaleString()} {m.calls === 1 ? "call" : "calls"}
+                  {TIERS.find((t) => t.id === m.tier)?.name} · {count(m.calls)} {m.calls === 1 ? "call" : "calls"}
                 </div>
                 </div>
               </li>

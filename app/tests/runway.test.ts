@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Metrics } from "../src/lib/api.ts";
-import { dateAfter, effectText, EMPTY_PLAN, forecast, forecastText, hiresToAdd, MAX_HIRES, MAX_MONTHLY, MAX_ONCE, monthKey, monthsAhead, monthsInWords, planLabel, planText, round1, roundTarget, startingPoint, underway, untilText, type Now, type Plan } from "../src/lib/runway.ts";
+import { dateAfter, effectText, EMPTY_PLAN, forecast, forecastText, hiresToAdd, MAX_HIRES, MAX_MONTHLY, MAX_ONCE, monthKey, monthsAhead, monthsText, planLabel, planText, round1, roundTarget, startingPoint, underway, untilText, type Now, type Plan } from "../src/lib/runway.ts";
 
 const today = new Date(2026, 11, 22);
 const demo: Now = { cash: 1_450_000, burn: 93_580, mrr: 18_420 };
@@ -73,8 +73,8 @@ test("a one-off cost that is more than the cash ends the runway that month", () 
 
 test("no cash, profitable and very long runway each say so", () => {
   const text = (now: Now) => [forecastText(forecast(now, EMPTY_PLAN, today)), untilText(forecast(now, EMPTY_PLAN, today), today)];
-  assert.deepEqual(text({ cash: 0, burn: 100, mrr: null }), ["0.0 mo", "No cash left"]);
-  assert.deepEqual(text({ cash: -50, burn: 100, mrr: null }), ["0.0 mo", "No cash left"]);
+  assert.deepEqual(text({ cash: 0, burn: 100, mrr: null }), ["0 months", "No cash left"]);
+  assert.deepEqual(text({ cash: -50, burn: 100, mrr: null }), ["0 months", "No cash left"]);
   assert.deepEqual(text({ cash: 0, burn: -5, mrr: null }), ["Profitable", "Cash isn't running out"]);
   assert.deepEqual(text({ cash: 1e6, burn: 100, mrr: null }), ["10+ years", "Cash lasts more than 10 years"]);
   assert.equal(months({ cash: 0, burn: 100, mrr: null }, plan({ raise: { amount: 500, month: "2026-12" } })), 5);
@@ -135,7 +135,7 @@ test("the same edges as the server: overdrawn, empty and rising, very long", () 
   const day = new Date(2026, 11, 24);
   assert.equal(forecast({ cash: -5, burn: -100, mrr: null }, EMPTY_PLAN, day).months, 0);
   assert.ok(Math.abs(forecast({ cash: 0, burn: 0, mrr: null, extra: [50] }, EMPTY_PLAN, day).months! - 8 / 31) < 1e-9);
-  assert.deepEqual([monthsInWords(1), monthsInWords(15.5), monthsInWords(10_000)], ["1 month", "15.5 months", "10+ years"]);
+  assert.deepEqual([monthsText(1), monthsText(15.5), monthsText(10_000)], ["1 month", "15.5 months", "10+ years"]);
 });
 
 test("revenue in another currency isn't set against dollars", () => {

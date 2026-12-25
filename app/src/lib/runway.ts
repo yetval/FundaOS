@@ -1,6 +1,6 @@
 import type { Metrics, Raise } from "./api";
 import { relinkPart } from "./relink.ts";
-import { money } from "./utils.ts";
+import { longMonth, money, months, shortDay } from "./format.ts";
 
 /*
  * How long the cash lasts. The Home panel and the runway page both use this, so they always agree.
@@ -198,19 +198,11 @@ export function runwaySource(m: Metrics, sample = false): string {
   if (m.bank_error) return "Mercury didn't answer. These are the numbers you entered";
   if (m.error) return "Stripe didn't answer, so revenue counts as zero";
   if (!m.cash_as_of) return "From the numbers you entered";
-  const at = new Date(m.cash_as_of);
-  const thisYear = at.getFullYear() === new Date().getFullYear();
-  return `From the numbers you entered on ${at.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(thisYear ? {} : { year: "numeric" }) })}`;
-}
-
-export function monthsText(months: number): string {
-  return months > CAP_MONTHS ? "10+ years" : `${Math.max(0, months).toFixed(1)} mo`;
+  return `From the numbers you entered on ${shortDay(m.cash_as_of)}`;
 }
 
 /** "1 month", "15.5 months", or "10+ years". */
-export function monthsInWords(months: number): string {
-  return months > CAP_MONTHS ? "10+ years" : `${Math.max(0, months)} ${months === 1 ? "month" : "months"}`;
-}
+export const monthsText = (n: number): string => (n > CAP_MONTHS ? "10+ years" : months(Math.max(0, n)));
 
 export function forecastText(f: Forecast): string {
   if (f.months !== null) return monthsText(round1(f.months));
@@ -218,14 +210,12 @@ export function forecastText(f: Forecast): string {
   return f.profitableFrom === 0 ? "Profitable" : "Doesn't run out";
 }
 
-const monthYear = (d: Date) => d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
-
 export function untilText(f: Forecast, today: Date): string {
   if (f.months === 0) return "No cash left";
-  if (f.months !== null) return `Cash lasts until ${monthYear(dateAfter(f.months, today))}`;
+  if (f.months !== null) return `Cash lasts until ${longMonth(dateAfter(f.months, today))}`;
   if (f.profitableFrom === null) return "Cash lasts more than 10 years";
   if (f.profitableFrom === 0) return "Cash isn't running out";
-  return `Money in covers costs from ${monthYear(new Date(today.getFullYear(), today.getMonth() + f.profitableFrom, 1))}`;
+  return `Money in covers costs from ${longMonth(new Date(today.getFullYear(), today.getMonth() + f.profitableFrom, 1))}`;
 }
 
 export type PlanItem = { hire: string } | "growth_pct" | "one_off" | "raise";

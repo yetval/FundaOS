@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { dateAfter, type Forecast } from "../lib/runway";
+import { shortMonth } from "../lib/format";
 
 const PAD = { top: 6, right: 6, bottom: 22, left: 1 };
 const NO_END = 24; // months shown when the cash doesn't run out
@@ -29,7 +30,7 @@ export default function CashLine({ base, tried, today, low }: { base: Forecast; 
   const main = tried ?? base;
   const color = low ? "rgb(var(--bad))" : "rgb(var(--fg))";
   const end = main.months !== null && main.months <= span ? main.months : null;
-  const endLabel = dateAfter(end ?? span, today).toLocaleDateString(undefined, { month: "short", year: "numeric" });
+  const endLabel = shortMonth(dateAfter(end ?? span, today));
 
   return (
     <div ref={box} aria-hidden className="min-h-20 flex-1">

@@ -1,6 +1,7 @@
 import type { Metrics, Raise } from "./api";
-import { EMPTY_PLAN, forecast, HIRE_COST, MAX_HIRES, MAX_MONTHLY, MAX_ONCE, monthKey, monthsAhead, monthsInWords, planText, round1, raiseAhead, roundTarget, startingPoint, untilText, type Plan } from "./runway.ts";
+import { EMPTY_PLAN, forecast, HIRE_COST, MAX_HIRES, MAX_MONTHLY, MAX_ONCE, monthKey, monthsAhead, monthsText, planText, round1, raiseAhead, roundTarget, startingPoint, untilText, type Plan } from "./runway.ts";
 import { money, readAmount } from "./utils.ts";
+import { longMonth, monthOf } from "./format.ts";
 
 /*
  * "How long does our cash last if we hire two people?", answered by the forecast the Runway page draws. It reads a small
@@ -235,8 +236,7 @@ export function answerWhatIf(changes: Change[], m: Metrics, saved: Plan | null, 
   const start = (from: Month, word = "from") => {
     if (from === null && !assumed.includes("it starts now")) assumed.push("it starts now");
     if (from === null) return "";
-    const [year, month] = monthKey(today, from).split("-").map(Number);
-    return from === 0 ? ` ${word === "from" ? "from " : ""}now` : ` ${word} ${new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}`;
+    return from === 0 ? ` ${word === "from" ? "from " : ""}now` : ` ${word} ${longMonth(monthOf(monthKey(today, from)))}`;
   };
   const at = (from: Month) => monthKey(today, from ?? 0);
   const planned = saved ? planText(saved, now, today) : "";
@@ -293,7 +293,7 @@ export function answerWhatIf(changes: Change[], m: Metrics, saved: Plan | null, 
 
   const lasts = (p: Plan) => {
     const f = forecast(now, p, today);
-    return { f, text: f.months !== null ? monthsInWords(round1(f.months)) : f.profitableFrom === null ? "more than 10 years" : "it doesn't run out" };
+    return { f, text: f.months !== null ? monthsText(round1(f.months)) : f.profitableFrom === null ? "more than 10 years" : "it doesn't run out" };
   };
   const [then, base] = [lasts(plan), lasts(EMPTY_PLAN)];
   const first = then.f.months !== null ? `${then.text}. ${untilText(then.f, today)}, against ${base.text} on today's path.` : `${untilText(then.f, today)}. On today's path: ${base.text}.`;

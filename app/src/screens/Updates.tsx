@@ -21,6 +21,7 @@ import { useRaise } from "../workspace/panels/RolePanels";
 import SubTabs from "../components/SubTabs";
 import { MONEY } from "../lib/nav";
 import { exact } from "../lib/fields";
+import { when } from "../lib/format";
 
 /** Brings the line with this character into view. Moving the cursor from code doesn't scroll. */
 function reveal(box: HTMLTextAreaElement, at: number) {
@@ -127,7 +128,7 @@ export default function Updates() {
                 >
                   {updates.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {u.period} · {u.status === "sent" ? "sent" : "draft"} · {new Date(u.created_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                      {u.period} · {u.status === "sent" ? "sent" : "draft"} · {when(u.created_at)}
                     </option>
                   ))}
                 </select>
@@ -322,7 +323,7 @@ function Editor({ update, fresh, investors, plan, demo }: { demo: boolean; updat
           )}
           {sent ? (
             <span ref={done} tabIndex={-1} className="flex items-center gap-1.5 text-sm font-medium text-good outline-none">
-              <CheckCircle2 className="h-4 w-4" /> {demo ? "This is the sample company, so nothing was sent." : `Sent ${update.sent_at ? new Date(update.sent_at).toLocaleString() : ""}`}
+              <CheckCircle2 className="h-4 w-4" /> {demo ? "This is the sample company, so nothing was sent." : `Sent ${update.sent_at ? when(update.sent_at) : ""}`}
             </span>
           ) : draft.sending ? (
             <Button variant="primary" loading>

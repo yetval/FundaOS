@@ -42,6 +42,7 @@ import { useRaise } from "../workspace/panels/RolePanels";
 import { UNDO_MS } from "../workspace/undo";
 import SubTabs from "../components/SubTabs";
 import { MONEY } from "../lib/nav";
+import { monthOf, shortMonth } from "../lib/format";
 
 const field = "h-8 rounded-md border border-edge bg-transparent px-2 text-sm text-fg placeholder:text-subtle disabled:opacity-50";
 
@@ -118,11 +119,9 @@ function Month({ value, onChange, label, today }: { value: string; onChange: (mo
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} className={cn(field, "min-w-0 flex-1")}>
       {months.sort().map((key) => {
-        const [year, month] = key.split("-").map(Number);
-        const name = new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "short", year: "numeric" });
         return (
           <option key={key} value={key}>
-            {monthsAhead(key, today) === 0 ? "Now" : name}
+            {monthsAhead(key, today) === 0 ? "Now" : shortMonth(monthOf(key))}
           </option>
         );
       })}

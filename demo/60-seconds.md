@@ -17,8 +17,8 @@ If you rehearse again, repeat step 2. The app remembers the fix as long as you d
 
 | Time | Click | Say |
 | --- | --- | --- |
-| 0:00 | Nothing yet. Runway shows 15.5 mo. | "This is FundaOS, the first app a founder opens in the morning. We have fifteen and a half months of runway, from our bank balance and what we burn." |
-| 0:10 | **+** in the Runway card. It drops to 13.7 mo. | "If I hire one more person, it's thirteen point seven. No spreadsheet." |
+| 0:00 | Nothing yet. Runway shows 15.5 months. | "This is FundaOS, the first app a founder opens in the morning. We have fifteen and a half months of runway, from our bank balance and what we burn." |
+| 0:10 | **+** in the Runway card. It drops to 13.7 months. | "If I hire one more person, it's thirteen point seven. No spreadsheet." |
 | 0:17 | **Inbox**, then **Priya Raman**. | "Two emails need me today. Priya's export keeps failing, and she has a board meeting Friday." |
 | 0:25 | Point at **Fix with AI**. | "This button opens Claude Code right beside her email, in our repo, with her report already loaded. It asks before every change. I ran it earlier, and the fix is ready." |
 | 0:36 | **Reply with the fix** (skip this if you did step 5), then **⌘↵**. If the cursor isn't in the reply yet, the first press only puts it there, so press again. Dana's email opens by itself. | "Here's the reply with the fix. I read it, and send." |

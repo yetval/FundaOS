@@ -29,6 +29,7 @@ import { useFixesSeen, watchFixes } from "../fixes";
 import { useOnBoard } from "../onBoard";
 import CardError from "./CardError";
 import { Loading, SetUp } from "./shared";
+import { count, latency, monthName, tenths } from "../../lib/format";
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <div className="flex h-full items-center justify-center px-4 text-center text-sm text-subtle">{children}</div>;
@@ -102,10 +103,10 @@ export function MetricsPanel() {
           )
         }
       />
-      <Tile label="New customers" value={String(m.new_customers_30d ?? "—")} sub="last 30 days" />
+      <Tile label="New customers" value={m.new_customers_30d == null ? "—" : count(m.new_customers_30d)} sub="last 30 days" />
       <Tile
         label="Churn"
-        value={String(m.churned_30d ?? "—")}
+        value={m.churned_30d == null ? "—" : count(m.churned_30d)}
         sub={m.churned_mrr_30d ? `${money(m.churned_mrr_30d, m.currency)} MRR lost` : "last 30 days"}
         tone={(m.churned_30d ?? 0) > 3 ? "bad" : undefined}
       />
@@ -149,7 +150,7 @@ export function RunwayPanel() {
     <div className="flex h-full flex-col overflow-y-auto overflow-x-hidden px-6 pb-5 *:shrink-0">
       <div className="flex items-baseline gap-2.5 whitespace-nowrap" aria-live="polite" aria-label={`Runway ${extra > 0 ? forecastText(tried) : runwayLabel(shown)}`}>
         <span className={cn("tabular text-3xl font-medium leading-tight tracking-[-0.03em] text-fg transition-colors duration-300", low && "text-bad")}>
-          {months !== null && months >= 0 && months <= CAP_MONTHS ? <><Roll value={months} format={(n) => n.toFixed(1)} /> <span className="text-lg tracking-normal">months</span></> : extra > 0 ? forecastText(tried) : runwayLabel(shown)}
+          {months !== null && months >= 0 && months <= CAP_MONTHS ? <><Roll value={months} format={tenths} /> <span className="text-lg tracking-normal">{months === 1 ? "month" : "months"}</span></> : extra > 0 ? forecastText(tried) : runwayLabel(shown)}
         </span>
         <span className={cn("text-xs text-subtle transition-opacity duration-200", extra > 0 ? "opacity-100" : "opacity-0")} aria-hidden={extra === 0}>
           was {runwayLabel(m)}
@@ -433,7 +434,7 @@ export function SystemsPanel() {
             <StatusDot status={m.status} />
             <span className="flex-1 truncate text-sm text-fg">{m.name}</span>
             <span className="tabular text-xs text-subtle">
-              {[m.status === "down" && "Down", uptimeText(m), m.latency_ms !== null && `${m.latency_ms}ms`].filter(Boolean).join(" · ")}
+              {[m.status === "down" && "Down", uptimeText(m), m.latency_ms !== null && latency(m.latency_ms)].filter(Boolean).join(" · ")}
             </span>
           </button>
         ))}
@@ -504,7 +505,7 @@ export function InvestorsPanel() {
   const draft = latest?.status === "draft" ? latest : null;
   const left = draft ? unfilled(draft.body).length : 0;
   const now = new Date();
-  const month = now.toLocaleDateString(undefined, { month: "long" });
+  const month = monthName(now);
   const sentThisMonth = !draft && !!lastSent?.sent_at && new Date(lastSent.sent_at).getMonth() === now.getMonth() && new Date(lastSent.sent_at).getFullYear() === now.getFullYear();
   return (
     <div className="flex h-full flex-col overflow-y-auto px-6 pb-5">

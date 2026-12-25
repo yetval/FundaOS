@@ -55,6 +55,7 @@ import { saver } from "../workspace/saver";
 import * as terminals from "../workspace/terminals";
 import * as undo from "../workspace/undo";
 import { composing } from "../lib/fields";
+import { longDay } from "../lib/format";
 
 const sameLayout = (a: Board["layout"], b: Board["layout"]) => {
   const spots = new Map(a.map((l) => [l.i, l]));
@@ -670,7 +671,7 @@ export default function Home() {
     <div className={cn("flex min-h-full flex-col px-8 pt-5", customizing && "customizing")}>
       <div className={cn("mb-4 flex min-h-9 items-center justify-between gap-4", customizing && "sticky top-0 z-20 -mx-8 -mt-5 mb-0 min-h-18 bg-base px-8 pb-4 pt-5")}>
         <div className="flex min-w-0 items-baseline gap-3">
-          <h1 className="shrink-0 text-base font-medium text-fg">{customizing ? "Customize" : new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</h1>
+          <h1 className="shrink-0 text-base font-medium text-fg">{customizing ? "Customize" : longDay(new Date())}</h1>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {customizing && (

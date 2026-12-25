@@ -3,12 +3,10 @@ import type { Metrics } from "../lib/api";
 import { monthKey } from "../lib/runway";
 import { cn, money } from "../lib/utils";
 import { Card, CardTitle } from "./ui";
+import { longMonth, monthName, monthOf } from "../lib/format";
 
 const HEIGHT = 132;
-const name = (month: string, style: "short" | "long" = "short") => {
-  const [y, m] = month.split("-").map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString(undefined, style === "short" ? { month: "short" } : { month: "long", year: "numeric" });
-};
+const name = (month: string, style: "short" | "long" = "short") => (style === "short" ? monthName(monthOf(month), "short") : longMonth(monthOf(month)));
 
 /** What was spent in each full month, and what the next ones are expected to cost. */
 export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {

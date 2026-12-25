@@ -7,6 +7,7 @@ import { apiUrl, deskKey, localServer, saveKeys, usingLocal, type ServerKey } fr
 import { saver } from "../workspace/saver";
 import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
 import { exact } from "../lib/fields";
+import { count } from "../lib/format";
 
 const KEY_OF: Record<ServerKey, string> = {
   ANTHROPIC_API_KEY: "Anthropic",
@@ -20,8 +21,8 @@ const KEY_OF: Record<ServerKey, string> = {
 const WORD = "delete";
 
 const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? ""));
-const count = (n: number, one: string, many = `${one}s`) => (n ? [`${n.toLocaleString()} ${n === 1 ? one : many}`] : []);
-const kept = (d: StoredData) => list([...count(d.emails, "email"), ...count(d.briefs, "brief"), ...count(d.updates, "investor update"), ...count(d.sites, "watched site"), "your boards", "notes", "runway plan", "raise", "company details"]);
+const some = (n: number, one: string, many = `${one}s`) => (n ? [`${count(n)} ${n === 1 ? one : many}`] : []);
+const kept = (d: StoredData) => list([...some(d.emails, "email"), ...some(d.briefs, "brief"), ...some(d.updates, "investor update"), ...some(d.sites, "watched site"), "your boards", "notes", "runway plan", "raise", "company details"]);
 
 /** What is kept and where, and the way to delete it. */
 export default function YourData() {
@@ -54,7 +55,7 @@ export default function YourData() {
     setError(null);
     try {
       const { deleted } = await api.deleteMyMail();
-      setNote(`${deleted.toLocaleString()} stored ${deleted === 1 ? "email" : "emails"} deleted.`);
+      setNote(`${count(deleted)} stored ${deleted === 1 ? "email" : "emails"} deleted.`);
       cache.clear(); // the inbox and the brief on screen came from it
     } catch (e) {
       setError(e as Error);

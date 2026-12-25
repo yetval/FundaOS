@@ -19,6 +19,7 @@ import { MONEY } from "../lib/nav";
 import { LIMITS } from "../lib/amount";
 import { exact } from "../lib/fields";
 import SavedAmount from "../components/SavedAmount";
+import { longMonth, shortMonth } from "../lib/format";
 
 const ROUNDS: Round[] = ["Pre-seed", "Seed", "Series A", "Series B", "Series C", "Bridge"];
 const STAGES: { id: Stage; name: string }[] = [
@@ -217,9 +218,8 @@ function Lasts({ now, plan, raise, today }: { now: Now; plan: Plan | null; raise
   const arriving = planned ?? (target ? { amount: target, month: monthKey(today) } : null);
   const after = arriving && forecast(now, { ...rest, raise: arriving }, today);
   const [year, month] = (planned?.month ?? monthKey(today)).split("-").map(Number);
-  const when = planned && monthsAhead(planned.month, today) > 0 ? `in ${new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "short", year: "numeric" })}` : "now";
+  const when = planned && monthsAhead(planned.month, today) > 0 ? `in ${shortMonth(new Date(year, month - 1, 1))}` : "now";
   const counted = planText(rest, now, today);
-  const day = (at: Date) => at.toLocaleDateString(undefined, { month: "long", year: "numeric" });
   const line = (label: string, months: string) => (
     <div className="flex items-baseline justify-between gap-4">
       <dt className="text-muted">{label}</dt>
@@ -230,7 +230,7 @@ function Lasts({ now, plan, raise, today }: { now: Now; plan: Plan | null; raise
     <div className="mt-7 text-sm leading-relaxed">
       <h3 className="mb-1 text-xs text-subtle">Cash lasts</h3>
       <dl className="space-y-1">
-        {line(arriving ? "Without the round" : without.months !== null ? `Until ${day(dateAfter(without.months, today))}` : "With the cash you have", forecastText(without))}
+        {line(arriving ? "Without the round" : without.months !== null ? `Until ${longMonth(dateAfter(without.months, today))}` : "With the cash you have", forecastText(without))}
         {after && line(`With ${money(arriving!.amount)} ${when}`, forecastText(after))}
       </dl>
       <p className="mt-2 text-xs text-subtle">
@@ -243,7 +243,7 @@ function Lasts({ now, plan, raise, today }: { now: Now; plan: Plan | null; raise
         <p className="mt-3 text-muted">
           {without.months <= MONTHS_TO_RAISE
             ? "A round often takes six months. Start now, or cut costs first."
-            : `A round often takes six months, so start by ${day(dateAfter(without.months - MONTHS_TO_RAISE, today))}.`}
+            : `A round often takes six months, so start by ${longMonth(dateAfter(without.months - MONTHS_TO_RAISE, today))}.`}
         </p>
       )}
     </div>
