@@ -173,11 +173,11 @@ Run the backend tests with `cd api && python -m pytest`.
 5. In the app, open Settings, set the API address, and link each app. Each opens a browser window for OAuth.
 6. For the apps with their own sign-in, set `PUBLIC_URL` to the API's HTTPS address. With more than one account on the server, set `CREDENTIALS_KEY` too, which encrypts keys and sign-ins.
 
-Single-founder shortcut: instead of Nango, set `STRIPE_API_KEY` (a restricted read-only key), `GITHUB_TOKEN` and `MERCURY_API_TOKEN` (a read-only token from Mercury's API settings). For Google, set `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` and `CALENDAR_ICS_URL`. A Nango connection is used first when there is one. The Google values only work with `AUTH_MODE=dev`, so one founder's mail never shows up for others.
+Single-founder shortcut: instead of Nango, set `STRIPE_API_KEY` (a restricted read-only key), `GITHUB_TOKEN` and `MERCURY_API_TOKEN` (a read-only token from Mercury's API settings). For Google, set `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` and `CALENDAR_ICS_URL`. A Nango connection is used first when there is one. All of these only work with `AUTH_MODE=dev`, so one founder's mail, money and code never show up for others.
 
 ### Sign-in
 
-- `AUTH_MODE=dev`: the app sends `DEV_TOKEN` as a bearer token. Fine for your own laptop or a private server, not for other users.
+- `AUTH_MODE=dev`: the app sends `DEV_TOKEN` as a bearer token. Fine for your own laptop or a private server, not for other users. The example tokens `dev` and `change-me` only work on the computer the server runs on, at `127.0.0.1` or `localhost`.
 - `AUTH_MODE=firebase`: email/password accounts through Firebase Auth (same setup as Funda). Set `FIREBASE_PROJECT_ID` and `FIREBASE_SERVICE_ACCOUNT_JSON` on the server, and the `VITE_FIREBASE_*` values when building the app.
 
 ## Installers
@@ -218,7 +218,7 @@ The demo account opens on the B2B SaaS board. Runway is at the top right, beside
 See `.env.example` for every setting. Notable ones:
 
 - `ANTHROPIC_MODEL`: model used for every AI call until you pick others in the app.
-- `MCP_SERVERS`: JSON list of extra MCP servers the agent can use, e.g. `[{"name":"linear","url":"https://example.com/mcp"}]`.
+- `MCP_SERVERS`: JSON list of extra MCP servers the agent can use, e.g. `[{"name":"linear","url":"https://example.com/mcp","headers":{"Authorization":"Bearer ..."}}]`. `headers` is optional. The agent only gets the tools a server marks as read-only.
 - `UPTIME_INTERVAL_SECONDS`, `INBOX_SYNC_INTERVAL_SECONDS`, `BRIEF_HOUR_UTC`: background job timing. The brief is written from 5 AM where the founder is; the UTC hour only counts until the app has told the server where that is.
 
 ## Next, after the pitch
