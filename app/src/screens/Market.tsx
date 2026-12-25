@@ -6,7 +6,7 @@ import { AppMark } from "../components/AppPicker";
 import SubTabs from "../components/SubTabs";
 import { Page } from "../components/page";
 import { Skeleton, Tile, Tiles } from "../components/rows";
-import { Button, Card, ErrorNote, IconButton, pickClass, pickFieldClass, smallFieldClass, Tab, TextButton } from "../components/ui";
+import { Button, Card, ErrorNote, IconButton, pickFieldClass, smallFieldClass, Tab, TextButton } from "../components/ui";
 import { CLOSE, OPEN } from "../lib/motion";
 import { api, isOffline, type Market as MarketData, type MarketItem } from "../lib/api";
 import { useDialogFocus } from "../lib/dialog";
@@ -57,18 +57,40 @@ export default function Market() {
   const market = useAsync("market", () => api.market());
   const { here, check } = useInstalled();
   const [params, setParams] = useSearchParams();
+  const asked = params.get("show");
   const [open, setOpen] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   const [topic, setTopic] = useState("");
   const [shown, setShown] = useState(PAGE);
   const [agent, setAgent] = useState("");
-  const kind = params.get("show") === "skills" ? "skills" : "agents";
   const m = useMemo(() => market.data && { ...market.data, agents: market.data.agents.filter((a) => RUNS_HERE.has(a.id)) }, [market.data]);
 
   const everything = useMemo(() => new Map<string, Item>(m ? [...m.agents, ...m.skills].map((i) => [i.id, i]) : []), [m]);
   const topics = useMemo(() => [...new Set((m?.skills ?? []).map((s) => s.topic))].sort((a, b) => (a === "More" ? 1 : b === "More" ? -1 : a.localeCompare(b))), [m]);
 
-  const bar = { title: "Marketplace", left: <SubTabs of={AI} /> };
+  const searching = typed.trim() !== "";
+  const bar = {
+    title: "Marketplace",
+    left: <SubTabs of={AI} />,
+    actions: (
+      <label className="relative w-60">
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" aria-hidden />
+        <input
+          type="search"
+          value={typed}
+          disabled={!m}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            setShown(PAGE);
+          }}
+          onKeyDown={(e) => e.key === "Escape" && setTyped("")}
+          placeholder="Search agents and skills"
+          aria-label="Search agents and skills"
+          className={cn(smallFieldClass, "pl-8 [&::-webkit-search-cancel-button]:hidden")}
+        />
+      </label>
+    ),
+  };
   if (!m) {
     return (
       <Page {...bar}>
@@ -76,7 +98,7 @@ export default function Market() {
           {market.error ? (
             <ErrorNote error={isOffline(market.error) ? "The marketplace shows up here when the server is back." : market.error} action={{ label: "Try again", run: () => void market.reload() }} />
           ) : (
-            <Skeleton row="tile" count={12} label="Loading the marketplace" />
+            <Skeleton row="tile" count={6} label="Loading the marketplace" />
           )}
         </Card>
       </Page>
@@ -87,13 +109,23 @@ export default function Market() {
   const yours = [...everything.values()].filter((i) => m.stack.includes(i.id) || isInstalled(i.id, here));
   const suggested = m.for_you.filter((s) => everything.has(s.id) && !yours.some((y) => y.id === s.id));
   const usable = agent ? m.skills.filter((s) => worksWith(s.id, agent)) : m.skills;
-  // What they have is at the top already.
-  const agents = typed ? m.agents : m.agents.filter((a) => !yours.some((y) => y.id === a.id));
-  const all: Item[] = kind === "agents" ? agents : usable.filter((s) => !topic || s.topic === topic);
-  const found = search(all, typed);
+  const tabs = [
+    ...(suggested.length ? [{ id: "suggested", name: "Suggested" }] : []),
+    { id: "agents", name: "Agents", count: m.agents.length },
+    { id: "skills", name: "Skills", count: m.skills.length },
+    ...(yours.length ? [{ id: "yours", name: "Yours", count: yours.length }] : []),
+  ];
+  const kind = tabs.find((t) => t.id === asked)?.id ?? tabs[0].id;
+  // A search looks everywhere, whichever tab is open.
+  const found: Item[] = searching ? search([...everything.values()], typed) : kind === "agents" ? m.agents : kind === "skills" ? usable.filter((s) => !topic || s.topic === topic) : yours;
   const current = open ? everything.get(open) : undefined;
   const mine = agentsHere(m, here);
 
+  function show(tab: string) {
+    setParams({ show: tab }, { replace: true });
+    setTyped("");
+    setShown(PAGE);
+  }
   const changeStack = async (id: string, on: boolean) => {
     const { stack } = await api.changeStack(id, on);
     market.setData({ ...market.data!, stack });
@@ -102,117 +134,62 @@ export default function Market() {
 
   return (
     <Page {...bar}>
-      <div className="grid grid-cols-1 gap-4">
-        {yours.length > 0 && (
-          <Card title="Your tech stack">
-              <ul className="flex flex-wrap gap-x-10 gap-y-1">
-                {yours.map((i) => (
-                  <li key={i.id}>
-                    <button onClick={() => setOpen(i.id)} data-row-press="" className="press-fill row-hover -mx-3 flex h-11 items-center gap-3 rounded-[10px] px-3 text-left transition-colors">
-                      <Mark item={i} className="h-8 w-8" />
-                      <span>
-                        <span className="block text-sm font-medium text-fg">{nameOf(i)}</span>
-                        <span className={cn("block text-xs", isInstalled(i.id, here) === false ? "text-accent" : "text-subtle")}>
-                          {isInstalled(i.id, here) === false ? "Not installed yet" : isSkill(i.id) ? "Skill" : "Agent"}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-          </Card>
-        )}
-        {suggested.length > 0 && (
-          <Card title="Suggested">
-            <Tiles>{suggested.slice(0, 6).map((s) => card(everything.get(s.id)!, s.why))}</Tiles>
-          </Card>
-        )}
-        <Card
-          title="Everything"
-          tabs={(["agents", "skills"] as const).map((k) => (
-            <Tab
-              key={k}
-              on={kind === k}
-              count={k === "skills" ? usable.length : agents.length}
-              onClick={() => {
-                setParams(k === "skills" ? { show: "skills" } : {}, { replace: true });
-                setShown(PAGE);
-              }}
-            >
-              {k === "skills" ? "Skills" : "Agents"}
-            </Tab>
-          ))}
-          action={
+      <Card
+        title="Agents and skills"
+        tabs={tabs.map((t) => (
+          <Tab key={t.id} on={!searching && kind === t.id} count={t.count} onClick={() => show(t.id)}>
+            {t.name}
+          </Tab>
+        ))}
+        action={
+          !searching &&
+          kind === "skills" && (
             <>
-            {kind === "skills" && mine.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Works with">
-                <span className="mr-1 text-xs text-subtle">Works with</span>
-                {mine.map((a) => (
-                  <button
-                    key={a.id}
-                    title={a.name}
-                    aria-label={a.name}
-                    aria-pressed={agent === a.id}
-                    onClick={() => {
-                      setAgent(agent === a.id ? "" : a.id);
-                      setShown(PAGE);
-                    }}
-                    className={cn("press-icon flex h-7 w-7 items-center justify-center rounded-lg transition-[background-color,opacity,scale]", pickClass(agent === a.id), agent && agent !== a.id && "opacity-50 hover:opacity-100")}
-                  >
-                    <Mark item={a} className="h-5 w-5 rounded-[5px]" />
-                  </button>
-                ))}
-              </div>
-            )}
-            {kind === "skills" && (
-              <select
-                value={topic}
-                onChange={(e) => {
-                  setTopic(e.target.value);
-                  setShown(PAGE);
-                }}
-                aria-label="Topic"
-                className={cn(pickFieldClass, "w-44")}
-              >
+              {mine.length > 1 && (
+                <select value={agent} onChange={(e) => (setAgent(e.target.value), setShown(PAGE))} aria-label="Works with" className={cn(pickFieldClass, "w-44")}>
+                  <option value="">For any agent</option>
+                  {mine.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      For {a.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select value={topic} onChange={(e) => (setTopic(e.target.value), setShown(PAGE))} aria-label="Topic" className={cn(pickFieldClass, "w-40")}>
                 <option value="">Every topic</option>
                 {topics.map((t) => (
                   <option key={t}>{t}</option>
                 ))}
               </select>
-            )}
-            <label className="relative w-60">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" aria-hidden />
-              <input
-                value={typed}
-                onChange={(e) => {
-                  setTyped(e.target.value);
-                  setShown(PAGE);
-                }}
-                placeholder={kind === "skills" ? "Search skills" : "Search agents"}
-                aria-label={kind === "skills" ? "Search skills" : "Search agents"}
-                className={cn(smallFieldClass, "pl-8")}
-              />
-            </label>
             </>
-          }
-        >
-          {found.length === 0 ? (
-            <p role="alert" className="text-sm text-muted">Nothing matches that.</p>
-          ) : (
-            <Tiles>{found.slice(0, shown).map((i) => card(i))}</Tiles>
-          )}
-          {found.length > shown && (
-            <Button className="mt-4" onClick={() => setShown(shown + PAGE)}>
-              Show more
-            </Button>
-          )}
-          {kind === "skills" && (
-            <p className="mt-5 text-xs text-subtle">
-              Skills come from Anthropic's two Claude Code catalogs.{!m.live && " This list may be out of date."}
+          )
+        }
+      >
+        {!searching && kind === "suggested" ? (
+          <>
+            <Tiles>{suggested.slice(0, 6).map((s) => card(everything.get(s.id)!, s.why))}</Tiles>
+            <p className="mt-4 text-xs text-subtle">
+              Picked for your role and the apps you linked. See all <TextButton onClick={() => show("agents")}>agents</TextButton> or <TextButton onClick={() => show("skills")}>skills</TextButton>.
             </p>
-          )}
-        </Card>
-      </div>
+          </>
+        ) : found.length === 0 ? (
+          <p role="alert" className="text-sm text-muted">
+            Nothing matches that.
+          </p>
+        ) : (
+          <Tiles>{found.slice(0, shown).map((i) => card(i))}</Tiles>
+        )}
+        {(searching || kind !== "suggested") && found.length > shown && (
+          <Button className="mt-4" onClick={() => setShown(shown + PAGE)}>
+            Show more
+          </Button>
+        )}
+        {!searching && kind === "skills" && (
+          <p className="mt-5 text-xs text-subtle">
+            Skills come from Anthropic's two Claude Code catalogs.{!m.live && " This list may be out of date."}
+          </p>
+        )}
+      </Card>
 
       <AnimatePresence>
         {current && (
@@ -240,7 +217,7 @@ function ItemCard({ item, why, state, onOpen }: { item: Item; why?: string; stat
       name={nameOf(item)}
       sub={
         <>
-          {why ? madeBy(item) : `By ${item.maker}`}
+          {madeBy(item)}
           {item.can && <span className="text-muted"> · can {item.can}</span>}
         </>
       }

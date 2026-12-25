@@ -1,4 +1,4 @@
-import { Check, Copy, ExternalLink, ImagePlus, X } from "lucide-react";
+import { Check, Copy, ExternalLink, ImagePlus, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import AiKeyNote from "../components/AiKeyNote";
@@ -58,8 +58,13 @@ export default function Media() {
   return (
     <Page
       title="Media"
-      showTitle={!linked}
-      left={accounts.data && <span className="text-sm font-medium text-fg">{`${accounts.data.sent.length} posted, ${accounts.data.planned.length} planned`}</span>}
+      actions={
+        linked && (
+          <Button size="sm" variant="ghost" onClick={() => void openExternal("https://publish.buffer.com/channels")}>
+            <Plus className="h-4 w-4" /> Add an account
+          </Button>
+        )
+      }
     >
       <Columns
         side={
@@ -480,16 +485,11 @@ function AccountsCard({ page, accounts, error, reload }: { page: MediaPage; acco
     <Card
       title="Your accounts"
       action={
-        <>
-          <Button size="sm" variant="ghost" onClick={() => void openExternal("https://publish.buffer.com/channels")}>
-            Add one
+        !page.demo && (
+          <Button size="sm" variant="ghost" onClick={() => void unlink()}>
+            Unlink
           </Button>
-          {!page.demo && (
-            <Button size="sm" variant="ghost" onClick={() => void unlink()}>
-              Unlink
-            </Button>
-          )}
-        </>
+        )
       }
     >
       {error ? (

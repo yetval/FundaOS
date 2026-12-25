@@ -11,11 +11,11 @@ import ClaudeSignIn from "./ClaudeSignIn";
 import { EntityRow, Skeleton } from "./rows";
 import { Button, ErrorNote, fieldClass, pickFieldClass, TextButton, Working } from "./ui";
 
-/** What each one does, in the founder's words. `short` is for where there is only room for a word. */
-export const TIERS: { id: Tier; name: string; short: string; job: string }[] = [
-  { id: "orchestrator", name: "Answers your questions", short: "Questions", job: "It can hand parts of a question to the next two." },
-  { id: "agent", name: "Writes replies, the brief and updates", short: "Writing", job: "Also looks into money, engineering and growth." },
-  { id: "subagent", name: "Sorts mail and looks things up", short: "Sorting", job: "Also rewords drafts and reads investor mail." },
+/** What each one does, in the founder's words. `short` is for where there is only room for one. */
+export const TIERS: { id: Tier; name: string; short: string }[] = [
+  { id: "orchestrator", name: "Answers your questions", short: "Questions" },
+  { id: "agent", name: "Writes replies, the brief and updates", short: "Writing" },
+  { id: "subagent", name: "Sorts mail and looks things up", short: "Sorting" },
 ];
 
 type Models = Partial<Record<AiProvider, { id: string; name: string }[]>>;
@@ -98,7 +98,6 @@ export function ModelPicker({ state, change }: { state: AiState; change: Change 
                   {t.name}
                 </label>
               }
-              sub={t.job}
               controlWidth={300}
               below={now.missing_key && <p className="pb-2 text-xs text-bad">Needs {now.missing_key}, which isn't linked. Another model does this for now.</p>}
               control={

@@ -52,7 +52,7 @@ function LoadingNumbers({ count }: { count: number }) {
 
 function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: React.ReactNode; tone?: "bad" }) {
   return (
-    <div className="min-w-28 max-w-[268px] flex-1 pl-6">
+    <div className="min-w-0 pl-6">
       <div className="text-xs text-subtle">{label}</div>
       <div className={cn("tabular mt-1 text-2xl font-medium tracking-[-0.03em] text-fg", tone === "bad" && "text-bad")}>{value}</div>
       {sub && <div title={typeof sub === "string" ? sub : undefined} className="mt-0.5 truncate text-xs text-subtle">{sub}</div>}
@@ -86,8 +86,9 @@ export function MetricsPanel() {
         {runway}
       </div>
     );
+  // Three numbers on a full-width card start where the three cards under it do.
   return (
-    <div className="flex h-full flex-wrap content-start gap-y-4 overflow-y-auto pb-3 pr-6">
+    <div className="grid h-full grid-cols-[repeat(auto-fit,minmax(112px,1fr))] content-start gap-x-4 gap-y-4 overflow-y-auto pb-3">
       <Tile
         label="MRR"
         value={money(m.mrr, m.currency)}
@@ -111,7 +112,7 @@ export function MetricsPanel() {
       />
       {runway}
       {m.mrr_notes?.map((note) => (
-        <p key={note} className="w-full px-6 text-xs text-subtle">
+        <p key={note} className="col-span-full px-6 text-xs text-subtle">
           {note}
         </p>
       ))}

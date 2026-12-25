@@ -31,11 +31,10 @@ export default function Models() {
         <Columns
           side={
             <Card title="What it does">
-              <ul className="grid gap-3">
+              <ul className="grid gap-2">
                 {TIERS.map((t) => (
-                  <li key={t.id} className="text-sm">
-                    <span className="font-medium text-fg">{t.name}</span>
-                    <span className="block text-xs text-subtle">{t.job}</span>
+                  <li key={t.id} className="text-sm text-fg">
+                    {t.name}
                   </li>
                 ))}
               </ul>

@@ -2,7 +2,8 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { CAP_MONTHS, type Forecast } from "../lib/runway";
 import { cn, money } from "../lib/utils";
 
-const HEIGHT = 280;
+/** As high as the window has room for, so the page ends near its bottom. */
+const roomFor = () => Math.min(480, Math.max(260, window.innerHeight - 460));
 const PAD = { top: 12, right: 12, bottom: 26, left: 52 };
 
 const short = (n: number) =>
@@ -26,6 +27,7 @@ const cashAt = (f: Forecast, i: number) => (f.starts[i] ? money(f.starts[i].cash
 export default function CashChart({ base, plan, today, summary }: { base: Forecast; plan: Forecast | null; today: Date; summary: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  const [height, setHeight] = useState(roomFor);
   const [picked, setPicked] = useState<number | null>(null);
   const clip = useId();
 
@@ -34,7 +36,12 @@ export default function CashChart({ base, plan, today, summary }: { base: Foreca
     setWidth(el.clientWidth);
     const watch = new ResizeObserver(() => setWidth(el.clientWidth));
     watch.observe(el);
-    return () => watch.disconnect();
+    const taller = () => setHeight(roomFor());
+    window.addEventListener("resize", taller);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", taller);
+    };
   }, []);
 
   const lines = plan ? [base, plan] : [base];
@@ -51,7 +58,7 @@ export default function CashChart({ base, plan, today, summary }: { base: Foreca
   const yMax = Math.ceil(top / step) * step;
 
   const right = Math.max(PAD.left + 1, width - PAD.right);
-  const bottom = HEIGHT - PAD.bottom;
+  const bottom = height - PAD.bottom;
   const x = (at: number) => PAD.left + (at / span) * (right - PAD.left);
   const y = (cash: number) => bottom - (cash / yMax) * (bottom - PAD.top);
   const path = (f: Forecast) => f.line.map((p, i) => `${i ? "L" : "M"}${x(p.at).toFixed(1)} ${y(p.cash).toFixed(1)}`).join("");
@@ -104,10 +111,10 @@ export default function CashChart({ base, plan, today, summary }: { base: Foreca
       onPointerMove={(e) => pick(e.clientX)}
       onPointerLeave={() => setPicked(null)}
       className="relative w-full"
-      style={{ height: HEIGHT }}
+      style={{ height: height }}
     >
       {width > 0 && (
-        <svg width={width} height={HEIGHT} role="img" aria-label={summary} className="block">
+        <svg width={width} height={height} role="img" aria-label={summary} className="block">
           <clipPath id={clip}>
             <rect x={PAD.left} y={PAD.top - 2} width={right - PAD.left} height={bottom - PAD.top + 8} />
           </clipPath>
@@ -119,11 +126,11 @@ export default function CashChart({ base, plan, today, summary }: { base: Foreca
               </text>
             </g>
           ))}
-          <text x={PAD.left} y={HEIGHT - 6} className="fill-subtle text-2xs">
+          <text x={PAD.left} y={height - 6} className="fill-subtle text-2xs">
             Today
           </text>
           {ticks.map((t) => (
-            <text key={t.at} x={x(t.at)} y={HEIGHT - 6} textAnchor="middle" className="fill-subtle text-2xs">
+            <text key={t.at} x={x(t.at)} y={height - 6} textAnchor="middle" className="fill-subtle text-2xs">
               {t.label}
             </text>
           ))}
@@ -174,7 +181,7 @@ export function CashTable({ base, plan, today }: { base: Forecast; plan: Forecas
   const cell = "py-1 pr-4 text-right tabular";
   return (
     <details className="mt-3 text-xs text-muted">
-      <summary className="w-fit text-subtle transition-colors hover:text-fg active:opacity-60">Show as a table</summary>
+      <summary className="hit w-fit list-none text-muted underline underline-offset-4 transition-colors hover:text-fg active:opacity-60 [&::-webkit-details-marker]:hidden">Show as a table</summary>
       <div className="mt-2 max-h-64 overflow-y-auto" tabIndex={0} role="region" aria-label="Cash month by month, as a table">
         <table className="w-full">
           <thead>

@@ -18,6 +18,8 @@ import Notices from "./Notices";
 import Shortcuts from "./Shortcuts";
 import { Brand, IconButton } from "./ui";
 
+const URGENT = "fundaos.urgent";
+
 /** What is down right now. The top bar names it and turns its bottom edge red. */
 function useHealth(pathname: string): Monitor[] {
   const { data } = useAsync("systems", () => api.systems());
@@ -51,7 +53,13 @@ export default function Shell({ children }: { children: ReactNode }) {
     }
   }
   const down = useHealth(location.pathname);
-  const urgent = useInbox()?.filter((e) => e.lane === "urgent").length ?? 0;
+  const mail = useInbox();
+  const urgent = mail?.filter((e) => e.lane === "urgent").length ?? 0;
+  // Until the mail is here the count of last time keeps its place, unseen, so the names after it don't move.
+  const [before] = useState(() => localStorage.getItem(URGENT) ?? "");
+  useEffect(() => {
+    if (mail) localStorage.setItem(URGENT, urgent ? String(urgent) : "");
+  }, [mail, urgent]);
 
   useEffect(() => {
     void loadInbox().catch(() => undefined);
@@ -136,11 +144,16 @@ export default function Shell({ children }: { children: ReactNode }) {
                   to={place.to}
                   aria-current={on ? (place.to === location.pathname ? "page" : "true") : undefined}
                   title={`${place.label} (${modKey}${i + 1})`}
-                  className={cn("relative flex items-center text-sm transition-[color,opacity] -outline-offset-4 active:opacity-60", on ? "text-fg" : "text-subtle hover:text-fg")}
+                  className={cn("flex items-center gap-1.5 text-sm transition-[color,opacity] -outline-offset-4 active:opacity-60", on ? "text-fg" : "text-subtle hover:text-fg")}
                 >
                   {place.label}
+                  {place.to === "/inbox" && !mail && before && (
+                    <span aria-hidden className="tabular invisible text-xs font-medium">
+                      {before}
+                    </span>
+                  )}
                   {place.to === "/inbox" && urgent > 0 && (
-                    <span className="tabular absolute left-full ml-1 text-xs font-medium text-accent">
+                    <span className="tabular text-xs font-medium text-accent">
                       {urgent}
                       <span className="sr-only"> urgent</span>
                     </span>

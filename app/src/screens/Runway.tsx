@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import AmountField from "../components/AmountField";
 import CashChart, { CashTable } from "../components/CashChart";
-import SpendingCard from "../components/SpendingCard";
+import SpendingCard, { isSteady } from "../components/SpendingCard";
 import { Columns, Page } from "../components/page";
 import { Skeleton } from "../components/rows";
 import { Bone, Button, Card, ErrorNote, IconButton, smallFieldClass, TextButton } from "../components/ui";
@@ -134,16 +134,19 @@ function Effect({ text }: { text: string | null }) {
   return text ? <p className="tabular mt-1.5 text-xs text-subtle">{text}</p> : null;
 }
 
-function Figure({ label, forecast: f, months, today, mark }: { label: string; forecast: Forecast; months: string; today: Date; mark: string }) {
+/** How long the cash lasts. `label` tells two of them apart, so one alone has none. */
+function Figure({ label, forecast: f, months, today, mark }: { label?: string; forecast: Forecast; months: string; today: Date; mark: string }) {
   const low = f.months !== null && f.months < 9;
   return (
     <div className="min-w-0">
-      <div className="flex items-center gap-2 text-xs text-subtle">
-        <span className={cn("h-0.5 w-4 rounded-full", mark)} />
-        {label}
-      </div>
-      <div className={cn("tabular mt-1 text-3xl font-medium tracking-[-0.03em]", low ? "text-bad" : "text-fg")}>{months}</div>
-      <div className="mt-0.5 text-sm text-muted">{untilText(f, today)}</div>
+      {label && (
+        <div className="mb-1 flex items-center gap-2 text-xs text-subtle">
+          <span className={cn("h-0.5 w-4 rounded-full", mark)} />
+          {label}
+        </div>
+      )}
+      <div className={cn("tabular text-3xl font-medium tracking-[-0.03em]", low ? "text-bad" : "text-fg")}>{months}</div>
+      <div className="mt-0.5 text-sm text-muted">{untilText(f, today).replace(/^Cash lasts (.)/, (_, c: string) => c.toUpperCase())}</div>
     </div>
   );
 }
@@ -207,7 +210,7 @@ export default function Runway() {
     return (
       <Page {...bar}>
         <Columns keep side={<Card title="Your plan">{!error && <Skeleton row="pair" count={6} label="Loading your plan" />}</Card>}>
-          <Card title="Cash over time">
+          <Card title="Cash lasts">
             {error ? (
               <ErrorNote error={isOffline(error) ? "Your runway shows up here when the server is back." : error} action={{ label: "Try again", run: () => void Promise.all([metrics.reload(), reload()]) }} />
             ) : (
@@ -232,7 +235,7 @@ export default function Runway() {
             </Card>
           }
         >
-          <Card title="Cash over time">
+          <Card title="Cash lasts">
             <p className="mb-4 text-sm text-muted">Needs your cash and what you spend in a month. Mercury fills in both.</p>
             <div className="flex gap-2">
               <Button variant="primary" onClick={() => navigate(settingsLink("mercury"))}>
@@ -246,6 +249,7 @@ export default function Runway() {
     );
   }
 
+  const steady = isSteady(m);
   const planned = planText(plan, now, today);
   const base = forecast(now, EMPTY_PLAN, today);
   const next = planned ? forecast(now, plan, today) : null;
@@ -414,9 +418,9 @@ export default function Runway() {
           </Card>
         }
       >
-        <Card title="Cash over time">
+        <Card title="Cash lasts">
           <div className="mb-5 flex flex-wrap gap-x-12 gap-y-4">
-            <Figure label="Today's path" forecast={base} months={baseMonths} today={today} mark={next ? "bg-subtle" : "bg-fg"} />
+            <Figure label={next ? "Today's path" : undefined} forecast={base} months={baseMonths} today={today} mark={next ? "bg-subtle" : "bg-fg"} />
             {next && <Figure label={planLabel(plan, today)} forecast={next} months={forecastText(next)} today={today} mark="bg-fg" />}
           </div>
           {base.months === 0 && (!next || next.months === 0) ? (
@@ -428,7 +432,7 @@ export default function Runway() {
             </>
           )}
           <p className="mt-3 max-w-[80ch] text-xs text-subtle">
-            From {money(now.cash)} and {now.burn > 0 ? `${money(now.burn)} net burn a month` : "money in that covers money out"}. {now.extra ? "Spending follows its trend for six months. " : ""}Changes start on the 1st.
+            From {money(now.cash)} and {now.burn > 0 ? `${money(now.burn)} net burn a month` : "money in that covers money out"}. {steady ? `Spending is steady at ${money(m.monthly_expenses!)} a month. ` : now.extra ? "Spending follows its trend for six months. " : ""}Changes start on the 1st.
           </p>
           {m.cash_source === "manual" && (
             <p className="mt-2 text-xs text-subtle">

@@ -10,11 +10,14 @@ const name = (month: string, style: "short" | "long" = "short") => {
   return new Date(y, m - 1, 1).toLocaleDateString(undefined, style === "short" ? { month: "short" } : { month: "long", year: "numeric" });
 };
 
+/** The same every month. Then a chart of it says nothing, and one sentence on the page is enough. */
+export const isSteady = ({ spending, monthly_expenses }: Metrics) => monthly_expenses !== null && spending?.projection?.trend_pct === 0 && (spending.history?.length ?? 0) >= 3;
+
 /** What was spent in each full month, and what the next ones are expected to cost. */
 export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
   const [at, setAt] = useState<number | null>(null);
   const { history = [], projection } = m.spending ?? {};
-  if (!projection || m.monthly_expenses === null) return null;
+  if (!projection || m.monthly_expenses === null || (isSteady(m) && !m.runway_notes?.length)) return null;
   // This month isn't over, so it's shown at the average.
   const bars = [...history.map((h) => ({ ...h, ahead: false })), { month: monthKey(new Date()), out: m.monthly_expenses, ahead: true }, ...projection.months.map((p) => ({ month: p.month, out: p.out, ahead: true }))];
   const top = Math.max(1, ...bars.map((b) => b.out));
@@ -23,8 +26,6 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
   const shown = at === null ? null : bars[at];
   const days = m.spending?.window_days ?? 90;
   const notes = m.runway_notes ?? [];
-  // Level bars say nothing the sentence above them doesn't.
-  const steady = trend === 0 && history.length >= 3;
 
   return (
     <Card title="Spending">
@@ -41,7 +42,7 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
           {note}
         </p>
       ))}
-      {!steady && (
+      {!isSteady(m) && (
         <>
       <div className="mt-4 h-4 text-xs text-subtle" aria-live="polite">
         {shown ? (

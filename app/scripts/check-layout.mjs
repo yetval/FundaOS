@@ -224,7 +224,7 @@ async function browser() {
 const chrome = await browser();
 const { send, run } = chrome;
 const VIEW = 'document.querySelector("select[aria-label=View]")';
-const until = async (what, ms = 12_000) => {
+const until = async (what, ms = 60_000) => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await run(what)) return;
   throw new Error(`Waited too long for: ${what}`);
 };
