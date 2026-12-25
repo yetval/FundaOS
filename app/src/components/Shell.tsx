@@ -1,4 +1,5 @@
 import { Search, Settings } from "lucide-react";
+import { statusNow } from "../lib/uptime";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type UIEvent } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api, type Monitor, type Role } from "../lib/api";
@@ -31,7 +32,7 @@ function useHealth(pathname: string): Monitor[] {
     const t = window.setInterval(load, 60_000);
     return () => window.clearInterval(t);
   }, [pathname]);
-  return data?.monitors?.filter((m) => m.status === "down") ?? [];
+  return data?.monitors?.filter((m) => statusNow(m) === "down") ?? [];
 }
 
 export default function Shell({ children }: { children: ReactNode }) {

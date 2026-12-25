@@ -63,6 +63,12 @@ export const isOffline = (error: Error | null) => error instanceof ApiError && e
 
 // ---- Types ----
 
+export interface Synced {
+  added: number;
+  /** The days whose mail was left out, because it was too much or too long ago. An older server doesn't say. */
+  gap?: { from: string; to: string } | null;
+}
+
 export type Lane = "urgent" | "reply" | "fyi";
 
 export interface Me {
@@ -523,6 +529,8 @@ export interface Monitor {
   status: "up" | "down" | "unknown";
   latency_ms: number | null;
   last_checked_at: string | null;
+  /** The last check is a while ago, so the status is how it was then. Left out by an older server. */
+  stale?: boolean;
   uptime_24h: number | null;
   /** How much of the last 24 hours it was watched. Checks only run while FundaOS does. Older servers leave it out. */
   watched_24h_minutes?: number;
@@ -678,7 +686,7 @@ export const api = {
 
   inbox: (view: "open" | SideView = "open") => request<{ emails: EmailSummary[] }>("GET", `/inbox?view=${view}`, undefined, ["emails"]),
   searchInbox: (q: string) => request<{ emails: EmailSummary[]; more: boolean }>("GET", `/inbox/search?q=${encodeURIComponent(q)}`, undefined, ["emails"]),
-  syncInbox: () => request<{ added: number }>("POST", "/inbox/sync"),
+  syncInbox: () => request<Synced>("POST", "/inbox/sync"),
   email: (id: string) => request<EmailFull>("GET", `/inbox/${encodeURIComponent(id)}`, undefined, ["id"]),
   draft: (id: string, fix?: FixChanges) =>
     request<EmailFull>("POST", `/inbox/${encodeURIComponent(id)}/draft`, fix && { fix }),

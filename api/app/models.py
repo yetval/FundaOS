@@ -57,6 +57,8 @@ class User(Base):
     stack: Mapped[list[str] | None] = mapped_column(JSON)  # agents and skills from the marketplace, by id
     fundraise: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     media: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # {"watch": the words to look for mentions of}
+    mail_synced_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # when all new mail was last here
+    mail_gap: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # {"from", "to", "at"}: mail that was too much or too old to fetch, and when that was found
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
@@ -65,7 +67,7 @@ class Email(Base):
 
     id: Mapped[str] = mapped_column(String(128), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
-    thread_id: Mapped[str | None] = mapped_column(String(128))
+    thread_id: Mapped[str | None] = mapped_column(String(128), index=True)
     message_id_header: Mapped[str | None] = mapped_column(String(512))
     from_name: Mapped[str | None] = mapped_column(String(320))
     from_email: Mapped[str | None] = mapped_column(String(320), index=True)

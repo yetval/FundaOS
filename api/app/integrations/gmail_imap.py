@@ -27,7 +27,7 @@ import httpx
 
 from ..config import get_settings
 from .client import ProviderError, Rejected, Unreachable, unreachable
-from .gmail import LISTED, WIRE, RawEmail, _strip_html, decode_text, is_known, recent_query, reply_address, sender_of, without_text
+from .gmail import MOST_LISTED, WIRE, Batch, RawEmail, _strip_html, decode_text, is_known, recent_query, reply_address, sender_of, without_text
 
 IMAP = ("imap.gmail.com", 993)
 SMTP = ("smtp.gmail.com", 465)
@@ -218,22 +218,26 @@ _CACHE_SIZE = 200
 
 def _fetch_mail(
     conn: imaplib.IMAP4_SSL, acct: Account, query: str, limit: int, folder: str = "INBOX", known: Collection[str] = (), one: int | None = None
-) -> list[RawEmail]:
+) -> Batch:
     """Mail that matches a Gmail search, or the `one` with Gmail's own number."""
     _ok(conn.select(folder, readonly=True))
     quoted = '"' + re.sub(r'(["\\])', r"\\\1", " ".join(query.split())) + '"'
-    uids = ((_ok(conn.uid("SEARCH", *(("X-GM-MSGID", str(one)) if one else ("X-GM-RAW", quoted))))[0]) or b"").split()[-(LISTED if known else limit) :]
+    every = ((_ok(conn.uid("SEARCH", *(("X-GM-MSGID", str(one)) if one else ("X-GM-RAW", quoted))))[0]) or b"").split()
+    uids = every[-(MOST_LISTED if known else limit) :]
     if not uids:
-        return []
+        return Batch()
     gm_ids: dict[bytes, int] = {}
-    for line in _ok(conn.uid("FETCH", b",".join(uids).decode(), "(X-GM-MSGID)")):
+    listed = [line for n in range(0, len(uids), 500) for line in _ok(conn.uid("FETCH", b",".join(uids[n : n + 500]).decode(), "(X-GM-MSGID)"))]
+    for line in listed:
         text = line if isinstance(line, bytes) else b"".join(line or ())
         uid, gm = re.search(rb"UID (\d+)", text), re.search(rb"X-GM-MSGID (\d+)", text)
         if uid and gm:
             gm_ids[uid[1]] = int(gm[1])
     deadline = time.monotonic() + READ_TIMEOUT - 10
     out: list[RawEmail] = []
-    for uid in [u for u in reversed(uids) if u in gm_ids and not is_known(f"imap-{gm_ids[u]:x}", known)][:limit]:
+    seen: set[str] = set()
+    news = [u for u in reversed(uids) if u in gm_ids and not is_known(f"imap-{gm_ids[u]:x}", known)]
+    for uid in news[:limit]:
         gm_id = gm_ids[uid]
         key = (acct.address, gm_id)
         mail = _CACHE.get(key)  # another session can clear out the cache meanwhile
@@ -242,6 +246,7 @@ def _fetch_mail(
                 break
             data = _ok(conn.uid("FETCH", uid.decode(), f"(X-GM-THRID INTERNALDATE BODY.PEEK[]<0.{MAX_MESSAGE_BYTES}>)"))
             found = next((d for d in data if isinstance(d, tuple)), None)
+            seen.add(f"imap-{gm_id:x}")
             if not found:  # moved or deleted a moment ago
                 continue
             about = b" ".join(d if isinstance(d, bytes) else d[0] for d in data if d)
@@ -251,14 +256,18 @@ def _fetch_mail(
             mail = parse(found[1], gm_id, int(thread[1]) if thread else None, received)
         _CACHE.pop(key, None)
         _CACHE[key] = mail
+        seen.add(mail.id)
         out.append(mail)
     while len(_CACHE) > _CACHE_SIZE:
         with suppress(KeyError):
             _CACHE.popitem(last=False)
-    return [e for e in out if e.from_email != acct.address]
+    batch = Batch(e for e in out if e.from_email != acct.address)
+    batch.seen, batch.capped = frozenset(seen), bool(known) and len(every) > len(uids)
+    batch.left = len(news) - len(seen) + (0 if known else len(every) - len(uids))
+    return batch
 
 
-async def list_recent(acct: Account, days: int, limit: int, known: Collection[str] = ()) -> list[RawEmail]:
+async def list_recent(acct: Account, days: int, limit: int, known: Collection[str] = ()) -> Batch:
     return await _session(acct, lambda conn: _fetch_mail(conn, acct, recent_query(days), limit, known=known))
 
 

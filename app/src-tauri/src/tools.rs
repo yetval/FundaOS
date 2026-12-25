@@ -4,7 +4,8 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -31,26 +32,13 @@ struct SharedSkill {
 }
 
 /// Runs a program to the end, but never for longer than TIMEOUT, and returns what it printed.
-fn output(mut cmd: Command) -> Option<String> {
-  use std::io::Read;
-  #[cfg(windows)]
-  {
-    use std::os::windows::process::CommandExt;
-    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-  }
-  let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-  let mut stdout = child.stdout.take()?;
-  let (tx, rx) = std::sync::mpsc::channel();
-  std::thread::spawn(move || {
-    let mut bytes = Vec::new();
-    let _ = stdout.read_to_end(&mut bytes);
-    let _ = tx.send(bytes);
-  });
+fn output(cmd: Command) -> Option<String> {
   let deadline = Instant::now() + TIMEOUT;
-  let bytes = rx.recv_timeout(TIMEOUT).ok();
-  while bytes.is_some() && Instant::now() < deadline {
+  let (mut child, printed) = run(cmd, None)?;
+  let text = printed.recv_timeout(TIMEOUT).ok();
+  while text.is_some() && Instant::now() < deadline {
     if let Ok(Some(status)) = child.try_wait() {
-      return status.success().then(|| String::from_utf8_lossy(&bytes.unwrap_or_default()).into_owned());
+      return text.filter(|_| status.success());
     }
     std::thread::sleep(Duration::from_millis(20));
   }
@@ -58,6 +46,48 @@ fn output(mut cmd: Command) -> Option<String> {
   let _ = child.wait();
   None
 }
+
+/// What a program printed before a line that says `end`. It doesn't wait for more: something a shell's profile left
+/// running can hold on to the output for as long as it likes.
+fn output_until(cmd: Command, end: &'static str) -> Option<String> {
+  let (mut child, printed) = run(cmd, Some(end))?;
+  let text = printed.recv_timeout(TIMEOUT).ok();
+  if text.is_none() {
+    let _ = child.kill();
+  }
+  std::thread::spawn(move || child.wait());
+  text
+}
+
+/// Starts a program. What it prints arrives once, when it closes its output or prints the line `end`.
+fn run(mut cmd: Command, end: Option<&'static str>) -> Option<(Child, Receiver<String>)> {
+  use std::io::{BufRead, BufReader};
+  #[cfg(windows)]
+  {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+  }
+  let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+  let mut lines = BufReader::new(child.stdout.take()?);
+  let (tx, rx) = channel();
+  std::thread::spawn(move || {
+    let mut bytes = Vec::new();
+    loop {
+      let from = bytes.len();
+      let last = !matches!(lines.read_until(b'\n', &mut bytes), Ok(1..));
+      let ended = end.is_some_and(|end| bytes[from..].trim_ascii() == end.as_bytes());
+      if ended || (last && end.is_none()) {
+        let _ = tx.send(String::from_utf8_lossy(&bytes).into_owned());
+      }
+      if ended || last {
+        return;
+      }
+    }
+  });
+  Some((child, rx))
+}
+
+const END: &str = "fundaos-that-was-all";
 
 /// Where the terminal looks for programs. An app opened from the Dock doesn't get the founder's own PATH.
 fn search_path() -> OsString {
@@ -67,8 +97,8 @@ fn search_path() -> OsString {
   }
   let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
   let mut cmd = Command::new(shell);
-  cmd.args(["-l", "-i", "-c", "env"]).env("PATH", &own);
-  output(cmd).and_then(|text| path_in(&text)).map_or(own, OsString::from)
+  cmd.args(["-l", "-i", "-c", &format!("env; echo {END}")]).env("PATH", &own);
+  output_until(cmd, END).and_then(|text| path_in(&text)).map_or(own, OsString::from)
 }
 
 /// The last PATH in what `env` printed. A profile can print things of its own before it.
@@ -190,5 +220,19 @@ mod tests {
     let mut cmd = Command::new("sh");
     cmd.args(["-c", "echo x; exit 3"]);
     assert_eq!(output(cmd), None);
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn a_profile_that_leaves_something_running_doesnt_hold_it_up() {
+    let start = Instant::now();
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", &format!("sleep 30 & echo Welcome; echo PATH=/x; echo {END}")]);
+    assert_eq!(output_until(cmd, END).and_then(|text| path_in(&text)).as_deref(), Some("/x"));
+    assert!(start.elapsed() < TIMEOUT / 2);
+    // One that ends without saying so says nothing.
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", "echo PATH=/x; exit 1"]);
+    assert_eq!(output_until(cmd, END), None);
   }
 }

@@ -30,22 +30,23 @@ def _is_recent(at: str | None) -> bool:
 async def find(db: AsyncSession, user: User, email_id: str) -> Email | None:
     """The stored email, or one of an investor's from the mailbox, kept with the mail that is done. FYI and done, it is
     in no lane, and in none of the counts of leads, bugs and mail that waits."""
-    if e := await db.get(Email, email_id):
-        return e if e.user_id == user.id else None
+    if e := await inbox.stored(db, user, email_id):
+        return e
     letters = _letters(user)
     if email_id not in letters:
         return None
     async with _locks[user.id]:
-        if not (e := await db.get(Email, email_id)) and _is_recent(letters[email_id]):
+        if not (e := await inbox.stored(db, user, email_id)) and _is_recent(letters[email_id]):
             await inbox.sync(db, user)
-            e = await db.get(Email, email_id)
+            e = await inbox.stored(db, user, email_id)
         if e:
             return e
         r = await gmail.fetch(user.id, email_id)
         if r is None:
             return None
+        taken = await db.get(Email, email_id)  # another founder reads the same mailbox
         e = Email(
-            id=email_id, user_id=user.id, thread_id=r.thread_id, message_id_header=r.message_id_header, from_name=r.from_name, from_email=r.from_email, to=r.to, reply_to=r.reply_to,
+            id=inbox.own_id(user, email_id) if taken else email_id, user_id=user.id, thread_id=r.thread_id, message_id_header=r.message_id_header, from_name=r.from_name, from_email=r.from_email, to=r.to, reply_to=r.reply_to,
             subject=r.subject, snippet=r.snippet, body=r.body, received_at=r.received_at, status="archived", lane="fyi", draft_sources=[],
         )
         db.add(e)

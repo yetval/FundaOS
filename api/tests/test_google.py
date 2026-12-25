@@ -613,9 +613,9 @@ FROM = b"From: Eve <eve@x.co>\r\n"
     ids=["nested parts", "nested mails", "half an emoji", "escaped half an emoji", "nested comment"],
 )
 async def test_one_broken_email_never_stops_the_others(client, google, broken):
-    google.inbox = [Mail(mail(b"It is urgent"), 0xD00), Mail(broken, 0xD01)]
+    google.inbox = [Mail(mail(b"It is urgent"), 0xD00, when=datetime.now(timezone.utc).strftime("%d-%b-%Y %H:%M:%S +0000")), Mail(broken, 0xD01)]
     try:
-        assert client.post("/inbox/sync", headers=AUTH).json() == {"added": 2}
+        assert client.post("/inbox/sync", headers=AUTH).json()["added"] == 2
         assert client.get("/inbox/imap-d01", headers=AUTH).status_code == 200
         assert client.get("/inbox/imap-d00", headers=AUTH).json()["lane"] == "urgent"
     finally:
@@ -646,12 +646,13 @@ def test_an_email_without_text_says_what_it_holds(kind, body):
 
 
 async def test_a_busy_weekend_is_read_to_the_end(client, google):
-    google.inbox = [Mail(mail(b"Checkout is down"), 0xE00)] + [Mail(mail(b"Hello"), 0xE00 + n) for n in range(1, 100)]
+    when = datetime.now(timezone.utc).strftime("%d-%b-%Y %H:%M:%S +0000")
+    google.inbox = [Mail(mail(b"Checkout is down"), 0xE00, when=when)] + [Mail(mail(b"Hello"), 0xE00 + n, when=when) for n in range(1, 100)]
     try:
-        assert client.post("/inbox/sync", headers=AUTH).json() == {"added": 100}
+        assert client.post("/inbox/sync", headers=AUTH).json()["added"] == 100
         assert client.get("/inbox/imap-e00", headers=AUTH).json()["lane"] == "urgent"
         google.log.clear()
-        assert client.post("/inbox/sync", headers=AUTH).json() == {"added": 0}
+        assert client.post("/inbox/sync", headers=AUTH).json()["added"] == 0
         assert not [c for c in google.log if "BODY.PEEK" in c]
     finally:
         await forget("imap-e")

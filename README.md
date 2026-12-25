@@ -89,7 +89,7 @@ Each answer says which models worked on it. Without a choice, everything uses `A
 - A skill that also brings hooks, commands, agents or an MCP server would arrive half, so it stays with Claude Code.
 - "Installed" is read from your computer. A skill of yours with the same name is never replaced.
 - The catalogs are fetched at most twice a day. A copy comes with the app for when that fails. `cd api && python -m app.market` updates it, and looks into every repository again to see which skills work anywhere (`app/src/workspace/skills.json`). Read what changed in that file before you commit it.
-- Most skills are written by other companies, and a skill can have an agent run commands. FundaOS shows the command before anything runs. It is put together in the app, from names it has checked and places that ship with it, at the exact commit that was looked at. Nothing a server sends can change it.
+- Most skills are written by other companies, and a skill can have an agent run commands. FundaOS shows the command before anything runs. It is put together in the app, from names it has checked and places that ship with it. Nothing a server sends can change it. For every other agent it installs the exact commit that was looked at. Claude Code installs its plugins itself and gets the newest version its catalog has that day.
 
 ### How runway is worked out
 
@@ -126,7 +126,7 @@ The installers include the server. The first screen has three ways in:
 - **Skip, show me the demo**: a sample company with made-up data. Nothing to connect, and nothing is sent. **Demo** at the top right starts it over, or runs setup for a new company, as often as you like.
 - **Continue without an account**: starts empty. Pick your apps, then sign in or paste a key. Each one is checked before it is saved. If the computer is offline, it is saved and the app says it wasn't checked.
 
-The server runs on your computer only while the app is open, and other computers can't reach it. Data, keys and the log are in the app's data folder, under `server` (on a Mac, `~/Library/Application Support/com.fundaos.desktop/server`). Keys are in a plain file, and sign-ins and AI keys in the database next to it. Only your account can read either. To use your own server instead, go to Settings.
+The server runs on your computer only while the app is open, and other computers can't reach it. Data, keys and the log are in the app's data folder, under `server` (on a Mac, `~/Library/Application Support/com.fundaos.desktop/server`). Keys are in a plain file, and sign-ins and AI keys in the database next to it. Only your account can read either. Up to three copies of your company's database, a day apart, are in `backups` beside it, with the same permissions. If the database is ever damaged, the app offers the newest one and keeps the damaged file. Deleting your mail or your account deletes the copies too. To use your own server instead, go to Settings.
 
 What to paste for Google when "Sign in" isn't there. There is no extra server and no Google app review:
 
@@ -172,7 +172,7 @@ Run the backend tests with `cd api && python -m pytest`.
 
 1. On a VM (AWS or Azure), install Docker and clone this repo.
 2. `cp .env.example .env` and fill it in. At minimum: `DEV_TOKEN` (or Firebase settings), `ANTHROPIC_API_KEY`, `NANGO_ENCRYPTION_KEY` (`openssl rand -base64 32`), `NANGO_DASHBOARD_PASSWORD`, `POSTGRES_PASSWORD`.
-3. `docker compose up -d`. The API is on port 8000, the Nango dashboard on 3003, Nango Connect on 3009. Put HTTPS in front of the API (Caddy or nginx).
+3. `docker compose up -d`. The API is on port 8000 of that computer only, the Nango dashboard on 3003, Nango Connect on 3009. Put HTTPS in front of the API (Caddy or nginx).
 4. In the Nango dashboard:
    - Copy the secret key from Environment Settings into `NANGO_SECRET_KEY` in `.env`, then `docker compose up -d api`.
    - Add integrations with these unique keys: `google-mail` (your Google Cloud OAuth client, scopes `gmail.readonly` and `gmail.send`), `google-calendar` (same client, scope `calendar.readonly`), `stripe`, `github`, `mercury`.
@@ -183,7 +183,7 @@ Single-founder shortcut: instead of Nango, set `STRIPE_API_KEY` (a restricted re
 
 ### Sign-in
 
-- `AUTH_MODE=dev`: the app sends `DEV_TOKEN` as a bearer token. Fine for your own laptop or a private server, not for other users. The example tokens `dev` and `change-me` only work on the computer the server runs on, at `127.0.0.1` or `localhost`.
+- `AUTH_MODE=dev`: the app sends `DEV_TOKEN` as a bearer token. Fine for your own laptop or a private server, not for other users. The example tokens `dev` and `change-me` only work on the computer the server runs on, at `127.0.0.1` or `localhost`, and not in Docker.
 - `AUTH_MODE=firebase`: email/password accounts through Firebase Auth (same setup as Funda). Set `FIREBASE_PROJECT_ID` and `FIREBASE_SERVICE_ACCOUNT_JSON` on the server, and the `VITE_FIREBASE_*` values when building the app.
 
 ## Installers

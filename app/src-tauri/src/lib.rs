@@ -94,7 +94,9 @@ pub fn run() {
       tools::tools_installed,
       server::local_server,
       server::local_server_choose,
-      server::local_server_keys
+      server::local_server_keys,
+      server::local_server_restore,
+      server::local_server_folder
     ])
     .on_window_event(|window, event| match event {
       tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => window::note(window),

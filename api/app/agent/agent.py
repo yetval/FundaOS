@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Collection
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -322,13 +323,15 @@ async def run_agent(
     effort: str = "medium",
     max_iterations: int = 12,
     team: bool = False,
+    without: Collection[str] = (),
 ) -> AgentResult:
-    """With `team`, the orchestrator answers and can hand work out. Without, one agent does the job by itself."""
+    """With `team`, the orchestrator answers and can hand work out. Without, one agent does the job by itself.
+    `without` names tools of FundaOS's own that this job must not have."""
     run = _Run()
     failure: Exception | None = None
     text = ""
     async with AsyncExitStack() as stack:
-        tools = await _own_tools(stack, user) + await _configured_tools(stack)
+        tools = [t for t in await _own_tools(stack, user) if t.name not in without] + await _configured_tools(stack)
         extra = extra_system
         if team:
             delegate, rules = await _team(user, run)

@@ -11,7 +11,7 @@ import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { useKeys } from "../lib/keys";
 import { removedSites } from "../lib/removedSites";
-import { downFirst, uptimeText, watchedBriefly } from "../lib/uptime";
+import { downFirst, notCheckedSince, statusNow, uptimeText, watchedBriefly } from "../lib/uptime";
 import { useAsync } from "../lib/useAsync";
 import { clock, cn, timeAgo } from "../lib/utils";
 import { UNDO_MS } from "../workspace/undo";
@@ -100,9 +100,10 @@ export default function Systems() {
   }
   useKeys({ z: putBack }, !chatOpen && !commandOpen);
 
-  const down = monitors?.filter((m) => m.status === "down") ?? [];
+  const down = monitors?.filter((m) => statusNow(m) === "down") ?? [];
+  const unseen = monitors?.map((m) => notCheckedSince(m)).find(Boolean); // nobody has looked for a while, so "All up" would be a guess
   const last = data?.incidents.find((i) => i.resolved_at);
-  const state = monitors?.length ? (down.length ? `${down.map((m) => m.name).join(" and ")} ${down.length === 1 ? "is" : "are"} down` : monitors.some((m) => m.status === "unknown") ? "Not checked yet" : monitors.length === 1 ? "Up" : "All up") : null;
+  const state = monitors?.length ? (down.length ? `${down.map((m) => m.name).join(" and ")} ${down.length === 1 ? "is" : "are"} down` : unseen ? unseen : monitors.some((m) => m.status === "unknown") ? "Not checked yet" : monitors.length === 1 ? "Up" : "All up") : null;
   const form = (
     <>
             <form onSubmit={add} className="flex flex-wrap items-center gap-2">
@@ -166,7 +167,7 @@ export default function Systems() {
                 className="group"
                 title={
                   <span className="flex items-center gap-2.5">
-                    <StatusDot status={m.status} />
+                    <StatusDot status={statusNow(m)} />
                     <span title={m.name} className="truncate text-fg">
                       {m.name}
                     </span>
@@ -183,7 +184,7 @@ export default function Systems() {
                 </div>
                 {m.hours?.some((h) => h !== null) && <Day hours={m.hours} />}
                 <p className="tabular mt-3 text-xs text-muted">
-                  {[
+                  {notCheckedSince(m) ?? [
                     m.status === "up" ? "Up" : m.status === "down" ? "Down" : "Not checked yet",
                     uptimeText(m),
                     m.latency_ms !== null && latency(m.latency_ms),

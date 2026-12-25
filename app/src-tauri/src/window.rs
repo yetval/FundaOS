@@ -193,7 +193,7 @@ mod tests {
   }
   /// Screens where a point is one of the numbers, as on a Mac.
   fn screens(spots: &[Spot]) -> Vec<Screen> {
-    spots.iter().map(|spot| Screen { spot: *spot, smallest: (1024.0, 680.0), scale: 1.0 }).collect()
+    spots.iter().map(|spot| Screen { spot: *spot, smallest: (1024.0, 600.0), scale: 1.0 }).collect()
   }
   const LAPTOP: Spot = Spot { x: 0.0, y: 0.0, width: 1512.0, height: 982.0 };
   const DESK: Spot = Spot { x: -2560.0, y: -300.0, width: 2560.0, height: 1440.0 };
@@ -224,7 +224,7 @@ mod tests {
   fn it_is_never_smaller_than_the_minimum_or_bigger_than_the_screen() {
     let one = screens(&[LAPTOP]);
     let size = |s: Spot| place(s, &one).map(|(s, _)| (s.width, s.height)).unwrap();
-    assert_eq!(size(at(0.0, 30.0, 400.0, 300.0)), (1024.0, 680.0));
+    assert_eq!(size(at(0.0, 30.0, 400.0, 300.0)), (1024.0, 600.0));
     assert_eq!(size(at(0.0, 30.0, 2400.0, 1300.0)), (1512.0, 982.0));
   }
 

@@ -13,10 +13,11 @@ import UndoToast from "../components/UndoToast";
 import { ApiError, isOffline, type EmailSummary, type Lane, type SideView } from "../lib/api";
 import { useChoice } from "../lib/access";
 import { useApp } from "../lib/app";
-import { changeEmail, fetchEmail, loadInbox, loadMail, placeOf, syncInbox, takeOut, useDraftState, useInbox, useMail, warmEmail, type EmailChange, type Place } from "../lib/inbox";
+import { changeEmail, fetchEmail, loadInbox, loadMail, placeOf, syncInbox, takeOut, useDraftState, useInbox, useMail, useMailGap, warmEmail, type EmailChange, type Place } from "../lib/inbox";
 import { useKeptState } from "../lib/kept";
 import { useKeys } from "../lib/keys";
 import { problemText } from "../lib/mailErrors";
+import { gapText } from "../lib/mailText";
 import { dismiss, notify } from "../lib/notices";
 import { loadPromises } from "../lib/promiseStore";
 import { useReconnect } from "../lib/online";
@@ -59,6 +60,7 @@ export default function Inbox() {
   const error = problem?.error ?? null;
   const setError = useCallback((error: Error | null, retry?: () => void) => setProblem(error && { error, retry }), []);
   const [syncing, setSyncing] = useState(false);
+  const gap = useMailGap();
   // Whether new mail was really looked for. Without that an empty lane says nothing about the founder's mail.
   const [checked, setChecked] = useState(false);
   // The last one is offered. When it is undone or its time is up, the one before it is, while its own time lasts.
@@ -460,6 +462,7 @@ export default function Inbox() {
               </>
             ) : (
               <>
+                {gap && !side && <p className="px-3.5 pb-3 text-xs text-subtle">{gapText(gap)}</p>}
                 {loaded !== null && visible.length === 0 && (
                   <div className={EMPTY}>
                     {side ? PLACES.find((p) => p.id === place)!.empty : syncing && (emails ?? []).every((e) => !e.lane) ? "Sorting your mail…" : error ? "No mail to show." : PLACES.find((p) => p.id === place)!.empty}

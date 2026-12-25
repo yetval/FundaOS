@@ -4,6 +4,7 @@
  */
 
 import { cleanAddress, isServer, savedAddress } from "./address.ts";
+import { startError, type StartError } from "./startError.ts";
 
 const API_URL_KEY = "fundaos.apiUrl";
 
@@ -41,12 +42,12 @@ let local: LocalServer = { available: false, mode: null, url: null, token: null,
 const builtIn = () => import.meta.env?.VITE_API_URL || "";
 const saved = () => savedAddress(localStorage.getItem(API_URL_KEY));
 
-async function call(command: string, args: Record<string, unknown>): Promise<LocalServer> {
+async function call(command: string, args: Record<string, unknown> = {}): Promise<LocalServer> {
   const { invoke } = await import("@tauri-apps/api/core");
   try {
     local = await invoke<LocalServer>(command, args);
   } catch (e) {
-    throw e instanceof Error ? e : new Error(String(e));
+    throw startError(e);
   }
   return local;
 }
@@ -69,15 +70,16 @@ export const deskKey = (id: string) => `fundaos.media.${usingLocal() && serverNa
 
 /**
  * Finds the server when the app opens. False means the founder hasn't chosen one yet.
- * An address that was saved or built in always wins.
+ * An address that was saved or built in always wins. `again` is the founder asking for another try after it stopped too often.
  */
-export async function findServer(): Promise<boolean> {
+export async function findServer(again = false): Promise<boolean> {
   if (!("__TAURI_INTERNALS__" in window) || builtIn()) return true;
   if (saved()) {
     await call("local_server", { start: false }).catch(() => undefined);
     return true;
   }
-  const { available, mode } = await call("local_server", { start: true });
+  setStuck(null);
+  const { available, mode } = await call("local_server", { start: true, again });
   return !available || Boolean(mode);
 }
 
@@ -121,6 +123,29 @@ export async function saveKeys(values: Partial<Record<ServerKey, string>>) {
   await call("local_server_keys", { values });
 }
 
+/** Opens the last good copy of the company's data. The damaged file is kept beside it. */
+export const openCopy = () => call("local_server_restore");
+
+/** Opens the folder with the founder's data in Finder or Explorer. */
+export async function showFolder() {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("local_server_folder");
+}
+
+/** Why the server on this computer isn't started again by itself any more. Null while there is nothing to say. */
+let stuck: StartError | null = null;
+const listeners = new Set<() => void>();
+function setStuck(now: StartError | null) {
+  if (now === stuck || now?.message === stuck?.message) return;
+  stuck = now;
+  listeners.forEach((fn) => fn());
+}
+export const stuckNow = () => stuck;
+export function onStuck(fn: () => void) {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+
 let reviving = false;
 
 /** Starts the server on this computer again if it stopped. The app keeps asking, and carries on when it answers. */
@@ -128,7 +153,7 @@ export function revive() {
   if (!usingLocal() || reviving) return;
   reviving = true;
   void call("local_server", { start: true })
-    .catch(() => undefined)
+    .then(() => setStuck(null), setStuck)
     .finally(() => {
       reviving = false;
     });

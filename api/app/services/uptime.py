@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 import math
 import re
 import socket
@@ -16,7 +18,11 @@ from ..agent.agent import run_agent
 from ..config import get_settings
 from ..models import Check, Incident, Monitor, User
 
-TIMEOUT = 15.0
+TIMEOUT = 15.0  # for a whole look, however slowly the site answers
+AGAIN_SECONDS = 6.0  # a site that failed gets a second look after this, because one lost answer is not an outage
+AT_ONCE = 5
+REDIRECTS = 10
+EXPLAIN_SECONDS = 60
 LOG_LINES = 200
 
 
@@ -37,8 +43,10 @@ def _offline(url: str) -> bool:
 def _why(exc: Exception) -> str:
     """What went wrong, for the founder first. What the network said comes after it, for whoever fixes it."""
     said = " ".join(str(exc).split())[:160]
-    if isinstance(exc, httpx.TimeoutException):
+    if isinstance(exc, (httpx.TimeoutException, TimeoutError)):
         return f"No answer in {TIMEOUT:.0f} seconds"
+    if isinstance(exc, httpx.TooManyRedirects):
+        return said
     if "SSL" in said or "certificate" in said.lower():
         return f"No secure connection ({said})"
     if re.search(r"nodename|name or service|getaddrinfo|name resolution", said, re.I):
@@ -46,6 +54,31 @@ def _why(exc: Exception) -> str:
     if isinstance(exc, httpx.ConnectError):
         return f"Couldn't connect ({said})" if said else "Couldn't connect"
     return f"{exc.__class__.__name__}: {said}"
+
+
+async def _at_home(host: str) -> bool:
+    """Whether a name leads to this computer or its own network. A name nobody knows doesn't."""
+    try:
+        found = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        return any(not ipaddress.ip_address(at[0].partition("%")[0]).is_global for *_, at in found)
+    except (OSError, ValueError):
+        return False
+
+
+async def _status(client: httpx.AsyncClient, url: str) -> tuple[int, str]:
+    """What a site answers in the end. Only the first lines are read, or one that never stops sending would never end.
+
+    An address on the founder's own network is fine when they typed it. A site on the internet can't send the look there."""
+    request = client.build_request("GET", url, headers={"User-Agent": "FundaOS-Uptime/0.1"})
+    typed = request.url.host
+    for _ in range(REDIRECTS + 1):
+        resp = await client.send(request, stream=True)
+        await resp.aclose()
+        to = resp.next_request
+        if to is None or (to.url.host != typed and await _at_home(to.url.host) and not await _at_home(typed)):
+            return resp.status_code, resp.reason_phrase
+        request = to
+    raise httpx.TooManyRedirects("It keeps sending visitors on to another address", request=request)
 
 
 async def probe(url: str) -> tuple[bool, int | None, int, str | None]:
@@ -56,23 +89,35 @@ async def probe(url: str) -> tuple[bool, int | None, int, str | None]:
             return fake
     start = time.monotonic()
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
-            resp = await client.get(url, headers={"User-Agent": "FundaOS-Uptime/0.1"})
+        async with asyncio.timeout(TIMEOUT), httpx.AsyncClient(timeout=TIMEOUT) as client:
+            status, reason = await _status(client, url)
         latency = int((time.monotonic() - start) * 1000)
-        ok = resp.status_code < 400
-        return ok, resp.status_code, latency, None if ok else f"HTTP {resp.status_code} {resp.reason_phrase}"
-    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
+        ok = status < 400
+        return ok, status, latency, None if ok else f"HTTP {status} {reason}"
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, TimeoutError) as exc:
         latency = int((time.monotonic() - start) * 1000)
         return False, None, latency, _why(exc)
+
+
+Look = tuple[bool, int | None, int, str | None]
+
+
+async def look(url: str, known_down: bool) -> Look:
+    """A look at a site, and a second one before it counts as down."""
+    seen = await probe(url)
+    if seen[0] or known_down:
+        return seen
+    await asyncio.sleep(AGAIN_SECONDS)
+    return await probe(url)
 
 
 def _log_entry(c: Check) -> dict:
     return {"at": c.checked_at.isoformat(), "ok": c.ok, "status": c.status_code, "latency_ms": c.latency_ms, "error": c.error}
 
 
-async def check_monitor(db: AsyncSession, m: Monitor) -> Incident | None:
-    """Probe one monitor, record the check, open or close an incident. Returns a newly resolved incident."""
-    ok, status, latency, error = await probe(m.url)
+async def check_monitor(db: AsyncSession, m: Monitor, seen: Look | None = None) -> Incident | None:
+    """Look at one monitor, record the check, open or close an incident. Returns a newly resolved incident."""
+    ok, status, latency, error = seen or await look(m.url, m.last_status == "down")
     if not ok and status is None and _offline(m.url):
         return None  # a laptop without Wi-Fi is not an outage
     now = datetime.now(timezone.utc)
@@ -148,8 +193,9 @@ async def summarize_recovery(db: AsyncSession, user: User, incident: Incident) -
     """The automatic summary when a site comes back. Plain wording if the AI fails, so there is always one."""
     before = incident.summary
     try:
-        await summarize_incident(db, user, incident)
-    except llm.ERRORS as exc:
+        async with asyncio.timeout(EXPLAIN_SECONDS):  # the next checks wait for this
+            await summarize_incident(db, user, incident)
+    except (TimeoutError, *llm.ERRORS) as exc:
         print(f"[uptime] AI summary failed: {exc.__class__.__name__}")
         await summarize_incident(db, user, incident, ai=False)
     if before and incident.summary == before:  # explained while the site was down, so the end is missing
@@ -158,18 +204,33 @@ async def summarize_recovery(db: AsyncSession, user: User, incident: Incident) -
     return incident
 
 
-async def run_all_checks(db: AsyncSession) -> None:
-    monitors = (await db.execute(select(Monitor))).scalars().all()
-    for m in monitors:
+async def run_all_checks(db: AsyncSession, user_id: str | None = None) -> int:
+    """Check every site, or one founder's. Returns how many there are."""
+    monitors = (await db.execute(select(Monitor).where(Monitor.user_id == user_id) if user_id else select(Monitor))).scalars().all()
+    await db.commit()
+    room = asyncio.Semaphore(AT_ONCE)
+
+    async def one(m: Monitor) -> Look:
+        async with room:
+            return await look(m.url, m.last_status == "down")
+
+    # Side by side, so a site that takes its time doesn't keep the others waiting.
+    looks = await asyncio.gather(*(one(m) for m in monitors), return_exceptions=True)
+    for (id, url), seen in zip([(m.id, m.url) for m in monitors], looks, strict=True):
         try:
-            resolved = await check_monitor(db, m)
+            if isinstance(seen, BaseException):
+                raise seen
+            m = await db.get(Monitor, id, populate_existing=True)
+            if m is None or m.url != url:  # removed while it was being looked at
+                continue
+            resolved = await check_monitor(db, m, seen)
             if resolved:
                 user = await db.get(User, m.user_id)
                 if user:
                     await setup.use(db, user)
                     await summarize_recovery(db, user, resolved)
         except Exception as exc:
-            print(f"[uptime] monitor {m.id} check failed: {exc.__class__.__name__}: {exc}")
+            print(f"[uptime] monitor {id} check failed: {exc.__class__.__name__}: {exc}")
             await db.rollback()
     # Keep 7 days of raw checks
     cutoff = datetime.now(timezone.utc) - timedelta(days=7)
@@ -177,6 +238,7 @@ async def run_all_checks(db: AsyncSession) -> None:
 
     await db.execute(delete(Check).where(Check.checked_at < cutoff))
     await db.commit()
+    return len(monitors)
 
 
 Span = tuple[datetime, datetime]
@@ -187,9 +249,19 @@ def _overlap(a: list[Span], b: list[Span]) -> float:
     return sum(max(0.0, (min(x[1], y[1]) - max(x[0], y[0])).total_seconds()) for x in a for y in b)
 
 
+def _longest(every: int) -> timedelta:
+    """The longest pause between two checks that is nothing special."""
+    return timedelta(seconds=max(300, 3 * every + TIMEOUT))
+
+
+def is_stale(m: Monitor, now: datetime) -> bool:
+    """Whether what is known about a site is old, so it must not be shown as what is true now."""
+    return m.last_checked_at is not None and now - m.last_checked_at > _longest(get_settings().uptime_interval_seconds)
+
+
 def watched_spans(times: list[datetime], every: int) -> list[Span]:
     """When somebody was looking. A longer pause than a few checks means FundaOS was closed, and nobody knows what happened."""
-    longest = timedelta(seconds=max(300, 3 * every + TIMEOUT))
+    longest = _longest(every)
     spans: list[Span] = []
     for at in sorted(times):
         if spans and at - spans[-1][1] <= longest:

@@ -1,5 +1,6 @@
 import { saver } from "../workspace/saver";
 import { api, type Me } from "./api";
+import { forgetRepliesHere, forgetSitesHere } from "./forgetHere";
 import { OUTBOX_KEY } from "./outbox";
 import { deskKey, serverName } from "./server";
 
@@ -18,6 +19,8 @@ export async function restartDemo(me: Me, setup: boolean) {
   localStorage.removeItem(deskKey(me.id));
   // Replies that were still being saved belong to the emails that are gone now.
   for (const key of Object.keys(localStorage)) if (key.startsWith(`fundaos.reply|${serverName()}`)) localStorage.removeItem(key);
+  forgetRepliesHere();
+  forgetSitesHere();
   window.location.hash = "#/";
   window.location.reload();
 }

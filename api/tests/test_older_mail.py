@@ -98,3 +98,36 @@ async def test_one_that_was_deleted_in_gmail_isnt_found(client, monkeypatch):
     async with SessionLocal() as db:
         assert await older_mail.find(db, await db.get(User, uid), email_id) is None
         assert await older_mail.find(db, User(id="someone-else"), email_id) is None
+
+
+async def test_two_founders_of_one_mailbox_each_open_their_own_copy(client, monkeypatch):
+    uid, email_id, asked = await letter(datetime.now(timezone.utc) - timedelta(days=90), monkeypatch)
+    async with SessionLocal() as db:
+        db.add_all([User(id=f"{uid}-other", investor_emails=[], github_repos=[]), Email(id=email_id, user_id=f"{uid}-other", subject="Theirs", draft_sources=[])])
+        await db.commit()
+        me = await db.get(User, uid)
+        mine = await older_mail.find(db, me, email_id)
+        assert mine.user_id == uid and mine.id == inbox.own_id(me, email_id) and mine.subject != "Theirs"
+        # By Gmail's id and by its own, it is the same one, and Gmail isn't asked again.
+        assert (await older_mail.find(db, me, email_id)).id == (await inbox.stored(db, me, mine.id)).id == mine.id and asked == [email_id]
+
+
+async def test_catching_up_leaves_what_was_opened_alone_and_opening_leaves_what_was_sorted_alone(client, monkeypatch):
+    at = datetime.now(timezone.utc) - timedelta(days=45)
+    uid, email_id, asked = await letter(at, monkeypatch)
+    raw = await gmail.fetch(uid, email_id)
+    other = gmail.RawEmail(f"{email_id}-b", "t2", "<n@x>", "Omar", "omar@fund.vc", None, "Can we talk?", "", "Can we talk about the round this week?", at, [])
+
+    async def list_recent(*_, known=(), **__):
+        return gmail.Batch(r for r in (raw, other) if not gmail.is_known(r.id, known))
+
+    monkeypatch.setattr(gmail, "list_recent", list_recent)
+    async with SessionLocal() as db:
+        me = await db.get(User, uid)
+        assert (await older_mail.find(db, me, email_id)).status == "archived"
+        assert await inbox._sync(db, me) == 1  # only the other one is new
+        opened, late = await inbox.stored(db, me, email_id), await inbox.stored(db, me, other.id)
+        assert (opened.status, opened.lane) == ("archived", "fyi")
+        assert (late.status, late.lane) == ("new", "reply")
+        me.fundraise = {"found": {"investors": [{"email": "omar@fund.vc", "last": {"id": other.id, "at": at.isoformat()}}]}}
+        assert (await older_mail.find(db, me, other.id)).status == "new"

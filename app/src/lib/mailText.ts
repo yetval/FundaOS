@@ -1,5 +1,7 @@
 /* Email bodies are untrusted plain text. These only decide how to show them, and never open anything. */
 
+import { shortDay } from "./format.ts";
+
 // Newsletters pad their preview with characters nobody can see.
 const INVISIBLE = /[\u00ad\u034f\u200b-\u200d\u2060\ufeff]/g;
 
@@ -68,4 +70,10 @@ export function linkPieces(text: string): Piece[] {
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
+}
+
+/** Said when some mail was left out after a long break. */
+export function gapText(gap: { from: string; to: string }, now = new Date()): string {
+  const [from, to] = [shortDay(gap.from, now), shortDay(gap.to, now)];
+  return `Mail from ${from === to ? from : `${from} to ${to}`} isn't here. Find it in Gmail.`;
 }
