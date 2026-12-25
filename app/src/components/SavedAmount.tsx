@@ -62,6 +62,7 @@ export default function SavedAmount({
         aria-label={label}
         aria-invalid={error !== null}
         placeholder="$0"
+        title={value ? editableMoney(value) : undefined}
         onChange={(e) => {
           setText(e.target.value);
           setError(null);

@@ -6,7 +6,7 @@ import { useToday } from "../lib/fresh";
 import { plainError, relinkPart } from "../lib/relink";
 import { settingsLink, type SettingsPart } from "../lib/settings";
 import { textOf } from "../lib/updateDrafts";
-import { useUpdateDraft } from "../lib/updateSaver";
+import { drafts, useUpdateDraft } from "../lib/updateSaver";
 import { blank, numbersUsed, partsLeft, standing, unfilled } from "../lib/updates";
 import { useAsync } from "../lib/useAsync";
 import { money, parseEmails } from "../lib/utils";
@@ -68,12 +68,7 @@ export default function UpdateCard({ demo, lead, wanted }: { demo: boolean; lead
             </Button>
           </Halves>
         ) : (
-          <Halves numbers={<StartsWith />}>
-            <p className="mb-4 text-sm text-fg">Starts with these numbers and what shipped. You add the wins, lowlights and asks.</p>
-            <Button data-lead="" variant={variant} onClick={() => navigate("/updates?new=1")}>
-              Draft the update
-            </Button>
-          </Halves>
+          <Nothing variant={variant} />
         )}
       </Card>
     </div>
@@ -85,7 +80,7 @@ const Said = ({ subject, children }: { subject: string; children: ReactNode }) =
     <p title={subject} className="line-clamp-2 font-medium text-fg [overflow-wrap:anywhere]">
       {subject.trim() || "No subject yet"}
     </p>
-    <p className="mt-0.5 text-xs text-subtle">{children}</p>
+    <p className="mt-0.5 text-xs text-subtle empty:hidden">{children}</p>
   </div>
 );
 
@@ -94,6 +89,8 @@ function Draft({ update, variant, before, now, onOpen }: { update: InvestorUpdat
   const navigate = useNavigate();
   const state = useUpdateDraft(update.id);
   const { subject, body, to } = textOf(update, state);
+  // What goes wrong with it is said here, so it isn't said in a corner of the window too.
+  useEffect(() => drafts.watch(update.id), [update.id]);
   const left = unfilled(body).length;
   const { valid, invalid } = parseEmails(to);
   const missing = blank(subject, body) ?? (left ? `${partsLeft(left)}.` : invalid.length ? `Not an email address: ${invalid.join(", ")}.` : valid.length ? null : "Choose who gets it.");
@@ -103,7 +100,7 @@ function Draft({ update, variant, before, now, onOpen }: { update: InvestorUpdat
   return (
     <Card title={`${update.period.replace(` ${now.getFullYear()}`, "")} update`} fact={before ?? "None sent yet"}>
       <Halves numbers={<Used body={body} update={update} />}>
-        <Said subject={subject}>{missing ?? `Ready to send to ${people(valid.length)}.`}</Said>
+        <Said subject={subject}>{state.sending ? null : missing ?? `Ready to send to ${people(valid.length)}.`}</Said>
         {problem && !state.sending && (
           <p role="alert" className="-mt-2 mb-4 text-xs text-bad">
             {problem}
@@ -143,8 +140,8 @@ function Used({ body, update }: { body: string; update: InvestorUpdate }) {
   );
 }
 
-/** What a new draft is written from, as it is now. A source that isn't linked, or didn't answer, says so and offers the way out. */
-function StartsWith() {
+/** No draft yet: what a new one is written from, as it is now. A source that isn't linked, or didn't answer, says so and offers the way out. */
+function Nothing({ variant }: { variant: "primary" | "secondary" }) {
   const navigate = useNavigate();
   const metrics = useAsync("metrics", () => api.metrics());
   const activity = useAsync("github-30", () => api.githubActivity(30), FRESH_MS);
@@ -158,8 +155,9 @@ function StartsWith() {
   );
   const failed = (name: string, part: SettingsPart, message: string, again: () => void) =>
     relinkPart(plainError(message)) ? offer(`${name} needs you`, "Link again", () => navigate(settingsLink(part))) : offer(`${name} didn't answer`, "Try again", again);
+  const noCode = (activity.error as { code?: string } | null)?.code === "not_connected";
   const merged = activity.data?.repos.reduce((n, r) => n + r.merged_pull_requests.length, 0);
-  return (
+  const numbers = (
     <Pairs>
       {!m ? (
         metrics.error ? offer("Your numbers didn't load", "Try again", () => void metrics.reload()) : <Skeleton row="pair" count={3} label="Loading your numbers" />
@@ -178,11 +176,21 @@ function StartsWith() {
         <Pair label="Merged, 30 days">{merged ? `${count(merged)} pull ${merged === 1 ? "request" : "requests"}` : "Nothing"}</Pair>
       ) : !activity.error ? (
         <Skeleton row="pair" count={1} label="Loading what shipped" />
-      ) : (activity.error as { code?: string }).code === "not_connected" ? (
+      ) : noCode ? (
         offer("What shipped", "Link GitHub", () => navigate(settingsLink("github")))
       ) : (
         failed("GitHub", "github", activity.error.message, () => void activity.reload())
       )}
     </Pairs>
+  );
+  return (
+    <Halves numbers={numbers}>
+      <p className="mb-4 text-sm text-fg">
+        {m && !m.connected && noCode ? "Starts as an outline. With Stripe and GitHub linked, your numbers and what shipped are in it." : "Starts with these numbers and what shipped. You add the wins, lowlights and asks."}
+      </p>
+      <Button data-lead="" variant={variant} onClick={() => navigate("/updates?new=1")}>
+        Draft the update
+      </Button>
+    </Halves>
   );
 }

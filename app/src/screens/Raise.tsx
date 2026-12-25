@@ -111,7 +111,7 @@ export default function Raise() {
     return (
       <Page {...bar}>
         <Columns
-          side={<Card title="The round">{!error && <><Skeleton row="figure" count={1} label="Loading the round" /><Skeleton row="pair" /></>}</Card>}
+          side={<Card title="The round">{error ? <p className="text-sm text-subtle">Shows up with your investors.</p> : <><Skeleton row="figure" count={1} label="Loading the round" /><Skeleton row="pair" /></>}</Card>}
           extraUnder="main"
           extra={<UpdateCard demo={Boolean(me?.server?.demo_mode)} lead wanted={wanted} />}
         >
@@ -290,7 +290,7 @@ function InvestorRow({ investor: i, onChange, onRemove }: { investor: Investor; 
           <X className="h-3.5 w-3.5" />
         </IconButton>
       }
-      value={i.stage === "committed" ? <SavedAmount value={i.amount ?? null} label={`Amount from ${who}`} max={LIMITS.raise} onSave={(amount) => onChange({ amount: amount ?? 0 })} onError={setWrong} className="block w-full" /> : passed ? null : <span className="pl-2.5">{i.likelihood}</span>}
+      value={i.stage === "committed" ? <SavedAmount value={i.amount ?? null} label={`Amount from ${who}`} max={LIMITS.raise} onSave={(amount) => onChange({ amount: amount ?? 0 })} onError={setWrong} className="block w-[calc(100%+8px)]" /> : passed ? null : <span className="pl-2.5">{i.likelihood}</span>}
       below={
         wrong && (
           <p role="alert" className="pb-2 text-right text-xs text-bad">
@@ -331,7 +331,7 @@ function AddInvestor({ onAdd, already, onClose }: { already: (email: string) => 
     >
       <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" aria-label="Name" maxLength={200} className={cn(fieldClass, "w-40")} />
       <input {...exact} required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Email" maxLength={320} className={cn(fieldClass, "w-52")} />
-      <input value={firm} onChange={(e) => setFirm(e.target.value)} placeholder="Fund" aria-label="Fund" maxLength={200} className={cn(fieldClass, "w-36")} />
+      <input value={firm} onChange={(e) => setFirm(e.target.value)} placeholder="Fund" aria-label="Fund" maxLength={200} className={cn(fieldClass, "w-32")} />
       <Button type="submit">Add</Button>
       {wrong && (
         <p role="alert" className="basis-full text-xs text-bad">

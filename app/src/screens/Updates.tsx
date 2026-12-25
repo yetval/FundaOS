@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Columns, Page } from "../components/page";
 import { Pair, Pairs, Skeleton } from "../components/rows";
-import { areaClass, Button, Card, ErrorNote, fieldClass, pickFieldClass, tabClass, Working } from "../components/ui";
+import { areaClass, Button, Card, ErrorNote, fieldClass, pickFieldClass, tabClass, TextButton, Working } from "../components/ui";
 import { api, isOffline, type Investor, type InvestorUpdate } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
@@ -173,7 +173,7 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
   const figures = numbersUsed(body, facts);
   const missing = sent ? [] : numbersMissing(facts, cashIn);
   const cash = sent ? null : cashLines(facts, plan, new Date(update.created_at));
-  const heldBack = sent ? [] : (facts.held_back ?? []);
+  const heldBack = facts.held_back ?? [];
   const offers = sent ? [] : suggested(investors, list);
   const deciding = sent ? [] : undecided(investors, list);
   const type = (change: Partial<Typed>) => drafts.type(update, change);
@@ -256,14 +256,39 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
   const problem = draft.sendError?.message ?? (draft.save === "waiting" ? "Not saved yet. It saves when the server answers." : draft.save === "refused" ? `Not saved. ${draft.error?.message}` : null);
   const id = (name: string) => `update-${update.id}-${name}`;
   const label = "mb-1.5 block text-xs font-medium text-subtle";
+  const leftOut = heldBack.length > 0 && (
+    <Card title="Left out">
+      {heldBack.map((h) => (
+        <div key={h.title} className="text-sm [&+&]:mt-3">
+          <p className="text-fg">{h.title}</p>
+          <p className="text-xs text-subtle">
+            {h.who || "A customer"} {sent ? "said it was still broken" : "still says it's broken"}.{" "}
+            <Link to={`/inbox?id=${encodeURIComponent(h.email_id)}`} className="hit text-muted underline underline-offset-4 hover:text-fg">
+              Open the email
+            </Link>
+          </p>
+        </div>
+      ))}
+    </Card>
+  );
   return (
     <Columns
-      keep
+      // What was left out fills the third column of a wide window. Without it, the text keeps two thirds.
+      keep={!leftOut}
+      extra={leftOut}
       side={
         <>
+          {!sent && !figures.length && !missing.length && !cash && (
+            <Card title="Numbers used">
+              <p className="text-sm text-subtle">
+                None in the text.{" "}
+                {facts.connected === false && <TextButton onClick={() => navigate(settingsLink("stripe"))}>Link Stripe</TextButton>}
+              </p>
+            </Card>
+          )}
           {(figures.length > 0 || missing.length > 0 || cash) && (
             <Card title="Numbers used">
-              <Pairs>
+              <Pairs className="max-w-[440px]">
                 {figures.map(([name, value]) => (
                   <Pair key={name} label={name}>
                     {value}
@@ -289,21 +314,6 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
                 <p key={note} className="mt-3 text-xs text-subtle">
                   {note}
                 </p>
-              ))}
-            </Card>
-          )}
-          {heldBack.length > 0 && (
-            <Card title="Left out">
-              {heldBack.map((h) => (
-                <div key={h.title} className="text-sm [&+&]:mt-3">
-                  <p className="text-fg">{h.title}</p>
-                  <p className="text-xs text-subtle">
-                    {h.who || "A customer"} still says it's broken.{" "}
-                    <Link to={`/inbox?id=${encodeURIComponent(h.email_id)}`} className="hit text-muted underline underline-offset-4 hover:text-fg">
-                      Open the email
-                    </Link>
-                  </p>
-                </div>
               ))}
             </Card>
           )}
@@ -417,7 +427,8 @@ function Editor({ update, fresh, investors, plan, demo, failed }: { failed: Reac
             </Button>
           )}
           {!sent && !draft.sending && !confirming && (
-            <Button variant="ghost" loading={deleting === "busy"} onClick={() => (deleting === "asking" ? void remove() : setDeleting("asking"))} onBlur={() => deleting === "asking" && setDeleting(null)}>
+            // Pressed with the mouse, Safari's engine takes the focus away first, which would take the question back.
+            <Button variant="ghost" onMouseDown={(e) => e.preventDefault()} loading={deleting === "busy"} onClick={() => (deleting === "asking" ? void remove() : setDeleting("asking"))} onBlur={() => deleting === "asking" && setDeleting(null)}>
               {deleting === "asking" ? "Delete for good?" : "Delete draft"}
             </Button>
           )}
