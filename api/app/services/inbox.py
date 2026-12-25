@@ -318,6 +318,27 @@ async def _ids(db: AsyncSession, user: User, news: list[gmail.RawEmail]) -> dict
     return {i: own_id(user, i) if i in taken else i for i in wanted}
 
 
+def as_stored(user: User, r: gmail.RawEmail, stored_id: str, **more: str) -> Email:
+    """An email from Gmail the way it is kept, whether a sync or the founder brought it here."""
+    return Email(
+        id=stored_id,
+        user_id=user.id,
+        thread_id=r.thread_id,
+        message_id_header=r.message_id_header,
+        from_name=r.from_name,
+        from_email=r.from_email,
+        to=r.to,
+        cc=r.cc,
+        reply_to=r.reply_to,
+        subject=r.subject,
+        snippet=r.snippet,
+        body=r.body,
+        received_at=r.received_at,
+        draft_sources=[],
+        **more,
+    )
+
+
 async def _store(db: AsyncSession, user: User, news: list[gmail.RawEmail]) -> int:
     """Save new mail and sort it, along with any that an earlier sync left unsorted."""
     me = (user.email or "").lower()
@@ -326,23 +347,7 @@ async def _store(db: AsyncSession, user: User, news: list[gmail.RawEmail]) -> in
     for r in news:
         if me and r.from_email == me:
             continue
-        e = Email(
-            id=ids[r.id],
-            user_id=user.id,
-            thread_id=r.thread_id,
-            message_id_header=r.message_id_header,
-            from_name=r.from_name,
-            from_email=r.from_email,
-            to=r.to,
-            cc=r.cc,
-            reply_to=r.reply_to,
-            subject=r.subject,
-            snippet=r.snippet,
-            body=r.body,
-            received_at=r.received_at,
-            status="new",
-            draft_sources=[],
-        )
+        e = as_stored(user, r, ids[r.id], status="new")
         db.add(e)
         fresh.append(e)
     newest: dict[str, datetime] = {}

@@ -1,6 +1,7 @@
 """An investor's email opens from the raise page, however old it is, and never turns up as new mail."""
 
 import asyncio
+import dataclasses
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -58,7 +59,7 @@ async def letter(at, monkeypatch, found=True):
     async def fetch(_, email_id):
         asked.append(email_id)
         await asyncio.sleep(0)
-        return gmail.RawEmail(email_id, "t", "<m@x>", "Grace", "grace@angel.co", None, "In", "", "Count me in", at, []) if found else None
+        return gmail.RawEmail(email_id, "t", "<m@x>", "Grace", "grace@angel.co", None, "In", "", "Count me in", at, [], reply_to="desk@angel.co", cc="Rob <rob@fund.vc>") if found else None
 
     async def sync(db, user):
         asked.append("sync")
@@ -84,6 +85,15 @@ async def test_asked_for_twice_at_once_its_stored_once(client, monkeypatch):
     assert [e.status for e in both] == ["archived", "archived"] and asked == [email_id]
     async with SessionLocal() as db:
         assert len((await db.execute(select(Email).where(Email.user_id == uid))).scalars().all()) == 1
+
+
+async def test_everything_a_sync_would_keep_is_kept(client, monkeypatch):
+    uid, email_id, _ = await letter(datetime.now(timezone.utc) - timedelta(days=90), monkeypatch)
+    raw = await gmail.fetch(uid, email_id)
+    async with SessionLocal() as db:
+        e = await older_mail.find(db, await db.get(User, uid), email_id)
+    kept = {f.name for f in dataclasses.fields(raw)} & {c.name for c in Email.__table__.columns}
+    assert "cc" in kept and {name: getattr(e, name) for name in kept} == {name: getattr(raw, name) for name in kept}
 
 
 async def test_a_new_one_gets_the_chance_to_arrive_in_the_inbox_first(client, monkeypatch):

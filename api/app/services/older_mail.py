@@ -45,10 +45,7 @@ async def find(db: AsyncSession, user: User, email_id: str) -> Email | None:
         if r is None:
             return None
         taken = await db.get(Email, email_id)  # another founder reads the same mailbox
-        e = Email(
-            id=inbox.own_id(user, email_id) if taken else email_id, user_id=user.id, thread_id=r.thread_id, message_id_header=r.message_id_header, from_name=r.from_name, from_email=r.from_email, to=r.to, reply_to=r.reply_to,
-            subject=r.subject, snippet=r.snippet, body=r.body, received_at=r.received_at, status="archived", lane="fyi", draft_sources=[],
-        )
+        e = inbox.as_stored(user, r, inbox.own_id(user, email_id) if taken else email_id, status="archived", lane="fyi")
         db.add(e)
         await db.commit()
         return e
