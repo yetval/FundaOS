@@ -451,8 +451,8 @@ export default function Inbox() {
                     {side ? PLACES.find((p) => p.id === place)!.empty : syncing && (emails ?? []).every((e) => !e.lane) ? "Sorting your mail…" : error ? "No mail to show." : PLACES.find((p) => p.id === place)!.empty}
                   </div>
                 )}
-                {/* A handled email folds away. Switching lanes changes the whole list at once. */}
-                <AnimatePresence key={place} initial={false}>
+                {/* A handled email folds away. Switching lanes changes the whole list at once, and so does its first arrival. */}
+                {loaded !== null && <AnimatePresence key={place} initial={false}>
                   {visible.map((e) => (
                     <motion.div
                       key={e.id}
@@ -466,7 +466,7 @@ export default function Inbox() {
                       <Row e={e} on={selectedId === e.id} onOpen={() => select(e.id)} aiEnabled={aiEnabled} />
                     </motion.div>
                   ))}
-                </AnimatePresence>
+                </AnimatePresence>}
               </>
             )}
           </div>
