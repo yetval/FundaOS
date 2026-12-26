@@ -21,7 +21,9 @@ test("a time near today says so, and another year is named", () => {
 });
 
 test("the language of the computer changes only the clock", () => {
-  const code = `import("${new URL("../src/lib/format.ts", import.meta.url)}").then((f) => console.log([f.money(50000), f.shortMoney(1.5e6), f.count(12045), f.longDay(new Date(2026, 11, 25)), f.clock(new Date(2026, 11, 25, 22, 2)), f.clock(new Date(2026, 11, 25, 0, 5))].join("|")))`;
+  // Windows doesn't read LC_ALL, so the clock's language is set in the code too.
+  const language = `const Real = Intl.DateTimeFormat; Intl.DateTimeFormat = function (l, o) { return new Real(l ?? process.env.LC_ALL.slice(0, 5).replace("_", "-"), o); };`;
+  const code = `${language} import("${new URL("../src/lib/format.ts", import.meta.url)}").then((f) => console.log([f.money(50000), f.shortMoney(1.5e6), f.count(12045), f.longDay(new Date(2026, 11, 25)), f.clock(new Date(2026, 11, 25, 22, 2)), f.clock(new Date(2026, 11, 25, 0, 5))].join("|")))`;
   const run = (LC_ALL: string) => execFileSync(process.execPath, ["-e", code], { env: { ...process.env, LC_ALL } }).toString().trim().replace(/\u202f/g, " ");
   assert.equal(run("de_DE.UTF-8"), "$50,000|$1.5M|12,045|Friday, December 25|22:02|00:05");
   assert.equal(run("en_US.UTF-8"), "$50,000|$1.5M|12,045|Friday, December 25|10:02 PM|12:05 AM");
