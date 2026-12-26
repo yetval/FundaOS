@@ -15,9 +15,12 @@ import { doubtOf, whatWent, type Doubt, type Went } from "./whatWent";
 /** How a reply ended that neither went out nor was turned down. The words are in `tell`. */
 class Ended extends Error {
   how: Exclude<Went, "sent" | "going"> | "unreachable";
+  /** For the outbox, which keeps it until the server can be asked. */
+  unsettled: boolean;
   constructor(how: Ended["how"], cause?: unknown) {
     super(how, { cause });
     this.how = how;
+    this.unsettled = how === "unreachable";
   }
 }
 
@@ -87,6 +90,7 @@ function askAgain() {
     void look(o).then((now) => {
       if (outbox.all().some((e) => e.key === key)) return; // sent again meanwhile
       if (!now) return askLater(o);
+      outbox.settled(key);
       if (now.went === "sent" || now.went === "other") settle(o, now.email);
       tell(o, now.went === "sent" ? { kind: "sent" } : { kind: "failed", error: new Ended(now.went) });
       void loadPromises(true).catch(() => undefined);

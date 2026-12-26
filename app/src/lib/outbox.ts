@@ -53,7 +53,11 @@ export type News =
   | { kind: "failed"; error: Error };
 
 export interface Ports {
-  /** Sends it. Resolves once it went out, and rejects when it didn't or nobody knows. */
+  /**
+   * Sends it. Resolves once it went out, and rejects when it didn't or nobody knows. With `unsettled` in the error the
+   * server couldn't be asked yet. The reply then stays on the disk until `settled` is called, or for the next window: a
+   * page that is being reloaded sees every request fail, and can't ask any more.
+   */
   deliver: (o: Outgoing) => Promise<void>;
   /** Whether it went out before the app closed. False when nobody can tell, and news when more is known than that. Rejects when the server can't say now. */
   wentOut: (o: Outgoing) => Promise<boolean | News>;
@@ -77,6 +81,8 @@ export function createOutbox({ deliver, wentOut, tell, place, storage, ifGone, m
   const onlyHere = new Set<string>();
   /** Left behind by a window that is gone, while this one holds another reply to the same email. Where they are on the disk, with the email's key. */
   const behind = new Map<string, string>();
+  /** Those nobody could say anything about yet, by the email's key. Where they are on the disk. */
+  const open = new Map<string, string>();
   /** Since when nothing goes out by itself, because the founder is being asked. */
   let paused: number | null = null;
   let beat: ReturnType<typeof setTimeout> | undefined;
@@ -119,7 +125,15 @@ export function createOutbox({ deliver, wentOut, tell, place, storage, ifGone, m
     }
   }
 
+  /** What became of it is known, or the founder sends it again. */
+  function settled(key: string) {
+    const kept = open.get(key);
+    if (kept) onDisk(() => storage.removeItem(kept));
+    open.delete(key);
+  }
+
   function hold(o: Outgoing) {
+    settled(o.key);
     const entry: Kept = { ...o, due: Date.now() + (paused === null ? HOLD_MS : WAIT_MS), going: "held", owner: me, nth: ++count, at: place() };
     if (!onDisk(() => (storage.setItem(diskKey(entry), JSON.stringify(entry)), true))) onlyHere.add(o.key);
     put([...entries, entry]);
@@ -180,7 +194,10 @@ export function createOutbox({ deliver, wentOut, tell, place, storage, ifGone, m
     } catch (error) {
       news = { kind: "failed", error: error as Error };
     }
-    forget(now);
+    if (kept && news.kind === "failed" && (news.error as { unsettled?: boolean }).unsettled) {
+      open.set(entry.key, diskKey(now));
+      leave(now);
+    } else forget(now);
     tell(entry, news);
     return news.kind === "sent";
   }
@@ -220,6 +237,7 @@ export function createOutbox({ deliver, wentOut, tell, place, storage, ifGone, m
       hold(o);
       return true;
     },
+    settled,
     /** Takes a held reply back. False when it is too late. */
     undo(key: string): boolean {
       const entry = find(key);
@@ -273,7 +291,7 @@ export function createOutbox({ deliver, wentOut, tell, place, storage, ifGone, m
       for (const key of keys.filter((k) => k.startsWith(mine))) {
         const was = read(key);
         if (typeof was?.text !== "string" || typeof was.due !== "number" || !was.email?.id) continue;
-        if (entries.some((e) => diskKey(e) === key)) continue;
+        if (entries.some((e) => diskKey(e) === key) || [...open.values()].includes(key)) continue;
         if (was.owner === me) {
           void takeOver(key, was); // this window had another account open meanwhile
         } else if (ifGone) {

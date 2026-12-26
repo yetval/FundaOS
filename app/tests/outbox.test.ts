@@ -371,3 +371,36 @@ test("a reply that waits for its account isn't overwritten by one that is taken 
   }
   assert.deepEqual([b.sent, storage.map.size], [["First", "Second"], 0]);
 });
+
+test("a reply nobody could be asked about stays on the disk, for a page that is being reloaded, until it is settled", async (t) => {
+  clock(t);
+  const lost = Object.assign(new Error("offline"), { unsettled: true });
+  const cut = async (s: Disk) => {
+    const w = open(s, "a", new Set(), { deliver: () => Promise.reject(lost) });
+    w.box.send(priya);
+    t.mock.timers.tick(HOLD_MS);
+    await settle();
+    assert.deepEqual([w.box.all().length, s.map.size, w.said], [0, 1, ["held", "sending", "failed"]]);
+    return w;
+  };
+  // The page that comes after it asks what became of it, and never sends it again by itself.
+  const reloaded = disk();
+  await cut(reloaded);
+  const next = open(reloaded, "b", new Set(["a"]), { wentOut: async () => true });
+  await next.box.restore();
+  await settle();
+  assert.deepEqual([next.said, next.sent, reloaded.map.size], [["sent"], [], 0]);
+  // The same window looks into it by itself, so it isn't told twice.
+  const stayed = disk();
+  const w = await cut(stayed);
+  await w.box.restore();
+  await settle();
+  assert.deepEqual([w.said.length, stayed.map.size], [3, 1]);
+  w.box.settled(priya.key);
+  assert.equal(stayed.map.size, 0);
+  // Sent again: only the new one is left to pick up.
+  const again = disk();
+  const x = await cut(again);
+  x.box.send({ ...priya, text: "Second" });
+  assert.deepEqual([...again.map.values()].map((v) => JSON.parse(v).text), ["Second"]);
+});
