@@ -171,6 +171,7 @@ export function createDrafts({ patch, send: sendNow, wentOut, onRow, refresh, ro
 
   /** It wasn't sent, or nobody knows. What it was about stays with it, so the page can offer the way out. */
   function stop(id: number, key: string, text: string, because?: Failure) {
+    if (stateNow(key).sendError?.message === text) return set(key, { sending: false }); // said already, and maybe put away
     set(key, { sending: false, sendError: Object.assign(new Error(text), because && { code: because.code, provider: because.provider }) });
     if (!shown.get(key)) tell(`update-send-${id}`, { tone: "bad", text });
   }
@@ -194,19 +195,27 @@ export function createDrafts({ patch, send: sendNow, wentOut, onRow, refresh, ro
     }
   }
 
-  /** Says how a try ended that the server didn't call a yes or a clear no. No answer isn't a no. See whatWent.ts. */
-  async function conclude(id: number, key: string, failure: Failure) {
+  /** Says how a try ended that the server didn't call a yes or a clear no. No answer isn't a no. See whatWent.ts. `later`: it was looked into before. */
+  async function conclude(id: number, key: string, failure: Failure, later = false) {
     const doubt = doubtOf(failure);
     const how = await settled(id, doubt);
     if (key !== keyOf(id)) return set(key, { sending: false }); // another company is open. Its server says it once it is back
     if (how === "sent") return wentTo(id, key, doubt === "lost" ? row(id) : undefined);
     if (doubt === "not_saved" || how === "not_saved") return stop(id, key, `Your investor update ${NOT_SAVED}`);
-    if (how === "going") return stop(id, key, "Your investor update is still being sent. Look in Sent in Gmail before you send it again.");
+    if (how === "going") {
+      stop(id, key, "Your investor update is still being sent. Look in Sent in Gmail before you send it again.");
+      return askLater(id, key, failure);
+    }
     if (doubt === "unknown" || how === "unknown") return stop(id, key, MAY_HAVE_GONE);
-    if (how === "no") return stop(id, key, `Your investor update wasn't sent. ${doubt === "refused" ? problemText(failure) : "It's still a draft."}`, failure);
+    if (how === "no") return stop(id, key, `Your investor update wasn't sent. ${doubt === "refused" && !later ? problemText(failure) : "It's still a draft."}`, failure);
     stop(id, key, MAY_HAVE_GONE);
+    askLater(id, key, failure);
+  }
+
+  /** Looks again, unless the founder did something about it since. */
+  function askLater(id: number, key: string, failure: Failure) {
     const said = stateNow(key).sendError;
-    setTimeout(() => key === keyOf(id) && stateNow(key).sendError === said && void conclude(id, key, failure), ASK_AGAIN_MS);
+    setTimeout(() => key === keyOf(id) && stateNow(key).sendError === said && void conclude(id, key, failure, true), ASK_AGAIN_MS);
   }
 
   return {

@@ -269,3 +269,16 @@ test("while the server can't be asked nobody knows, and once it can the update s
   await wait(30_000);
   assert.equal(said(), "Your investor update wasn't sent. It's still a draft.");
 });
+
+test("an update that another window is still sending is asked about until it is over", async (t) => {
+  const busy = () => failure(409);
+  for (const [end, words] of [[{ status: "sent" }, null], [{ send: null }, "Your investor update wasn't sent. It's still a draft."]] as const) {
+    const { said, it, wait } = await sentTo(t, busy(), { send: mark("sending") });
+    await wait(40_000);
+    assert.match(said()!, /is still being sent/);
+    it.next = row(end);
+    await wait(60_000);
+    assert.equal(said(), words);
+    t.mock.timers.reset();
+  }
+});
