@@ -1,4 +1,5 @@
 import type { SocialPost } from "./api";
+import { count, tenths, when } from "./format.ts";
 
 const URL = /https?:\/\/\S+/g;
 const EMOJI = /\p{Extended_Pictographic}(?:\u200d\p{Extended_Pictographic}|\ufe0f|\p{Emoji_Modifier})*/gu;
@@ -8,6 +9,12 @@ const onX = (text: string) => [...text].reduce((n, c) => n + (/[\u0000-\u10ff\u2
 
 /** What a reader sees as one character. A family emoji is one, and not five. */
 const graphemes = (text: string) => [...new Intl.Segmenter().segment(text)].length;
+
+/** Whether a file starts the way a JPG, PNG or WebP does. The server looks at the same bytes (api/app/routes/media.py). */
+export function isPicture(start: Uint8Array): boolean {
+  const is = (at: number, ...bytes: number[]) => bytes.every((b, i) => start[at + i] === b);
+  return is(0, 0xff, 0xd8, 0xff) || is(0, 0x89, 0x50, 0x4e, 0x47) || (is(0, 0x52, 0x49, 0x46, 0x46) && is(8, 0x57, 0x45, 0x42, 0x50));
+}
 
 /** How long a post is, the way its network counts. X and Mastodon count a link as 23, whatever its length. */
 export function postLength(network: string, text: string): number {
@@ -33,19 +40,15 @@ export function postLength(network: string, text: string): number {
 export function numbers(post: Pick<SocialPost, "metrics">, most = 3): string {
   return post.metrics
     .slice(0, most)
-    .map((m) => (m.unit === "percentage" ? `${m.value.toFixed(1)}% ${m.name.toLowerCase()}` : `${Math.round(m.value).toLocaleString("en-US")} ${m.name.toLowerCase()}`))
+    .map((m) => (m.unit === "percentage" ? `${tenths(m.value)}% ${m.name.toLowerCase()}` : `${count(Math.round(m.value))} ${m.name.toLowerCase()}`))
     .join(" · ");
 }
 
 /** When a planned post goes out, in the founder's own time. */
 export function goesOut(iso: string | null, now = new Date()): string {
   if (!iso) return "In the queue";
-  const at = new Date(iso);
-  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000);
-  if (days === 0) return `Today, ${time}`;
-  if (days === 1) return `Tomorrow, ${time}`;
-  return `${at.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, ${time}`;
+  const at = when(iso, now);
+  return at[0].toUpperCase() + at.slice(1);
 }
 
 /** What the box for a date and time takes: local time, without seconds. */

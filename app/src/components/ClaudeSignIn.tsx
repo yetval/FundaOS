@@ -75,7 +75,7 @@ export default function ClaudeSignIn({ logo, command, check, onClose }: { logo: 
         aria-modal="true"
         aria-label="Sign in with Claude"
         tabIndex={-1}
-        className="fixed left-1/2 top-[10vh] z-50 flex max-h-[80vh] w-[600px] max-w-[92vw] -translate-x-1/2 flex-col gap-5 overflow-y-auto rounded-2xl bg-base-2 p-6 text-left shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] outline-none"
+        className="fixed left-1/2 top-24 z-50 flex max-h-[80vh] w-[600px] max-w-[92vw] -translate-x-1/2 flex-col gap-5 overflow-y-auto rounded-2xl bg-base-2 p-6 text-left shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] outline-none"
       >
         <div className="flex items-center gap-4">
           <AppMark app={{ name: "Claude", logo }} className="h-12 w-12 rounded-xl" />

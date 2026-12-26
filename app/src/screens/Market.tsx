@@ -4,9 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useSearchParams } from "react-router-dom";
 import { AppMark } from "../components/AppPicker";
 import SubTabs from "../components/SubTabs";
-import { Bone, Button, Card, CardTitle, ErrorNote, fieldClass, PageHeader, pickClass } from "../components/ui";
+import { Page } from "../components/page";
+import { Skeleton, Tile, Tiles } from "../components/rows";
+import { Button, Card, ErrorNote, IconButton, pickFieldClass, smallFieldClass, Tab, TextButton } from "../components/ui";
+import { CLOSE, OPEN } from "../lib/motion";
 import { api, isOffline, type Market as MarketData, type MarketItem } from "../lib/api";
 import { useDialogFocus } from "../lib/dialog";
+import { useKeptState } from "../lib/kept";
 import { AI } from "../lib/nav";
 import { useAsync } from "../lib/useAsync";
 import { cn, openExternal } from "../lib/utils";
@@ -16,6 +20,7 @@ import {
 } from "../workspace/agents";
 import { isDesktop } from "../workspace/catalog";
 import * as terminals from "../workspace/terminals";
+import { exact } from "../lib/fields";
 
 type Item = MarketItem & { topic?: string; can?: string };
 const PAGE = 24;
@@ -54,33 +59,61 @@ export default function Market() {
   const market = useAsync("market", () => api.market());
   const { here, check } = useInstalled();
   const [params, setParams] = useSearchParams();
+  const asked = params.get("show");
   const [open, setOpen] = useState<string | null>(null);
-  const [typed, setTyped] = useState("");
-  const [topic, setTopic] = useState("");
-  const [shown, setShown] = useState(PAGE);
-  const [agent, setAgent] = useState("");
-  const kind = params.get("show") === "skills" ? "skills" : "agents";
+  const [typed, setTyped] = useKeptState("market:typed", "");
+  const [topic, setTopic] = useKeptState("market:topic", "");
+  const [shown, setShown] = useKeptState("market:shown", PAGE);
+  const [agent, setAgent] = useKeptState("market:agent", "");
+  const [last, setLast] = useKeptState("market:kind", "");
+  // An address that asks for a tab shows all of it, whatever was searched before.
+  useEffect(() => {
+    if (!asked) return;
+    setLast(asked);
+    setTyped("");
+    setTopic("");
+    setAgent("");
+  }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
   const m = useMemo(() => market.data && { ...market.data, agents: market.data.agents.filter((a) => RUNS_HERE.has(a.id)) }, [market.data]);
 
   const everything = useMemo(() => new Map<string, Item>(m ? [...m.agents, ...m.skills].map((i) => [i.id, i]) : []), [m]);
   const topics = useMemo(() => [...new Set((m?.skills ?? []).map((s) => s.topic))].sort((a, b) => (a === "More" ? 1 : b === "More" ? -1 : a.localeCompare(b))), [m]);
 
+  const searching = typed.trim() !== "";
+  const bar = {
+    title: "Marketplace",
+    left: <SubTabs of={AI} />,
+    actions: (
+      <label className="relative w-60">
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" aria-hidden />
+        <input
+          type="search"
+          {...exact}
+          value={typed}
+          disabled={!m}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            setShown(PAGE);
+          }}
+          onKeyDown={(e) => e.key === "Escape" && setTyped("")}
+          placeholder="Search agents and skills"
+          aria-label="Search agents and skills"
+          className={cn(smallFieldClass, "pl-8 [&::-webkit-search-cancel-button]:hidden")}
+        />
+      </label>
+    ),
+  };
   if (!m) {
     return (
-      <div>
-        <PageHeader title="AI" beside={<SubTabs of={AI} />} />
-        <div className="mx-8">
+      <Page {...bar}>
+        <Card title="Suggested">
           {market.error ? (
-            <ErrorNote error={isOffline(market.error) ? "The marketplace shows up here when the server is back." : market.error} action={{ label: "Try again", run: () => void market.reload() }} className="max-w-xl" />
+            <ErrorNote error={isOffline(market.error) ? "The marketplace shows up here when the server is back." : market.error} action={{ label: "Try again", run: () => void market.reload() }} />
           ) : (
-            <div className="appear-late grid grid-cols-3 gap-4" aria-busy="true" aria-label="Loading">
-              {[0, 1, 2].map((i) => (
-                <Bone key={i} className="h-32 rounded-2xl" />
-              ))}
-            </div>
+            <Skeleton row="tile" count={6} label="Loading the marketplace" />
           )}
-        </div>
-      </div>
+        </Card>
+      </Page>
     );
   }
 
@@ -88,13 +121,24 @@ export default function Market() {
   const yours = [...everything.values()].filter((i) => m.stack.includes(i.id) || isInstalled(i.id, here));
   const suggested = m.for_you.filter((s) => everything.has(s.id) && !yours.some((y) => y.id === s.id));
   const usable = agent ? m.skills.filter((s) => worksWith(s.id, agent)) : m.skills;
-  // What they have is at the top already.
-  const agents = typed ? m.agents : m.agents.filter((a) => !yours.some((y) => y.id === a.id));
-  const all: Item[] = kind === "agents" ? agents : usable.filter((s) => !topic || s.topic === topic);
-  const found = search(all, typed);
+  const tabs = [
+    ...(suggested.length ? [{ id: "suggested", name: "Suggested" }] : []),
+    { id: "agents", name: "Agents", count: m.agents.length },
+    { id: "skills", name: "Skills", count: m.skills.length },
+    ...(yours.length ? [{ id: "yours", name: "Yours", count: yours.length }] : []),
+  ];
+  const kind = tabs.find((t) => t.id === (asked ?? last))?.id ?? tabs[0].id;
+  // A search looks everywhere, whichever tab is open.
+  const found: Item[] = searching ? search([...everything.values()], typed) : kind === "agents" ? m.agents : kind === "skills" ? usable.filter((s) => !topic || s.topic === topic) : yours;
   const current = open ? everything.get(open) : undefined;
   const mine = agentsHere(m, here);
 
+  function show(tab: string) {
+    setLast(tab);
+    if (asked) setParams({}, { replace: true });
+    setTyped("");
+    setShown(PAGE);
+  }
   const changeStack = async (id: string, on: boolean) => {
     const { stack } = await api.changeStack(id, on);
     market.setData({ ...market.data!, stack });
@@ -102,135 +146,70 @@ export default function Market() {
   const card = (i: Item, why?: string) => <ItemCard key={i.id} item={i} why={why} state={stateOf(i, m, here)} onOpen={() => setOpen(i.id)} />;
 
   return (
-    <div className="pb-16">
-      <PageHeader title="AI" beside={<SubTabs of={AI} />} />
-      <div className="mx-8 grid gap-10">
-        {yours.length > 0 && (
-        <section aria-labelledby="stack-title">
-          <div className="mb-3">
-            <CardTitle id="stack-title">Your tech stack</CardTitle>
-          </div>
-          <Card className="p-6">
-              <ul className="flex flex-wrap gap-x-7 gap-y-4">
-                {yours.map((i) => (
-                  <li key={i.id}>
-                    <button onClick={() => setOpen(i.id)} className="flex items-center gap-2.5 rounded-lg text-left hover:opacity-80">
-                      <Mark item={i} className="h-8 w-8" />
-                      <span>
-                        <span className="block text-sm font-medium text-fg">{nameOf(i)}</span>
-                        <span className={cn("block text-xs", isInstalled(i.id, here) === false ? "text-accent" : "text-subtle")}>
-                          {isInstalled(i.id, here) === false ? "Not installed yet" : isSkill(i.id) ? "Skill" : "Agent"}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-          </Card>
-        </section>
-        )}
-
-        {suggested.length > 0 && (
-          <section aria-labelledby="for-you-title">
-            <div className="mb-3">
-              <CardTitle id="for-you-title">Suggested</CardTitle>
-            </div>
-            <div className={rows}>{suggested.map((s) => card(everything.get(s.id)!, s.why))}</div>
-          </section>
-        )}
-
-        <section aria-label="Everything">
-          <div className="mb-4 flex flex-wrap items-center gap-3">
-            <div className="flex gap-1" role="tablist" aria-label="What to show">
-              {(["agents", "skills"] as const).map((k) => (
-                <button
-                  key={k}
-                  role="tab"
-                  aria-selected={kind === k}
-                  onClick={() => {
-                    setParams(k === "skills" ? { show: "skills" } : {}, { replace: true });
-                    setShown(PAGE);
-                  }}
-                  className={cn("rounded-lg px-3 py-1.5 text-sm font-medium transition-colors", pickClass(kind === k))}
-                >
-                  {k === "skills" ? "Skills" : "Agents"} <span className="tabular font-normal text-subtle">{k === "skills" ? usable.length : agents.length}</span>
-                </button>
-              ))}
-            </div>
-            {kind === "skills" && mine.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Works with">
-                <span className="mr-1 text-xs text-subtle">Works with</span>
-                {mine.map((a) => (
-                  <button
-                    key={a.id}
-                    title={a.name}
-                    aria-label={a.name}
-                    aria-pressed={agent === a.id}
-                    onClick={() => {
-                      setAgent(agent === a.id ? "" : a.id);
-                      setShown(PAGE);
-                    }}
-                    className={cn("rounded-lg p-1 transition-[background-color,opacity]", pickClass(agent === a.id), agent && agent !== a.id && "opacity-50 hover:opacity-100")}
-                  >
-                    <Mark item={a} className="h-6 w-6 rounded-md" />
-                  </button>
-                ))}
-              </div>
-            )}
-            <label className="relative ml-auto w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" aria-hidden />
-              <input
-                value={typed}
-                onChange={(e) => {
-                  setTyped(e.target.value);
-                  setShown(PAGE);
-                }}
-                placeholder={kind === "skills" ? "Search skills" : "Search agents"}
-                aria-label={kind === "skills" ? "Search skills" : "Search agents"}
-                className={cn(fieldClass, "pl-9")}
-              />
-            </label>
-            {kind === "skills" && (
-              <select
-                value={topic}
-                onChange={(e) => {
-                  setTopic(e.target.value);
-                  setShown(PAGE);
-                }}
-                aria-label="Topic"
-                className={cn(fieldClass, "w-44")}
-              >
+    <Page {...bar}>
+      <Card
+        title="Agents and skills"
+        tabs={tabs.map((t) => (
+          <Tab key={t.id} on={!searching && kind === t.id} count={!searching && kind === t.id && t.count !== undefined ? found.length : t.count} onClick={() => show(t.id)}>
+            {t.name}
+          </Tab>
+        ))}
+        action={
+          !searching &&
+          kind === "skills" && (
+            <>
+              {mine.length > 1 && (
+                <select value={agent} onChange={(e) => (setAgent(e.target.value), setShown(PAGE))} aria-label="Works with" className={cn(pickFieldClass, "w-44")}>
+                  <option value="">For any agent</option>
+                  {mine.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      For {a.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select value={topic} onChange={(e) => (setTopic(e.target.value), setShown(PAGE))} aria-label="Topic" className={cn(pickFieldClass, "w-40")}>
                 <option value="">Every topic</option>
                 {topics.map((t) => (
                   <option key={t}>{t}</option>
                 ))}
               </select>
-            )}
-          </div>
-          {found.length === 0 ? (
-            <p role="alert" className="text-sm text-muted">Nothing matches that.</p>
-          ) : (
-            <div className={rows}>{found.slice(0, shown).map((i) => card(i))}</div>
-          )}
-          {found.length > shown && (
-            <Button className="mt-5" onClick={() => setShown(shown + PAGE)}>
-              Show more
-            </Button>
-          )}
-          {kind === "skills" && (
-            <p className="mt-6 text-xs text-subtle">
-              Skills come from Anthropic's two Claude Code catalogs.{!m.live && " This list may be out of date."}
+            </>
+          )
+        }
+      >
+        {!searching && kind === "suggested" ? (
+          <>
+            <Tiles>{suggested.slice(0, 6).map((s) => card(everything.get(s.id)!, s.why))}</Tiles>
+            <p className="mt-4 text-xs text-subtle">
+              Picked for your role and the apps you linked. See all <TextButton onClick={() => show("agents")}>agents</TextButton> or <TextButton onClick={() => show("skills")}>skills</TextButton>.
             </p>
-          )}
-        </section>
-      </div>
+          </>
+        ) : found.length === 0 ? (
+          <p role="alert" className="text-sm text-muted">
+            Nothing matches that.
+          </p>
+        ) : (
+          <Tiles>{found.slice(0, shown).map((i) => card(i))}</Tiles>
+        )}
+        {(searching || kind !== "suggested") && found.length > shown && (
+          <Button className="mt-4" onClick={() => setShown(shown + PAGE)}>
+            Show more
+          </Button>
+        )}
+        {!searching && kind === "skills" && (
+          <p className="mt-5 text-xs text-subtle">
+            Skills come from Anthropic's two Claude Code catalogs.{!m.live && " This list may be out of date."}
+          </p>
+        )}
+      </Card>
 
       <AnimatePresence>
         {current && (
           <Details key={current.id} item={current} market={m} here={here} agent={agent} check={check} changeStack={changeStack} onOpen={setOpen} onClose={() => setOpen(null)} />
         )}
       </AnimatePresence>
-    </div>
+    </Page>
   );
 }
 
@@ -244,29 +223,29 @@ function stateOf(i: Item, m: MarketData, here: Installed | null): State {
 
 const STATE = { installed: "Installed", stack: "In your stack", waiting: "Not installed yet" };
 
-/** One surface with rows in it, like the list of cards on Home. */
-const rows = "grid grid-cols-2 gap-1 rounded-2xl bg-base-2 p-2 xl:grid-cols-3";
-
 function ItemCard({ item, why, state, onOpen }: { item: Item; why?: string; state: State; onOpen: () => void }) {
   return (
-    <button onClick={onOpen} className="flex min-w-0 flex-col gap-2 rounded-xl p-4 text-left transition-colors duration-150 hover:bg-base-3">
-      <span className="flex w-full items-center gap-3">
-        <Mark item={item} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium text-fg">{nameOf(item)}</span>
-          <span className="block truncate text-xs text-subtle">
-            {why ? madeBy(item) : `By ${item.maker}`}
-          </span>
-        </span>
-        {state && (
-          <span className={cn("flex shrink-0 items-center gap-1 text-xs", state === "waiting" ? "text-accent" : "text-subtle")}>
+    <Tile
+      mark={<Mark item={item} />}
+      name={nameOf(item)}
+      sub={
+        <>
+          {madeBy(item)}
+          {item.can && <span className="text-muted"> · can {item.can}</span>}
+        </>
+      }
+      title={`${why ?? item.about}${item.can ? ` It can also ${item.can}.` : ""}`}
+      state={
+        state && (
+          <span className={cn("flex items-center gap-1", state === "waiting" && "text-accent")}>
             {state !== "waiting" && <Check className="h-3.5 w-3.5" aria-hidden />} {STATE[state]}
           </span>
-        )}
-      </span>
-      <span className="line-clamp-2 pl-12 text-xs text-muted">{why ?? item.about}</span>
-      {item.can && <span className="pl-12 text-xs text-subtle">Can also {item.can}</span>}
-    </button>
+        )
+      }
+      onOpen={onOpen}
+    >
+      {why ?? item.about}
+    </Tile>
   );
 }
 
@@ -314,7 +293,7 @@ function Targets({ targets, off, onChange }: { targets: Target[]; off: string[];
             disabled={!!t.has || t.blocked || targets.length === 1}
             title={t.agents.length > 1 ? `${t.agents.map((a) => a.name).join(", ")}. They share one folder.` : undefined}
             onClick={() => onChange(on ? [...off, t.id] : off.filter((o) => o !== t.id))}
-            className={cn("flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors", on ? "bg-base-3 text-fg" : "text-muted hover:bg-base-3 hover:text-fg")}
+            className={cn("press-fill flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors", on ? "bg-base-3 text-fg" : "text-muted hover:bg-base-3 hover:text-fg")}
           >
             <span className={cn("flex shrink-0 -space-x-1.5", !on && "opacity-50")}>
               {t.agents.slice(0, 5).map((a) => (
@@ -449,7 +428,7 @@ function Details({
 
   return (
     <>
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="fixed inset-0 z-40 bg-black/45" onClick={close} />
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: CLOSE }} transition={OPEN} className="fixed inset-0 z-40 bg-black/45" onClick={close} />
       <motion.div
         ref={box}
         role="dialog"
@@ -458,9 +437,9 @@ function Details({
         tabIndex={-1}
         initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -8 }}
-        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-        className="fixed left-1/2 top-[10vh] z-50 flex max-h-[80vh] w-[600px] max-w-[92vw] -translate-x-1/2 flex-col gap-5 overflow-y-auto rounded-2xl bg-base-2 p-6 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] outline-none"
+        exit={{ opacity: 0, y: -8, transition: CLOSE }}
+        transition={OPEN}
+        className="fixed left-1/2 top-24 z-50 flex max-h-[calc(100vh-8rem)] w-[640px] max-w-[92vw] -translate-x-1/2 flex-col gap-5 overflow-y-auto rounded-2xl bg-base-2 p-6 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)] outline-none"
       >
         <div className="flex items-center gap-4">
           <Mark item={item} className="h-12 w-12 rounded-xl" />
@@ -472,9 +451,9 @@ function Details({
               {there ? " · Installed" : inStack ? " · In your stack" : ""}
             </p>
           </div>
-          <button onClick={close} aria-label="Close" className="self-start rounded-lg p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
+          <IconButton label="Close" onClick={close} className="self-start">
             <X className="h-4 w-4" />
-          </button>
+          </IconButton>
         </div>
 
         <div className="selectable text-sm leading-relaxed text-muted">
@@ -493,12 +472,9 @@ function Details({
               <div className="mb-1.5 flex items-center justify-between text-xs text-subtle">
                 {desktop ? "Runs this on your computer" : "Run this in a terminal"}
                 {!desktop && (
-                  <button
-                    onClick={() => void navigator.clipboard.writeText(command).then(() => setCopied(true))}
-                    className="hit flex items-center gap-1 rounded text-muted hover:text-fg"
-                  >
+                  <TextButton quiet onClick={() => void navigator.clipboard.writeText(command).then(() => setCopied(true))} className="flex items-center gap-1">
                     <Copy className="h-3 w-3" /> {copied ? "Copied" : "Copy"}
-                  </button>
+                  </TextButton>
                 )}
               </div>
               <code className="selectable block max-h-36 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-base px-3 py-2.5 font-mono text-xs leading-relaxed text-fg">{command}</code>

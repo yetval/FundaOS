@@ -1,6 +1,7 @@
-import type { Investor, Metrics, Stage } from "./api";
-import { CAP_MONTHS, EMPTY_PLAN, forecast, monthsInWords, monthsText, planText, round1, startingPoint, type Plan } from "./runway.ts";
+import type { Investor, InvestorUpdate, Metrics, Stage } from "./api";
+import { CAP_MONTHS, EMPTY_PLAN, forecast, monthsText, planText, round1, startingPoint, type Plan } from "./runway.ts";
 import { money } from "./utils.ts";
+import { count, shortDay } from "./format.ts";
 
 /** The month's numbers as they were when the update was written, and what the server left out of the text. */
 export type UpdateFacts = Partial<Metrics> & {
@@ -16,7 +17,19 @@ const PROMPTS = ["[Reword these for investors]", "[Two or three wins]", "[One or
 
 export const unfilled = (body: string): string[] => PROMPTS.filter((p) => body.includes(p));
 
+/** What is missing before it can go to anyone, in a few words. Null when nothing is. */
+export const blank = (subject: string, body: string): string | null => (!subject.trim() ? "Add a subject." : !body.trim() ? "There's nothing in it yet." : null);
+
 export const partsLeft = (n: number) => `${n} ${n === 1 ? "part" : "parts"} to fill in`;
+
+/** Where the update stands this month: the newest draft, the one that went out this month, or neither. `last` is the last one that went out at all. */
+export function standing(updates: InvestorUpdate[], now: Date): { draft: InvestorUpdate | null; sent: InvestorUpdate | null; last: InvestorUpdate | null } {
+  const draft = updates[0]?.status === "draft" ? updates[0] : null;
+  const last = updates.filter((u) => u.status === "sent" && u.sent_at).sort((a, b) => Date.parse(b.sent_at!) - Date.parse(a.sent_at!))[0] ?? null;
+  const at = last && new Date(last.sent_at!);
+  const thisMonth = !draft && at && at.getMonth() === now.getMonth() && at.getFullYear() === now.getFullYear();
+  return { draft, sent: thisMonth ? last : null, last };
+}
 
 interface Span {
   start: number;
@@ -39,7 +52,7 @@ const says = (line: string, n: string) => new RegExp(`(^|[^\\d.,])${escaped(n)}(
 function waysToWrite(n: number): string[] {
   const whole = Math.round(n);
   const short = (size: number, unit: string) => [0, 1, 2].map((digits) => `${Number((n / size).toFixed(digits))}${unit}`);
-  return [whole.toLocaleString("en-US"), String(whole), ...(n >= 1e6 ? short(1e6, "M") : n >= 1000 ? short(1000, "k") : [])];
+  return [count(whole), String(whole), ...(n >= 1e6 ? short(1e6, "M") : n >= 1000 ? short(1000, "k") : [])];
 }
 
 /** The server writes five months as 5.0. */
@@ -54,7 +67,7 @@ export function numbersMissing(m: UpdateFacts, cashIn = true): string[] {
 
 function dayOf(iso: string): string {
   const [year, month, day] = iso.split("-").map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return shortDay(new Date(year, month - 1, day), new Date(year, 0));
 }
 
 const signed = (pct: number) => `${pct > 0 ? "+" : ""}${pct}%`;
@@ -86,12 +99,12 @@ export function cashLines(m: UpdateFacts, plan: Plan | null, written: Date): str
   if (!now || now.cash < 0) return null;
   const lasts = (p: Plan) => {
     const { months, profitableFrom } = forecast(now, p, written);
-    if (months !== null) return monthsInWords(round1(months));
+    if (months !== null) return monthsText(round1(months));
     return profitableFrom === null ? "10+ years" : profitableFrom === 0 ? "not burning cash" : "cash doesn't run out";
   };
   const ours = plan && { ...plan, raise: null };
   const withPlan = ours && planText(ours, now, written) ? `${lasts(ours)} with our plan, ` : "";
-  return [`- Cash: $${Math.round(now.cash).toLocaleString("en-US")}`, `- Runway: ${withPlan}${lasts(EMPTY_PLAN)} at today's spending`];
+  return [`- Cash: ${money(now.cash)}`, `- Runway: ${withPlan}${lasts(EMPTY_PLAN)} at today's spending`];
 }
 
 const HEADING = /^metrics:?\s*$/i;

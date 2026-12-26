@@ -1,8 +1,10 @@
 import { ExternalLink, Plus, X } from "lucide-react";
 import { useState } from "react";
-import { fieldClass } from "../../components/ui";
-import { openExternal } from "../../lib/utils";
+import { Button, smallFieldClass } from "../../components/ui";
+import { cn, openExternal } from "../../lib/utils";
 import type { PanelProps } from "./types";
+import { Fact, list } from "./shared";
+import { exact } from "../../lib/fields";
 
 interface QuickLink {
   label: string;
@@ -48,18 +50,27 @@ export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
   }
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto px-3 pb-3">
+    <div className={cn(list, "flex flex-col *:shrink-0")}>
+      {links.length > 0 && !adding && (
+        <Fact>
+          <Button size="sm" variant="ghost" onClick={() => setAdding(true)} title="Add a link">
+            <Plus className="h-3.5 w-3.5" /> Add
+          </Button>
+        </Fact>
+      )}
       {links.map((l, i) => (
-        <div key={`${l.url}-${i}`} className="group flex items-center gap-2 rounded-xl px-3 py-1.5 hover:bg-base-3">
+        <div key={`${l.url}-${i}`} className="row-hover group flex h-8 items-center gap-2 rounded-[10px] px-3 transition-colors">
           <button onClick={() => void openExternal(l.url)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <ExternalLink className="h-3.5 w-3.5 shrink-0 text-subtle" />
-            <span className="truncate text-sm text-fg">{l.label}</span>
+            <span title={l.label} className="truncate text-sm text-fg">
+              {l.label}
+            </span>
           </button>
           <button
             onClick={() => remove(i)}
             title="Remove link"
             aria-label={`Remove ${l.label}`}
-            className="-my-1 rounded-md p-1.5 text-subtle opacity-0 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
+            className="press-icon -my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-subtle opacity-0 transition-[color,opacity,scale] hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -74,6 +85,7 @@ export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
           className="mt-1 space-y-2 px-3"
         >
           <input
+            {...exact}
             autoFocus
             value={url}
             onChange={(e) => {
@@ -83,14 +95,14 @@ export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
             aria-label="Web address"
             aria-invalid={wrong}
             placeholder="dashboard.stripe.com"
-            className={fieldClass}
+            className={smallFieldClass}
           />
           <input
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Name (optional)"
             aria-label="Name"
-            className={fieldClass}
+            className={smallFieldClass}
           />
           {wrong && (
             <p role="alert" className="text-xs text-bad">
@@ -98,18 +110,20 @@ export function LinksPanel({ panel, setConfig, offerUndo }: PanelProps) {
             </p>
           )}
           <div className="flex gap-1">
-            <button type="submit" className="rounded-md bg-base-3 px-2.5 py-1 text-xs font-medium text-fg hover:bg-base-4">
+            <button type="submit" className="press-fill h-7 rounded-lg bg-base-3 px-2.5 text-xs font-medium text-fg transition-colors hover:bg-base-4">
               Add
             </button>
-            <button type="button" onClick={() => setAdding(false)} className="rounded-md px-2 py-1 text-xs text-subtle hover:bg-base-3 hover:text-fg">
+            <button type="button" onClick={() => setAdding(false)} className="press-fill h-7 rounded-lg px-2 text-xs text-subtle transition-colors hover:bg-base-3 hover:text-fg">
               Cancel
             </button>
           </div>
         </form>
       ) : (
-        <button onClick={() => setAdding(true)} className="mt-1 flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm text-subtle hover:text-fg">
-          <Plus className="h-3.5 w-3.5" /> Add link
-        </button>
+        links.length === 0 && (
+          <button onClick={() => setAdding(true)} className="press-fill row-hover flex h-8 items-center gap-2 rounded-[10px] px-3 text-sm text-subtle transition-colors hover:text-fg">
+            <Plus className="h-3.5 w-3.5" /> Add a link
+          </button>
+        )
       )}
     </div>
   );

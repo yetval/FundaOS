@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { linkPieces, splitQuoted } from "../../lib/mailText";
 import { cn, openExternal } from "../../lib/utils";
+import { TextButton } from "../ui";
 
 /** The server stores this much of an email. */
 const STORED = 20_000;
@@ -20,7 +21,7 @@ export function MailText({ text }: { text: string }) {
         title={`Opens ${piece.host} in your browser`}
         onClick={() => window.getSelection()?.isCollapsed !== false && open()}
         onKeyDown={(e) => e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.repeat && open()}
-        className="cursor-pointer underline decoration-[rgb(var(--fg-3))] underline-offset-4 hover:decoration-current"
+        className="scroll-mb-80 scroll-mt-14 cursor-pointer underline decoration-[rgb(var(--fg-3))] underline-offset-4 hover:decoration-current"
       >
         {piece.url}
       </span>
@@ -32,15 +33,15 @@ export default function EmailBody({ body, className }: { body: string; className
   const { text, quoted } = useMemo(() => splitQuoted(body), [body]);
   const [open, setOpen] = useState(false);
   return (
-    <div className={cn("selectable max-w-[72ch] whitespace-pre-wrap text-base leading-relaxed text-fg [overflow-wrap:anywhere]", className)}>
+    <div className={cn("selectable whitespace-pre-wrap text-base leading-[26px] text-fg [overflow-wrap:anywhere]", className)}>
       <div dir="auto" className="[unicode-bidi:plaintext]">
         <MailText text={text} />
       </div>
       {quoted && (
         <div className="mt-3">
-          <button onClick={() => setOpen(!open)} aria-expanded={open} className="text-xs text-subtle hover:text-fg">
+          <TextButton quiet onClick={() => setOpen(!open)} aria-expanded={open} className="scroll-mb-80 scroll-mt-14 text-xs">
             {open ? "Hide earlier messages" : "Show earlier messages"}
-          </button>
+          </TextButton>
           {open && (
             <div dir="auto" className="mt-2 text-sm text-muted [unicode-bidi:plaintext]">
               <MailText text={quoted} />

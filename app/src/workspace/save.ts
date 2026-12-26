@@ -1,4 +1,5 @@
 import type { Role, Workspace } from "../lib/api";
+import { typedIn, type Before } from "./carry.ts";
 
 /*
  * Saves the boards shortly after they change. One save runs at a time, so an older one can never land last.
@@ -16,6 +17,8 @@ interface Unsaved {
   /** Versions the server may have right now. With any other, the boards were changed or reset elsewhere. */
   known: (string | null)[];
   ws: Workspace;
+  /** What was typed in the cards when they were last the same as on the server. Left out by older versions. */
+  before?: Before;
 }
 
 interface Owner {
@@ -33,8 +36,8 @@ export interface Handlers {
 
 const newRev = () => Math.random().toString(36).slice(2, 12);
 
-/** `place` names the server and account that requests go to right now. */
-export function createSaver(put: (ws: Workspace, known?: (string | null)[]) => Promise<{ workspace: Workspace }>, store: Store, place: () => string = () => "") {
+/** `place` names the server and account that requests go to right now. `mend` puts right a copy the server would refuse. */
+export function createSaver(put: (ws: Workspace, known?: (string | null)[]) => Promise<{ workspace: Workspace }>, store: Store, place: () => string = () => "", mend: (ws: Workspace) => Workspace = (ws) => ws) {
   let unsaved: Unsaved | null = null;
   let known: (string | null)[] = [];
   let knownFor = "";
@@ -61,7 +64,8 @@ export function createSaver(put: (ws: Workspace, known?: (string | null)[]) => P
 
   function stored(user: string): Unsaved | null {
     try {
-      return JSON.parse(store.getItem(keyOf(place(), user)) ?? "null") as Unsaved | null;
+      const kept = JSON.parse(store.getItem(keyOf(place(), user)) ?? "null") as Unsaved | null;
+      return kept && { ...kept, ws: mend(kept.ws) };
     } catch {
       return null;
     }
@@ -73,6 +77,8 @@ export function createSaver(put: (ws: Workspace, known?: (string | null)[]) => P
     if (found?.ws.role && found.ws.role !== (me.role ?? "ceo")) return null;
     return found?.known.includes(me.workspace?.rev ?? null) ? found : null;
   }
+
+  const typedBefore = (me: Owner): Before => (unsaved?.user === me.id && unsaved.place === place() && unsaved.before) || typedIn(me.workspace);
 
   async function send(ws: Workspace, known_?: (string | null)[]): Promise<Workspace> {
     const { workspace } = await put(ws, known_);
@@ -96,7 +102,7 @@ export function createSaver(put: (ws: Workspace, known?: (string | null)[]) => P
       try {
         const saved = await send(sending.ws, sending.known);
         if (unsaved === sending) keep(null);
-        else if (unsaved?.place === sending.place && unsaved.user === sending.user) keep({ ...unsaved, known });
+        else if (unsaved?.place === sending.place && unsaved.user === sending.user) keep({ ...unsaved, known, before: typedIn(sending.ws) });
         told?.onSaved(saved);
       } catch (e) {
         told?.onError(e as Error);
@@ -116,6 +122,16 @@ export function createSaver(put: (ws: Workspace, known?: (string | null)[]) => P
   return {
     /** The boards as this computer last had them, saved or not. */
     current: (me: Owner): Workspace | null => find(me)?.ws ?? me.workspace,
+
+    /** What was typed in the cards when they were last the same here and on the server. */
+    typedBefore,
+
+    /** What was typed here and never saved, because the boards were changed somewhere else first. Ask before `resume`, which lets go of it. */
+    left(me: Owner): { ws: Workspace; before: Before } | null {
+      const found = unsaved?.user === me.id && unsaved.place === place() ? unsaved : stored(me.id);
+      if (!found?.before || !me.workspace || (found.ws.role ?? "ceo") !== (me.role ?? "ceo")) return null;
+      return found.known.includes(me.workspace.rev ?? null) ? null : { ws: found.ws, before: found.before };
+    },
 
     /** True while something here isn't on the server yet. */
     pending: (me: Owner): boolean => find(me) !== null,
@@ -149,8 +165,9 @@ export function createSaver(put: (ws: Workspace, known?: (string | null)[]) => P
 
     schedule(me: Owner, ws: Workspace, h: Handlers) {
       handlers = h;
+      const before = typedBefore(me);
       remember(me.workspace?.rev ?? null);
-      keep({ place: place(), user: me.id, known, ws: { ...ws, role: me.role ?? "ceo", rev: newRev() } });
+      keep({ place: place(), user: me.id, known, ws: { ...ws, role: me.role ?? "ceo", rev: newRev() }, before });
       clearTimeout(timer);
       timer = setTimeout(() => void flush(), DELAY_MS);
     },

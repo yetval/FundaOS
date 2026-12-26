@@ -1,14 +1,18 @@
 import { CheckCircle2, ExternalLink } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { inOrder } from "../lib/appOrder";
 import { api, ApiError, type AppInfo, type Apps, type Provider } from "../lib/api";
 import * as cache from "../lib/cache";
+import { recall, useKeptState } from "../lib/kept";
 import { localServer, usingLocal } from "../lib/server";
 import { useSignInWait } from "../lib/signin";
-import { cn, openExternal } from "../lib/utils";
+import { openExternal } from "../lib/utils";
 import { AppMark } from "./AppPicker";
-import Keys, { KEY_APPS } from "./Keys";
-import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
+import Keys, { KEY_APPS, keyTyped } from "./Keys";
+import { EntityRow } from "./rows";
+import { Button, ErrorNote, fieldClass, TextButton, Working } from "./ui";
 import UnlinkMail from "./UnlinkMail";
+import { exact } from "../lib/fields";
 
 /** Without Nango, this is what a server someone else runs has to have set. */
 const SETTING: Record<string, string> = {
@@ -18,8 +22,6 @@ const SETTING: Record<string, string> = {
   mercury: "MERCURY_API_TOKEN",
   github: "GITHUB_TOKEN",
 };
-
-const input = fieldClass;
 
 /** The list of apps and how each is linked, loaded once and shared by the picker and the links. */
 export function useApps() {
@@ -38,6 +40,28 @@ export function useApps() {
   }, []);
   useEffect(() => void load(), [load]);
   return { data, error, load };
+}
+
+/** An app's row: its logo, what comes from it, whether it is linked, and the one thing to do about that. */
+function AppRow({ app, linked, about = app.why, control, below }: { app: AppInfo; linked: boolean; about?: ReactNode; control: ReactNode; below?: ReactNode }) {
+  return (
+    <EntityRow
+      id={`settings-${app.id}`}
+      mark={<AppMark app={app} />}
+      name={app.name}
+      nameWidth={128}
+      about={about}
+      value={
+        linked ? (
+          <span className="flex items-center gap-1.5 text-subtle">
+            <CheckCircle2 aria-hidden className="h-3.5 w-3.5" /> Linked
+          </span>
+        ) : null
+      }
+      control={control}
+      below={below}
+    />
+  );
 }
 
 /** The demo's rows. One click links an app for show, and its line then says what came in. */
@@ -77,7 +101,7 @@ function DemoLinks({ apps, linked, onAllLinked }: { apps: AppInfo[]; linked: () 
   if (apps.length === 0) return <p className="text-sm text-muted">No apps picked yet.</p>;
   return (
     <div ref={box}>
-      <div className="mb-5 flex min-h-8 items-center gap-4">
+      <div className="mb-2 flex min-h-8 items-center gap-4">
         <p className="flex-1 text-sm text-muted">This is the demo, so linking is pretend. No browser opens and no company is asked.</p>
         {off.length > 1 && (
           <Button data-link onClick={() => void run("all", linkAll)} loading={busy === "all"} disabled={busy !== null}>
@@ -85,30 +109,24 @@ function DemoLinks({ apps, linked, onAllLinked }: { apps: AppInfo[]; linked: () 
           </Button>
         )}
       </div>
-      <ul className="grid gap-4">
+      <ul>
         {apps.map((a) => (
-          <li key={a.id} id={`settings-${a.id}`} tabIndex={-1} className="flex min-h-8 items-center gap-3 outline-none">
-            <AppMark app={a} />
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium text-fg">{a.name}</div>
-              <div className="truncate text-xs text-subtle">{a.why}</div>
-            </div>
-            {a.state === "linked" ? (
-              <span className="flex items-center gap-3 text-xs text-subtle">
-                <span className="flex items-center gap-1.5">
-                  <CheckCircle2 aria-hidden className="h-4 w-4" /> Linked
-                </span>
-                <span className="rounded-md bg-base-3 px-1.5 py-0.5 text-2xs font-medium text-muted">Demo</span>
-                <button type="button" onClick={() => void run(a.id, () => unlinkSample(a.id))} disabled={busy !== null} className="hit hover:text-fg" aria-label={`Unlink ${a.name}`}>
-                  Unlink
-                </button>
-              </span>
-            ) : (
-              <Button data-link onClick={() => void run(a.id, () => linkSample(a.id, !onAllLinked))} loading={busy === a.id} disabled={busy !== null} aria-label={`Link ${a.name}`}>
-                Link
-              </Button>
-            )}
-          </li>
+          <AppRow
+            key={a.id}
+            app={a}
+            linked={a.state === "linked"}
+            control={
+              a.state === "linked" ? (
+                <Button key="unlink" size="sm" variant="ghost" onClick={() => void run(a.id, () => unlinkSample(a.id))} disabled={busy !== null} aria-label={`Unlink ${a.name}`}>
+                  {busy === a.id ? "Unlinking…" : "Unlink"}
+                </Button>
+              ) : (
+                <Button key="link" size="sm" className="w-full" data-link onClick={() => void run(a.id, () => linkSample(a.id, !onAllLinked))} loading={busy === a.id} disabled={busy !== null} aria-label={`Link ${a.name}`}>
+                  Link
+                </Button>
+              )
+            }
+          />
         ))}
       </ul>
       <ErrorNote error={error} className="mt-4" />
@@ -146,7 +164,10 @@ export default function LinkApps({
   /** Setup in the demo starts on its first button, and goes on from here when nothing is left to link. */
   onAllLinked?: () => void;
 }) {
-  const [withKey, setWithKey] = useState<string[]>([]);
+  // A form with something typed in it is open again after a look at another screen.
+  const [withKey, setWithKey] = useState<string[]>(() => ids.filter(keyTyped));
+  /** Making a token takes a few steps at the other company, so its form opens when it is asked for. */
+  const [tokenFor, setTokenFor] = useState<string[]>(() => ids.filter((id) => recall(tokenTyped(id), "")));
   const [error, setError] = useState<{ id: string; error: Error } | null>(null);
   const [typed, setTyped] = useState<Record<string, boolean>>({});
   const local = usingLocal();
@@ -183,7 +204,7 @@ export default function LinkApps({
   // One Google sign-in is Gmail and the calendar, so taking away either ends the mail too.
   const holdsMail = (app: AppInfo) => app.id === "gmail" || (app.id === "calendar" && data.apps.some((a) => a.id === "gmail" && a.via === "signin"));
   const [asking, setAsking] = useState<{ app: AppInfo; emails: number } | null>(null);
-  const [unlinking, setUnlinking] = useState(false);
+  const [unlinking, setUnlinking] = useState<string | null>(null);
 
   async function startUnlink(app: AppInfo) {
     setError(null);
@@ -198,7 +219,7 @@ export default function LinkApps({
   }
 
   async function unlink(app: AppInfo, deleteCopy: boolean) {
-    setUnlinking(true);
+    setUnlinking(app.id);
     try {
       await api.unlinkApp(app.id);
       // After the sign-in has ended, or the next sync would bring the mail back.
@@ -210,12 +231,12 @@ export default function LinkApps({
       setError({ id: app.id, error: e as Error });
     } finally {
       setAsking(null);
-      setUnlinking(false);
+      setUnlinking(null);
       await linked();
     }
   }
 
-  const apps = data.apps.filter((a) => ids.includes(a.id));
+  const apps = inOrder(data.apps.filter((a) => ids.includes(a.id)));
   // On this computer, the apps FundaOS reads itself can take keys, saved together in one form. Signing in comes first.
   const takesKey = (a: AppInfo) => local && !data.nango_enabled && a.id in KEY_APPS;
   const pasted = apps.filter((a) => takesKey(a) && a.via !== "signin" && (!a.signin || a.state === "linked" || withKey.includes(a.id)));
@@ -224,73 +245,81 @@ export default function LinkApps({
   if (data.demo) return <DemoLinks apps={apps} linked={linked} onAllLinked={onAllLinked} />;
   if (apps.length === 0) return <p className="text-sm text-muted">No apps picked yet.</p>;
 
+  const keys = pasted.length > 0 && <Keys apps={pasted} saved={localServer().keys} onTyped={keysTyped} onSaved={linked} />;
+  const keysFirst = pasted.some((a) => a.id === "gmail" && a.state !== "linked");
+
   return (
-    <div>
+    <div className="grid gap-7">
+      {keysFirst && keys}
       {rows.length > 0 && (
-        <div className="grid gap-5">
-          {rows.map((a) => (
-            <div key={a.id} id={`settings-${a.id}`} tabIndex={-1} className="outline-none">
-              <div className="flex items-center gap-3">
-                <AppMark app={a} />
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium text-fg">{a.name}</div>
-                  <div className="truncate text-xs text-subtle">{a.why}</div>
-                </div>
-                {a.state === "linked" ? (
-                  <span className="flex items-center gap-3 text-xs text-subtle">
-                    <span className="flex items-center gap-1.5">
-                      <CheckCircle2 className="h-4 w-4" /> Linked
-                    </span>
-                    {(a.how !== "core" || a.via === "signin") && (
-                      <button type="button" onClick={() => void startUnlink(a)} disabled={unlinking} className="hit hover:text-fg" aria-label={`Unlink ${a.name}`}>
-                        Unlink
-                      </button>
-                    )}
-                  </span>
-                ) : waiting === a.id ? (
-                  <span className="flex items-center gap-2 text-xs text-subtle" role="status">
-                    <Spinner /> Finish in your browser…
-                    <button type="button" onClick={() => setWaiting(null)} className="hit hover:text-fg">
+        <ul>
+          {rows.map((a) => {
+            const signs = a.state !== "linked" && waiting !== a.id && a.signin;
+            return (
+              <AppRow
+                key={a.id}
+                app={a}
+                linked={a.state === "linked"}
+                about={
+                  waiting === a.id ? (
+                    <Working>Finish in your browser…</Working>
+                  ) : signs && takesKey(a) ? (
+                    <>
+                      {a.why}, or{" "}
+                      <TextButton onClick={() => setWithKey((ids) => [...ids, a.id])} aria-label={`Use a key for ${a.name}`}>
+                        use a key
+                      </TextButton>
+                    </>
+                  ) : a.state !== "linked" && !a.signin && a.how === "core" ? (
+                    <>
+                      Set <code className="font-mono">{SETTING[a.id]}</code> on the server
+                    </>
+                  ) : undefined
+                }
+                control={
+                  a.state === "linked" ? (
+                    (a.how !== "core" || a.via === "signin") && (
+                      <Button size="sm" variant="ghost" onClick={() => void startUnlink(a)} disabled={unlinking !== null} aria-label={`Unlink ${a.name}`}>
+                        {unlinking === a.id ? "Unlinking…" : "Unlink"}
+                      </Button>
+                    )
+                  ) : waiting === a.id ? (
+                    <Button size="sm" variant="ghost" onClick={() => setWaiting(null)}>
                       Cancel
-                    </button>
-                  </span>
-                ) : a.signin ? (
-                  <span className="flex items-center gap-3">
-                    {takesKey(a) && (
-                      <button type="button" onClick={() => setWithKey((ids) => [...ids, a.id])} className="hit text-xs text-subtle hover:text-fg" aria-label={`Use a key for ${a.name}`}>
-                        Use a key
-                      </button>
-                    )}
-                    <Button onClick={() => void signIn(a)} disabled={waiting !== null}>
+                    </Button>
+                  ) : signs ? (
+                    <Button size="sm" className="w-full" onClick={() => void signIn(a)} disabled={waiting !== null}>
                       {a.state === "expired" ? "Sign in again" : "Sign in"} <ExternalLink className="h-3.5 w-3.5" />
                     </Button>
-                  </span>
-                ) : a.how === "core" ? (
-                  <span className="max-w-56 text-right text-xs text-subtle">
-                    Set <code className="font-mono">{SETTING[a.id]}</code> on the server
-                  </span>
-                ) : null}
-              </div>
-              {a.how === "key" && a.state !== "linked" && <TokenField app={a} onTyped={markTyped} onSaved={linked} />}
-              {asking?.app.id === a.id && (
-                <UnlinkMail emails={asking.emails} both={a.id === "calendar" || data.apps.some((x) => x.id === "calendar" && x.via === "signin")} busy={unlinking} onUnlink={(copy) => void unlink(a, copy)} onCancel={() => setAsking(null)} />
-              )}
-              <ErrorNote error={error?.id === a.id ? error.error : null} className="mt-2" />
-            </div>
-          ))}
-        </div>
+                  ) : a.how === "key" && !tokenFor.includes(a.id) ? (
+                    <Button size="sm" className="w-full" onClick={() => setTokenFor((ids) => [...ids, a.id])} aria-label={`Use a token for ${a.name}`}>
+                      Use a token
+                    </Button>
+                  ) : null
+                }
+                below={
+                  <>
+                    {a.how === "key" && a.state !== "linked" && tokenFor.includes(a.id) && <TokenField app={a} onTyped={markTyped} onSaved={linked} />}
+                    {asking?.app.id === a.id && (
+                      <UnlinkMail emails={asking.emails} both={a.id === "calendar" || data.apps.some((x) => x.id === "calendar" && x.via === "signin")} busy={unlinking !== null} onUnlink={(copy) => void unlink(a, copy)} onCancel={() => setAsking(null)} />
+                    )}
+                    <ErrorNote error={error?.id === a.id ? error.error : null} className="mb-2" />
+                  </>
+                }
+              />
+            );
+          })}
+        </ul>
       )}
-      {pasted.length > 0 && (
-        <div className={cn(rows.length > 0 && "mt-7")}>
-          <Keys apps={pasted} saved={localServer().keys} onTyped={keysTyped} onSaved={linked} />
-        </div>
-      )}
+      {!keysFirst && keys}
     </div>
   );
 }
 
+const tokenTyped = (id: string) => `settings:token:${id}`;
+
 function TokenField({ app, onSaved, onTyped }: { app: AppInfo; onSaved: () => Promise<unknown>; onTyped: (id: string, typed: boolean) => void }) {
-  const [token, setToken] = useState("");
+  const [token, setToken] = useKeptState(tokenTyped(app.id), "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   useEffect(() => {
@@ -300,7 +329,7 @@ function TokenField({ app, onSaved, onTyped }: { app: AppInfo; onSaved: () => Pr
 
   return (
     <form
-      className="mt-2 pl-11 text-xs text-subtle"
+      className="pb-3 pl-11 text-xs text-subtle"
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -318,16 +347,14 @@ function TokenField({ app, onSaved, onTyped }: { app: AppInfo; onSaved: () => Pr
     >
       <label htmlFor={`token-${app.id}`}>{app.key_label}</label>
       <div className="mt-1 flex gap-2">
-        <input id={`token-${app.id}`} type="password" autoComplete="off" spellCheck={false} className={input} value={token} onChange={(e) => setToken(e.target.value)} aria-describedby={`token-${app.id}-hint`} />
+        <input autoFocus={!token} id={`token-${app.id}`} type="password" {...exact} className={fieldClass} value={token} onChange={(e) => setToken(e.target.value)} aria-describedby={`token-${app.id}-hint`} />
         <Button type="submit" loading={busy} disabled={token.trim().length < 8}>
           Save
         </Button>
       </div>
       <p id={`token-${app.id}-hint`} className="mt-1 leading-relaxed">
         {app.key_hint}{" "}
-        <button type="button" onClick={() => void openExternal(app.key_url)} className="hit text-muted underline underline-offset-2 hover:text-fg">
-          Open {app.name}
-        </button>
+        <TextButton onClick={() => void openExternal(app.key_url)}>Open {app.name}</TextButton>
       </p>
       <ErrorNote error={error} className="mt-2" />
     </form>

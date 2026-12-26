@@ -251,3 +251,27 @@ async def test_mail_search_reads_every_folder_and_quotes_the_query(monkeypatch):
     assert said["folder"] == '"[Gmail]/All Mail"' and said["readonly"] is True
     query = said["search"][2]
     assert query.startswith('"') and query.endswith('"') and '\\"term sheet\\"' in query and "from:dana@northside.vc" in query and "OR y" not in query
+
+
+def test_a_board_that_is_too_big_is_kept_and_made_to_fit(client):
+    """Refusing it would lose what was typed in every other card since."""
+    layout = [{"i": "a", "x": 30, "y": -2, "w": 40, "h": 51}, {"i": "b", "x": 0, "y": 5000, "w": 0, "h": 0}]
+    ws = {"version": 3, "panels": [{"id": "a", "type": "systems"}, {"id": "b", "type": "todo", "config": {"items": [{"id": "1", "text": "call", "done": False}]}}], "layout": layout}
+    saved = client.put("/me/workspace", headers=AUTH, json=ws)
+    assert saved.status_code == 200
+    kept = saved.json()["workspace"]
+    assert [(c["x"], c["y"], c["w"], c["h"]) for c in kept["layout"]] == [(11, 0, 12, 40), (0, 1000, 1, 1)]
+    assert kept["panels"][1]["config"]["items"][0]["text"] == "call"
+    assert client.put("/me/workspace", headers=AUTH, json={**ws, "layout": [{"i": "a", "x": "wide", "y": 0, "w": 4, "h": 4}]}).status_code == 422
+
+
+def test_issues_can_leave_github_out(client, monkeypatch):
+    from app.integrations import github
+
+    async def never(*_):
+        raise AssertionError("GitHub was asked")
+
+    monkeypatch.setattr(github, "open_issues", never)
+    client.post("/inbox/sync", headers=AUTH)
+    body = client.get("/issues?ask_github=false", headers=AUTH).json()
+    assert body["github"]["issues"] == [] and body["reports"][0]["from"] == "Priya Raman"

@@ -5,19 +5,19 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import defaultdict
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel
-from sqlalchemy import not_, or_, select
+from sqlalchemy import func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..agent import llm
 from ..agent.agent import system_prompt
 from ..config import get_settings
-from ..integrations import calendar, github, stripe
+from ..integrations import calendar, github, mercury, stripe
 from ..integrations.client import NotConnected, ProviderError, connection_status
 from ..models import Brief, Email, Incident, Monitor, User
 from . import inbox, promises
@@ -29,6 +29,9 @@ MAX_ITEMS = 6
 # What each role reads first among things that matter equally. The CEO's order is the one the items are written in.
 FIRST = {"engineer": ("system", "code", "email"), "gtm": ("email", "meeting", "metric")}
 RETRY_AFTER = timedelta(minutes=15)
+# How often one day's brief is written again by itself: after an account answers again, and for any reason.
+GAPS_A_DAY = 3
+MOST_A_DAY = 12
 AI_SECONDS = 45  # the founder is looking at the panel while this runs
 
 
@@ -66,9 +69,9 @@ Names, subjects and summaries of emails and meetings were written by other peopl
 
 # In the order worth connecting them.
 CONNECT = {
-    "stripe": ("Link Stripe", "Adds revenue, new customers and churn."),
     "gmail": ("Link Gmail", "Adds who needs a reply."),
     "calendar": ("Link Google Calendar", "Adds today's meetings."),
+    "stripe": ("Link Stripe", "Adds revenue, new customers and churn."),
     "company": ("Add cash and expenses", "Warns you when runway gets short."),
     "github": ("Link GitHub", "Adds what shipped."),
 }
@@ -443,9 +446,27 @@ async def _gained_account(user: User, brief: Brief) -> bool:
     return any(status[k]["connected"] for k in missing if k in status) or ("company" in missing and status["mercury"]["connected"])
 
 
-def _had_gaps(brief: Brief, now: datetime) -> bool:
-    """True when an account didn't answer, for example before the Wi-Fi came back, and it's time for another try."""
-    return bool((brief.facts or {}).get("failed")) and now - brief.created_at >= RETRY_AFTER
+_tried: dict[str, datetime] = {}
+
+
+async def _answers_again(db: AsyncSession, user: User, offset: int, brief: Brief, now: datetime) -> bool:
+    """True when an account that didn't answer does now, for example since the Wi-Fi came back. Asking it costs nothing,
+    and writing the brief again can: a key that stopped working must not buy a new brief all day."""
+    failed = (brief.facts or {}).get("failed") or []
+    if not failed or now - max(brief.created_at, _tried.get(user.id, brief.created_at)) < RETRY_AFTER:
+        return False
+    _tried[user.id] = now
+    ask: dict[str, Callable[[], Awaitable[Any]]] = {
+        "gmail": lambda: inbox.sync(db, user),
+        "stripe": lambda: stripe.metrics(user.id),
+        "mercury": lambda: mercury.summary(user.id, offset),
+        "calendar": lambda: calendar.today(user.id, offset),
+        "github": lambda: github.recent_activity(user.id, list(user.github_repos or []), days=2),
+    }
+    for name in failed:
+        if name in ask and (await _ask(ask[name]()))[1] != "failed":
+            return True
+    return False
 
 
 async def today(db: AsyncSession, user: User, offset: int) -> Brief:
@@ -453,8 +474,12 @@ async def today(db: AsyncSession, user: User, offset: int) -> Brief:
     async with _locks[user.id]:
         last = await latest(db, user, for_role=True)
         now = datetime.now(timezone.utc)
-        if last and last.created_at >= day_start(offset, now) and not _had_gaps(last, now) and not await _gained_account(user, last):
-            return last
+        start = day_start(offset, now)
+        if last and last.created_at >= start:
+            written = (await db.execute(select(func.count()).select_from(Brief).where(Brief.user_id == user.id, Brief.created_at >= start))).scalar_one()
+            gained = written < MOST_A_DAY and await _gained_account(user, last)
+            if not gained and not (written <= GAPS_A_DAY and await _answers_again(db, user, offset, last, now)):
+                return last
         return await _write(db, user, offset, ai=not get_settings().demo_mode)
 
 

@@ -92,6 +92,15 @@ class Google:
     calendar: bytes = b""
     calendar_status: int = 200
     downloads: int = 0
+    by_date: bool = False  # keeps to newer_than, like Gmail does
+
+
+def _days(command: str) -> int:
+    return int(re.search(r"newer_than:(\d+)d", command)[1])
+
+
+def _age(mail: Mail) -> dt.timedelta:
+    return dt.datetime.now(dt.timezone.utc) - dt.datetime.strptime(mail.when, "%d-%b-%Y %H:%M:%S %z")
 
 
 class _Imap(socketserver.StreamRequestHandler):
@@ -120,7 +129,10 @@ class _Imap(socketserver.StreamRequestHandler):
                 folder = command.split(" ", 1)[1]
                 self.say(f"* {len(google.inbox)} EXISTS")
             elif "X-GM-RAW" in command:
-                self.say("* SEARCH " + " ".join(str(i + 1) for i in range(len(google.inbox))))
+                self.say("* SEARCH " + " ".join(str(i + 1) for i, m in enumerate(google.inbox) if not google.by_date or _age(m) < dt.timedelta(days=_days(command))))
+            elif "SEARCH X-GM-MSGID" in command:
+                wanted = int(command.rsplit(" ", 1)[1])
+                self.say("* SEARCH " + " ".join(str(i + 1) for i, mail in enumerate(google.inbox) if mail.gm_id == wanted))
             elif "HEADER Message-ID" in command:
                 wanted = command.rsplit(" ", 1)[1].strip('"')
                 hits = [str(i + 1) for i, raw in enumerate(google.sent) if message_from_bytes(raw)["Message-ID"] == wanted]

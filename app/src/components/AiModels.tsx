@@ -8,14 +8,15 @@ import { useSignInWait } from "../lib/signin";
 import { cn, openExternal } from "../lib/utils";
 import { AppMark } from "./AppPicker";
 import ClaudeSignIn from "./ClaudeSignIn";
-import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
+import { exact } from "../lib/fields";
+import { EntityRow, Skeleton } from "./rows";
+import { Button, ErrorNote, fieldClass, pickFieldClass, TextButton, Working } from "./ui";
 
-const input = fieldClass;
-
-export const TIERS: { id: Tier; name: string; job: string }[] = [
-  { id: "orchestrator", name: "Orchestrator", job: "Answers you, and hands work to agents." },
-  { id: "agent", name: "Agents", job: "Write drafts, the brief and updates." },
-  { id: "subagent", name: "Subagents", job: "Sort mail, reword, and look things up." },
+/** What each one does, in the founder's words. `short` is for where there is only room for one. */
+export const TIERS: { id: Tier; name: string; short: string }[] = [
+  { id: "orchestrator", name: "Answers your questions", short: "Questions" },
+  { id: "agent", name: "Writes replies, the brief and updates", short: "Writing" },
+  { id: "subagent", name: "Sorts mail and looks things up", short: "Sorting" },
 ];
 
 type Models = Partial<Record<AiProvider, { id: string; name: string }[]>>;
@@ -84,22 +85,26 @@ export function ModelPicker({ state, change }: { state: AiState; change: Change 
 
   return (
     <div>
-      <div className="grid gap-5">
+      <ul>
         {TIERS.map((t) => {
           const now = state.tiers[t.id];
           const company = state.providers.find((p) => p.id === now.provider);
           const value = now.picked ? `${now.provider}|${now.model}` : "";
           return (
-            <div key={t.id} className="flex flex-wrap items-center gap-x-6 gap-y-2">
-              <div className="min-w-52 flex-1">
-                <label htmlFor={`tier-${t.id}`} className="text-sm font-medium text-fg">
+            <EntityRow
+              key={t.id}
+              nameWidth="fill"
+              name={
+                <label htmlFor={`tier-${t.id}`} className="font-medium">
                   {t.name}
                 </label>
-                <p className="mt-0.5 text-xs leading-relaxed text-subtle">{t.job}</p>
-                {now.missing_key && <p className="mt-1 text-xs text-bad">Needs {now.missing_key}, which isn't linked. Another model does this for now.</p>}
-              </div>
-              {company && <AppMark app={company} className="-mr-3" />}
-              <select id={`tier-${t.id}`} value={value} onChange={(e) => void pick(t.id, e.target.value)} className={cn(input, "w-72")}>
+              }
+              controlWidth={300}
+              below={now.missing_key && <p className="pb-2 text-xs text-bad">Needs {now.missing_key}, which isn't linked. Another model does this for now.</p>}
+              control={
+                <>
+              {company && <AppMark app={company} className="h-7 w-7" />}
+              <select id={`tier-${t.id}`} value={value} onChange={(e) => void pick(t.id, e.target.value)} className={cn(pickFieldClass, "min-w-0 flex-1")}>
                 <option value="">Default{!now.picked && now.model ? `: ${now.model}` : ""}</option>
                 {withKey.map((p) => {
                   const listed = models[p.id] ?? [];
@@ -124,10 +129,12 @@ export function ModelPicker({ state, change }: { state: AiState; change: Change 
                   );
                 })}
               </select>
-            </div>
+                </>
+              }
+            />
           );
         })}
-      </div>
+      </ul>
       {failed.length > 0 && <p className="mt-2 text-xs text-subtle">The list of models didn't load from {state.providers.filter((p) => failed.includes(p.id)).map((p) => p.name).join(" and ")}.</p>}
       <ErrorNote error={error} className="mt-3" />
     </div>
@@ -138,7 +145,8 @@ const SIGN_IN: Partial<Record<AiProvider, string>> = { openai: "Continue with Ch
 const USAGE = "https://chatgpt.com/settings/usage";
 const WELCOMED = "fundaos.chatgpt-welcomed";
 const onWindows = /win/i.test(navigator.platform);
-const linkClass = "hit text-muted underline underline-offset-2 hover:text-fg";
+/** What signing in means for the bill, before anyone does. */
+const BILLED: Partial<Record<AiProvider, string>> = { openai: "Counts toward your ChatGPT plan", anthropic: "Billed to your Claude Console", openrouter: "Models from many companies" };
 
 /** How FundaOS gets into each company: by signing in where that is possible, or with a key. Neither is ever shown again. */
 export function AiAccess({ state, change, onTyped }: { state: AiState; change: Change; onTyped?: (typed: boolean) => void }) {
@@ -191,83 +199,91 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
       return told ? "Signed out." : "Signed out here. ChatGPT couldn't be told, so also remove FundaOS in its settings.";
     });
 
+  const openKey = (p: AiCompany) => {
+    setKeyFor(keyFor === p.id ? null : p.id);
+    setValues((v) => ({ ...v, [p.id]: "" }));
+  };
+
   const chatgpt = state.providers.find((p) => p.id === "openai")!;
   const anthropic = state.providers.find((p) => p.id === "anthropic")!;
 
   return (
-    <div className="grid gap-4">
+    <ul>
       {state.providers.map((p) => {
         // A key from before this page existed is in the keys file on this computer, and can be removed there.
         const inFile = p.key === "server" && usingLocal() && p.id === "anthropic" && localServer().keys.includes("ANTHROPIC_API_KEY");
         const removable = p.key === "app" || inFile;
         const how = p.signin && !(p.signin.in === "terminal" && onWindows) ? p.signin : null;
+        const signs = how && !(p.id === "openrouter" && p.key === "app");
         return (
-          <div key={p.id} className="text-xs text-subtle">
-            <div className="flex min-h-8 items-center gap-3">
-              <AppMark app={p} />
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium text-fg">{p.name}</div>
-                {how?.on ? (
-                  <div className="truncate">
-                    {p.id === "openai" ? "Using your ChatGPT plan" : "Signed in, billed to your Claude Console"}
-                    {how.account && `, ${how.account}`}
-                  </div>
-                ) : how?.ended ? (
-                  <div className="text-accent">Your sign-in has ended</div>
-                ) : how?.declined ? (
-                  <div>Signed in, but FundaOS may not use your plan</div>
-                ) : p.key === "app" || inFile ? (
-                  <div>Key saved</div>
-                ) : p.key === "server" ? (
-                  <div>Key set on your server</div>
-                ) : p.id === "openrouter" ? (
-                  <div>Models from many companies</div>
-                ) : null}
-              </div>
-              {how?.on ? (
-                <span className="flex items-center gap-3">
-                  {p.id === "openai" && (
-                    <button type="button" onClick={() => void openExternal(USAGE)} className="hit hover:text-fg">
-                      Manage usage
-                    </button>
-                  )}
-                  <button type="button" disabled={busy !== null} onClick={() => signOut(p)} className="hit hover:text-fg" aria-label={`Sign out of ${p.id === "openai" ? "ChatGPT" : "Claude"}`}>
-                    Sign out
-                  </button>
-                </span>
-              ) : waiting === p.id ? (
-                <span className="flex items-center gap-2" role="status">
-                  <Spinner /> Finish in your browser…
-                  <button type="button" onClick={() => setWaiting(null)} className="hit hover:text-fg">
-                    Cancel
-                  </button>
-                </span>
+          <EntityRow
+            key={p.id}
+            mark={<AppMark app={p} />}
+            name={p.name}
+            nameWidth={128}
+            about={
+              waiting === p.id ? (
+                <Working>Finish in your browser…</Working>
               ) : (
-                <span className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    className="text-subtle"
-                    aria-expanded={keyFor === p.id}
-                    aria-label={`${p.key ? "Change the" : "Use a"} key for ${p.name}`}
-                    onClick={() => {
-                      setKeyFor(keyFor === p.id ? null : p.id);
-                      setValues((v) => ({ ...v, [p.id]: "" }));
-                    }}
-                  >
-                    {p.key ? "Change" : "Use a key"}
-                  </Button>
-                  {how && !(p.id === "openrouter" && p.key === "app") && (
-                    <Button onClick={() => signIn(p)} disabled={waiting !== null || busy !== null}>
-                      {p.id === "openai" && <AppMark app={p} className="h-4 w-4 rounded-[4px]" />}
-                      {SIGN_IN[p.id]}
-                    </Button>
+                <>
+                  {how?.on ? (
+                    <>
+                      {p.id === "openai" ? "Using your ChatGPT plan" : "Signed in, billed to your Claude Console"}
+                      {how.account && `, ${how.account}`}
+                    </>
+                  ) : how?.ended ? (
+                    <span className="text-accent">Your sign-in has ended</span>
+                  ) : how?.declined ? (
+                    "Signed in, but FundaOS may not use your plan"
+                  ) : p.key === "app" || inFile ? (
+                    "Key saved"
+                  ) : p.key === "server" ? (
+                    "Key set on your server"
+                  ) : (
+                    (how && BILLED[p.id]) || "Takes a key"
                   )}
-                </span>
-              )}
-            </div>
+                  {how?.on && p.id === "openai" && (
+                    <>
+                      . <TextButton onClick={() => void openExternal(USAGE)}>Manage usage</TextButton>
+                    </>
+                  )}
+                  {!how?.on && signs && (
+                    <>
+                      , or{" "}
+                      <TextButton aria-expanded={keyFor === p.id} aria-label={`${p.key ? "Change the" : "Use a"} key for ${p.name}`} onClick={() => openKey(p)}>
+                        {p.key ? "change it" : "use a key"}
+                      </TextButton>
+                    </>
+                  )}
+                </>
+              )
+            }
+            controlWidth={200}
+            control={
+              how?.on ? (
+                <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => signOut(p)} aria-label={`Sign out of ${p.id === "openai" ? "ChatGPT" : "Claude"}`}>
+                  Sign out
+                </Button>
+              ) : waiting === p.id ? (
+                <Button size="sm" variant="ghost" onClick={() => setWaiting(null)}>
+                  Cancel
+                </Button>
+              ) : signs ? (
+                <Button size="sm" className="w-full" onClick={() => signIn(p)} disabled={waiting !== null || busy !== null}>
+                  {p.id === "openai" && <AppMark app={p} className="h-4 w-4 rounded-[4px]" />}
+                  {SIGN_IN[p.id]}
+                </Button>
+              ) : (
+                <Button size="sm" className="w-full" aria-expanded={keyFor === p.id} aria-label={`${p.key ? "Change the" : "Use a"} key for ${p.name}`} onClick={() => openKey(p)}>
+                  {p.key ? "Change the key" : "Use a key"}
+                </Button>
+              )
+            }
+            below={
+              <>
             {!how?.on && keyFor === p.id && (
               <form
-                className="appear mb-2 mt-2 pl-11"
+                className="appear pb-3 pl-11 text-xs"
                 onSubmit={(e) => {
                   e.preventDefault();
                   void run(p.id, async () => {
@@ -282,9 +298,8 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
                     aria-label={`${p.name} key`}
                     type="password"
                     autoFocus
-                    autoComplete="off"
-                    spellCheck={false}
-                    className={input}
+                    {...exact}
+                    className={fieldClass}
                     placeholder={p.key ? "Paste a new key" : "Paste a key"}
                     value={values[p.id] ?? ""}
                     onChange={(e) => setValues((v) => ({ ...v, [p.id]: e.target.value }))}
@@ -294,19 +309,17 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
                   </Button>
                 </div>
                 <div className="mt-1.5 flex gap-3">
-                  <button type="button" onClick={() => void openExternal(p.keys_url)} className={linkClass} aria-label={`Get a key from ${p.name}`}>
+                  <TextButton onClick={() => void openExternal(p.keys_url)} aria-label={`Get a key from ${p.name}`}>
                     Get a key
-                  </button>
+                  </TextButton>
                   {how?.account && !how.on && (
-                    <button type="button" disabled={waiting !== null || busy !== null} onClick={() => signIn(p, true)} className={linkClass}>
+                    <TextButton disabled={waiting !== null || busy !== null} onClick={() => signIn(p, true)}>
                       Use another account
-                    </button>
+                    </TextButton>
                   )}
                   {removable && (
-                    <button
-                      type="button"
+                    <TextButton
                       disabled={busy !== null}
-                      className={linkClass}
                       aria-label={`Remove the ${p.name} key`}
                       onClick={() =>
                         void run(p.id, async () => {
@@ -317,14 +330,16 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
                       }
                     >
                       Remove the key
-                    </button>
+                    </TextButton>
                   )}
                 </div>
               </form>
             )}
-            <p role="status" className="pl-11">{note?.id === p.id && note.text}</p>
-            <ErrorNote error={error?.id === p.id ? error.error : null} className="ml-11 mt-2" />
-          </div>
+                <p role="status" className="pl-11 text-xs text-subtle [&:not(:empty)]:pb-2">{note?.id === p.id && note.text}</p>
+                <ErrorNote error={error?.id === p.id ? error.error : null} className="mb-2 ml-11" />
+              </>
+            }
+          />
         );
       })}
       {claude && anthropic.signin?.command && (
@@ -339,7 +354,7 @@ export function AiAccess({ state, change, onTyped }: { state: AiState; change: C
           }}
         />
       )}
-    </div>
+    </ul>
   );
 }
 
@@ -357,7 +372,7 @@ function PlanWelcome({ logo, onClose }: { logo: string; onClose: () => void }) {
         aria-modal="true"
         aria-labelledby="plan-title"
         onKeyDown={(e) => e.key === "Escape" && onClose()}
-        className="fixed left-1/2 top-[22vh] z-50 flex w-[400px] max-w-[92vw] -translate-x-1/2 flex-col items-start gap-4 rounded-2xl bg-base-2 p-6 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
+        className="fixed left-1/2 top-24 z-50 flex w-[400px] max-w-[92vw] -translate-x-1/2 flex-col items-start gap-4 rounded-2xl bg-base-2 p-6 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
       >
         <AppMark app={{ name: "ChatGPT", logo }} className="h-12 w-12 rounded-xl" />
         <h2 id="plan-title" className="text-lg font-medium text-fg">
@@ -378,5 +393,5 @@ function PlanWelcome({ logo, onClose }: { logo: string; onClose: () => void }) {
 }
 
 export function AiLoading({ error, retry }: { error: Error | null; retry: () => void }) {
-  return error ? <ErrorNote error={error} action={{ label: "Try again", run: retry }} /> : <Spinner />;
+  return error ? <ErrorNote error={error} action={{ label: "Try again", run: retry }} /> : <Skeleton row="entity" count={5} mark label="Loading the AI companies" />;
 }

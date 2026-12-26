@@ -1,17 +1,22 @@
-import { Check, ChevronDown, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Bone, Button, CardTitle, Chip, ErrorNote, fieldClass, PageHeader, StatusDot } from "../components/ui";
+import { Columns, Page } from "../components/page";
+import { Skeleton } from "../components/rows";
+import { Button, Card, Chip, ErrorNote, fieldClass, IconButton, RefreshIcon, StatusDot } from "../components/ui";
 import UndoToast from "../components/UndoToast";
 import { api, isOffline, type Incident, type Monitor } from "../lib/api";
 import { say } from "../lib/say";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
 import { useKeys } from "../lib/keys";
-import { uptimeText, watchedBriefly } from "../lib/uptime";
+import { removedSites } from "../lib/removedSites";
+import { downFirst, notCheckedSince, statusNow, uptimeText, watchedBriefly } from "../lib/uptime";
 import { useAsync } from "../lib/useAsync";
 import { clock, cn, timeAgo } from "../lib/utils";
 import { UNDO_MS } from "../workspace/undo";
+import { exact } from "../lib/fields";
+import { latency, when } from "../lib/format";
 
 function duration(i: Incident): string {
   const mins = Math.max(1, i.minutes_down);
@@ -32,7 +37,7 @@ export default function Systems() {
   // Removed from view at once, and from the server when the time to undo is up.
   const [removed, setRemoved] = useState<Monitor | null>(null);
   const pending = useRef<{ id: number; timer: number } | null>(null);
-  const monitors = data?.monitors.filter((m) => m.id !== removed?.id);
+  const monitors = data?.monitors.filter((m) => m.id !== removed?.id && !removedSites.ids().includes(m.id));
   const none = data?.monitors.length === 0;
   const incidentId = params.get("incident");
 
@@ -68,21 +73,20 @@ export default function Systems() {
     if (!now) return;
     pending.current = null;
     window.clearTimeout(now.timer);
-    await api.deleteMonitor(now.id).catch(setActionError);
+    await removedSites.finish(now.id).catch(setActionError);
     await reload();
     setRemoved((m) => (m?.id === now.id ? null : m));
   }, [reload]);
+  useEffect(() => () => void finish(), [finish]); // left before the time to undo was up
   useEffect(() => {
-    const now = () => void finish(); // closed before the time to undo was up
-    window.addEventListener("pagehide", now);
-    return () => {
-      window.removeEventListener("pagehide", now);
-      now();
-    };
-  }, [finish]);
+    // The window closed on these, or the server was away.
+    const left = removedSites.ids().filter((id) => id !== pending.current?.id);
+    if (left.length) void Promise.allSettled(left.map(removedSites.finish)).then(() => reload());
+  }, [reload]);
 
   async function remove(m: Monitor) {
     await finish();
+    removedSites.add(m.id); // so it stays gone when the window closes before the time to undo is up
     setRemoved(m);
     pending.current = { id: m.id, timer: window.setTimeout(() => void finish(), UNDO_MS) };
   }
@@ -90,41 +94,28 @@ export default function Systems() {
   function putBack() {
     if (!pending.current) return;
     window.clearTimeout(pending.current.timer);
+    removedSites.keep(pending.current.id);
     pending.current = null;
     setRemoved(null);
   }
   useKeys({ z: putBack }, !chatOpen && !commandOpen);
 
-  return (
-    <div className="pb-16">
-      <PageHeader
-        title="Systems"
-        actions={
-          data &&
-          !none && (
-            <>
-              <Button onClick={() => setAdding((v) => !v)}>
-                <Plus className="h-4 w-4" /> Add website
-              </Button>
-              <Button onClick={checkNow} disabled={checking}>
-                <RefreshCw className={cn("h-4 w-4", checking && "animate-spin")} /> Check now
-              </Button>
-            </>
-          )
-        }
-      />
-      <div className="mx-8 space-y-6">
-        {(adding || none) && (
-          <div>
+  const down = monitors?.filter((m) => statusNow(m) === "down") ?? [];
+  const unseen = monitors?.map((m) => notCheckedSince(m)).find(Boolean); // nobody has looked for a while, so "All up" would be a guess
+  const last = data?.incidents.find((i) => i.resolved_at);
+  const state = monitors?.length ? (down.length ? `${down.map((m) => m.name).join(" and ")} ${down.length === 1 ? "is" : "are"} down` : unseen ? unseen : monitors.some((m) => m.status === "unknown") ? "Not checked yet" : monitors.length === 1 ? "Up" : "All up") : null;
+  const form = (
+    <>
             <form onSubmit={add} className="flex flex-wrap items-center gap-2">
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Name"
                 aria-label="Name"
-                className={cn(fieldClass, "w-48")}
+                className={cn(fieldClass, "w-40")}
               />
               <input
+                {...exact}
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 autoFocus
@@ -139,67 +130,93 @@ export default function Systems() {
             </form>
             <ErrorNote error={addError} className="mt-3" />
             {none && <p className="mt-3 text-xs text-subtle">Checked every minute. Outages show up in your brief.</p>}
-          </div>
-        )}
-
-        <ErrorNote
-          error={error && isOffline(error) ? "Your websites show up here when the server is back." : (error ?? actionError)}
-          action={error ? { label: "Try again", run: () => void reload() } : undefined}
-        />
-        {loading && !data && (
-          <div className="appear-late grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading">
-            {[0, 1].map((i) => (
-              <div key={i} className="space-y-3 rounded-2xl bg-base-2 p-6">
-                <Bone className="w-24" />
-                <Bone className="w-56" />
-                <Bone className="w-40" />
-              </div>
-            ))}
-          </div>
-        )}
-
-        {monitors && monitors.length > 0 && (
-          <ul className="grid gap-4 md:grid-cols-2">
-            {monitors.map((m) => (
-              <li key={m.id} className="group rounded-2xl bg-base-2 p-6">
-                <div className="flex items-start gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2.5 text-base font-medium text-fg">
-                      <StatusDot status={m.status} />
-                      <span className="truncate">{m.name}</span>
-                    </div>
-                    <div className="selectable mt-0.5 truncate text-sm text-subtle">{m.url}</div>
-                  </div>
-                  <button onClick={() => void remove(m)} title="Stop monitoring" aria-label={`Stop monitoring ${m.name}`} className="rounded-lg p-1.5 text-subtle opacity-0 transition-opacity duration-150 hover:bg-base-3 hover:text-bad focus-visible:opacity-100 group-hover:opacity-100">
+    </>
+  );
+  return (
+    <Page
+      title="Systems"
+      left={
+        state && (
+          <span className={cn("truncate text-sm font-medium", down.length ? "text-bad" : "text-fg")}>
+            {state}
+            {!down.length && last && <span className="font-normal text-subtle"> · last outage {when(last.started_at)}</span>}
+          </span>
+        )
+      }
+      actions={
+        data &&
+        !none && (
+          <>
+            <Button size="sm" variant="ghost" onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
+              <Plus className="h-4 w-4" /> Add website
+            </Button>
+            <Button size="sm" variant="ghost" onClick={checkNow} disabled={checking}>
+              <RefreshIcon busy={checking} /> Check now
+            </Button>
+          </>
+        )
+      }
+    >
+      <Columns
+        side={
+          <>
+            {!data && <Card title="Websites">{loading && <Skeleton row="figure" count={2} label="Loading your websites" />}</Card>}
+            {downFirst(monitors ?? []).map((m) => (
+              <Card
+                key={m.id}
+                className="group"
+                title={
+                  <span className="flex items-center gap-2.5">
+                    <StatusDot status={statusNow(m)} />
+                    <span title={m.name} className="truncate text-fg">
+                      {m.name}
+                    </span>
+                  </span>
+                }
+                action={
+                  <IconButton label={`Stop monitoring ${m.name}`} title="Stop monitoring" onClick={() => void remove(m)} className="opacity-0 hover:text-bad focus-visible:opacity-100 group-hover:opacity-100">
                     <Trash2 className="h-4 w-4" />
-                  </button>
+                  </IconButton>
+                }
+              >
+                <div title={m.url} className="selectable truncate text-xs text-subtle">
+                  {m.url}
                 </div>
                 {m.hours?.some((h) => h !== null) && <Day hours={m.hours} />}
-                <p className="tabular mt-3 text-sm text-muted">
-                  {[
+                <p className="tabular mt-3 text-xs text-muted">
+                  {notCheckedSince(m) ?? [
                     m.status === "up" ? "Up" : m.status === "down" ? "Down" : "Not checked yet",
                     uptimeText(m),
-                    m.latency_ms !== null && `${m.latency_ms} ms`,
+                    m.latency_ms !== null && latency(m.latency_ms),
                     m.last_checked_at && `checked ${timeAgo(m.last_checked_at)}`,
                   ]
                     .filter(Boolean)
-                    .join("  ·  ")}
+                    .join(" · ")}
                 </p>
-              </li>
+              </Card>
             ))}
-          </ul>
-        )}
-        {monitors?.some(watchedBriefly) && <p className="text-xs text-subtle">FundaOS can only check while it's open.</p>}
-
-        {data && (
-          <div>
-            <div className="mb-3 mt-8">
-              <CardTitle>Incidents, last 7 days</CardTitle>
-            </div>
-            {data.incidents.length === 0 && (
-              <div className="text-sm text-subtle">No incidents.</div>
+            {monitors?.some(watchedBriefly) && <p className="px-6 text-xs text-subtle">FundaOS can only check while it's open.</p>}
+            {none && (
+              <Card title="What you get">
+                <p className="text-sm text-subtle">Whether each site is up, how fast it answers, and every outage of the last 7 days.</p>
+              </Card>
             )}
-            <div className={cn(data.incidents.length > 0 && "rounded-2xl bg-base-2 p-3")}>
+          </>
+        }
+      >
+        {(adding || none) && <Card title="Watch a website">{form}</Card>}
+        {(!none || actionError || incidentId || data!.incidents.length > 0) && (
+          <Card title="Incidents, last 7 days">
+            <ErrorNote
+              error={error && isOffline(error) ? "Your websites show up here when the server is back." : (error ?? actionError)}
+              action={error ? { label: "Try again", run: () => void reload() } : undefined}
+              className="mb-3"
+            />
+            {loading && !data && <Skeleton row="entity" count={2} label="Loading incidents" />}
+            {data?.incidents.length === 0 && <p className="text-sm text-subtle">{none ? "Nothing is being watched yet." : "No incidents."}</p>}
+            {data && incidentId && !data.incidents.some((i) => String(i.id) === incidentId) && <p role="status" className="my-2 text-sm text-muted">That incident is older than 7 days, or its website isn't watched any more.</p>}
+            {data && (
+              <div className="-mx-3">
               {data.incidents.map((i) => {
                 const open = incidentId === String(i.id);
                 return (
@@ -207,17 +224,18 @@ export default function Systems() {
                     <button
                       onClick={() => setParams(open ? {} : { incident: String(i.id) })}
                       aria-expanded={open}
-                      className="flex w-full items-center gap-4 rounded-xl px-3 py-3 text-left transition-colors duration-150 hover:bg-base-3"
+                      data-row-press=""
+                      className="press-fill row-hover flex min-h-[52px] w-full items-center gap-4 rounded-[10px] px-3 py-1.5 text-left transition-colors"
                     >
                       {i.resolved_at ? <Check aria-label="Recovered" className="h-4 w-4 shrink-0 text-subtle" /> : <StatusDot status="down" />}
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-medium text-fg">
                           {i.monitor} {i.resolved_at ? "was down" : "is down"} · {duration(i)}
                         </div>
-                        {!open && <div className="truncate text-xs text-subtle">{i.summary || i.cause}</div>}
+                        {!open && <div title={i.summary || i.cause || undefined} className="truncate text-xs text-subtle">{i.summary || i.cause}</div>}
                       </div>
                       <div className="shrink-0 text-xs text-subtle">
-                        {new Date(i.started_at).toLocaleDateString([], { weekday: "short" })} {clock(i.started_at)}
+                        {when(i.started_at)}
                       </div>
                       <ChevronDown aria-hidden className={cn("h-4 w-4 shrink-0 text-subtle transition-transform duration-150", open && "rotate-180")} />
                     </button>
@@ -225,12 +243,13 @@ export default function Systems() {
                   </div>
                 );
               })}
-            </div>
-          </div>
+              </div>
+            )}
+          </Card>
         )}
-      </div>
+      </Columns>
       <UndoToast label={removed && `Stopped monitoring ${removed.name}`} onUndo={putBack} />
-    </div>
+    </Page>
   );
 }
 
@@ -240,7 +259,7 @@ function Day({ hours }: { hours: (number | null)[] }) {
   const label = (n: number) => clock(new Date(start + n * 3_600_000).toISOString());
   const bad = hours.filter((h) => h).length;
   return (
-    <div role="img" aria-label={`Last 24 hours: ${bad ? `down during ${bad} of them` : "no outage seen"}`} className="mt-5 flex h-7 items-end gap-[3px]">
+    <div role="img" aria-label={`Last 24 hours: ${bad ? `down during ${bad} of them` : "no outage seen"}`} className="mt-4 flex h-7 items-end gap-[3px]">
       {hours.map((h, n) => (
         <span key={n} title={`From ${label(n)}: ${h === null ? "not watched" : h ? `down ${h} min` : "up"}`} className="flex h-full flex-1 items-end">
           <span className={cn("flex w-full items-end overflow-hidden rounded-[3px]", h === null ? "h-1 bg-base-4" : "h-full bg-[rgb(var(--good)/0.45)]")}>
@@ -299,23 +318,20 @@ function IncidentDetail({ id, onClose, onExplained }: { id: number; onClose: () 
   }
 
   return (
-    <div className="pb-5 pl-11 pr-3 pt-1">
+    <div className="pb-4 pl-11 pr-3 pt-1">
       <ErrorNote error={error} action={{ label: "Try again", run: () => void reload() }} />
       {!data ? error ? null : (
-        <div className="space-y-2" aria-busy="true">
-          <div className="h-3 w-2/3 animate-pulse rounded bg-base-3" />
-          <div className="h-3 w-1/2 animate-pulse rounded bg-base-3" />
-        </div>
+        <Skeleton row="line" count={2} label="Loading what happened" />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2 text-xs text-subtle">
-            Started {new Date(data.started_at).toLocaleString()} · {duration(data)}
+            Started {when(data.started_at)} · {duration(data)}
             {data.resolved_at ? <Chip tone="good">Recovered</Chip> : <Chip tone="bad">Ongoing</Chip>}
           </div>
           <div className="mt-3 flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-semibold text-fg">What happened</h3>
-              <p className="selectable mt-1 max-w-[60ch] text-sm leading-relaxed text-muted">{data.summary || "No explanation yet."}</p>
+              <h3 className="text-sm font-medium text-fg">What happened</h3>
+              <p className="selectable mt-1 max-w-[640px] text-sm leading-relaxed text-muted">{data.summary || "No explanation yet."}</p>
               {before && (
                 <p role="status" className="mt-2 text-xs text-subtle">
                   New explanation.{" "}
@@ -333,13 +349,13 @@ function IncidentDetail({ id, onClose, onExplained }: { id: number; onClose: () 
               </Button>
             )}
           </div>
-          <h3 className="mb-2 mt-5 text-sm font-semibold text-fg">Check log</h3>
+          <h3 className="mb-2 mt-5 text-sm font-medium text-fg">Check log</h3>
           <div className="selectable overflow-hidden rounded-xl bg-base font-mono text-xs">
             {(data.log ?? []).map((l, idx) => (
               <div key={idx} className={cn("flex gap-3 px-3.5 py-1.5", !l.ok && "text-bad")}>
                 <span className="shrink-0 text-subtle">{clock(l.at)}</span>
                 <span className="w-10 shrink-0">{l.status ?? "ERR"}</span>
-                <span className="w-16 shrink-0 text-right text-subtle">{l.latency_ms ?? "—"}ms</span>
+                <span className="w-20 shrink-0 whitespace-nowrap text-right text-subtle">{l.latency_ms == null ? "—" : latency(l.latency_ms)}</span>
                 <span className="min-w-0 flex-1 truncate">{l.error ?? "ok"}</span>
               </div>
             ))}

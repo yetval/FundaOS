@@ -1,9 +1,12 @@
-import { ChevronRight, RefreshCw, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { sayItIsFixed } from "../../components/inbox/FixedCheck";
 import FixButton from "../../components/inbox/FixButton";
-import { Bone, Button, ErrorNote } from "../../components/ui";
+import { DecisionRow, LineRow, Skeleton } from "../../components/rows";
+import { Bone, Button, ErrorNote, IconButton, RefreshIcon } from "../../components/ui";
 import { api, isOffline, type BriefItem } from "../../lib/api";
+import { ranked } from "../../lib/facts";
 import { useKnown } from "../../lib/known";
 import { type Decision, type Fact, factsFor, headline, looksLikeBug, people, planDay } from "../../lib/day";
 import { useInbox, warmEmail } from "../../lib/inbox";
@@ -13,7 +16,8 @@ import { firstName, nameOf, promisedRows, waitingLine, type PromisedRow } from "
 import { useOutgoing } from "../../lib/sending";
 import { settingsLink, type SettingsPart } from "../../lib/settings";
 import { useAsync } from "../../lib/useAsync";
-import { clock, cn } from "../../lib/utils";
+import { clock } from "../../lib/utils";
+import { askFixed } from "../askFixed";
 import { useFixesSeen, watchFixes } from "../fixes";
 import { useOnBoard } from "../onBoard";
 
@@ -35,40 +39,18 @@ function inWords(f: Fact): string {
   return f.kind === "runway" ? `${f.value} of runway` : f.value;
 }
 
-type Line = { title: string; onOpen?: () => void; onHover?: () => void; about: string[]; /** Where it stands, a little brighter than the facts around it. */ stage?: string; more?: string; children?: React.ReactNode };
-
-function RowLine({ title, onOpen, onHover, about, stage, more, children }: Line) {
-  const Text = onOpen ? "button" : "div";
-  return (
-    <li className="group/row flex flex-wrap items-center gap-x-5 gap-y-2.5 rounded-xl px-3 py-3.5 transition-colors duration-150 row-hover">
-      <Text onClick={onOpen} onMouseEnter={onHover} className="min-w-56 flex-1 rounded-md text-left">
-        <span className="block truncate text-base font-medium text-fg">{title}</span>
-        {/* One line high: a fact that doesn't fit wraps out of sight whole. All of them are in the title and in the email. */}
-        <span className="tabular mt-0.5 flex h-5 flex-wrap gap-x-4 overflow-hidden text-sm leading-5 text-subtle" title={more}>
-          {about.map((fact) => (
-            <span key={fact} className={cn("max-w-full truncate", fact === stage && "text-muted")}>
-              {fact}
-            </span>
-          ))}
-        </span>
-      </Text>
-      {children && <span className="flex shrink-0 gap-1.5">{children}</span>}
-    </li>
-  );
-}
-
 const inFull = (from: string, facts: Fact[]) => [from, ...facts.map((f) => `${f.value}: ${f.note}`)].filter(Boolean).join("\n");
 
 function Row({ d, first }: { d: Decision; first: boolean }) {
   const navigate = useNavigate();
   const go = target(d.item);
-  // The facts other tools hold about this person, in one quiet line.
-  const about = (d.email ? [d.from, ...d.facts.map(inWords)] : [d.detail]).filter(Boolean);
+  // The facts other tools hold about this person. A teammate who is on it comes right after the name.
+  const about = (d.email ? [d.from, ...ranked(d.facts).map(inWords)] : [d.detail]).filter(Boolean);
   return (
-    <RowLine title={d.title} about={about} more={inFull(d.from, d.facts)} onOpen={go ? () => navigate(go.to) : undefined} onHover={() => d.email && warmEmail(d.email.id)}>
+    <DecisionRow title={d.title} facts={about} more={inFull(d.from, d.facts)} onOpen={go ? () => navigate(go.to) : undefined} onHover={() => d.email && warmEmail(d.email.id)}>
       {d.email && looksLikeBug(d.email) && <FixButton email={d.email} />}
-      {go && <Button variant={first ? "primary" : "secondary"} onClick={() => navigate(d.email ? `${go.to}&reply=1` : go.to)}>{d.email ? "Reply" : go.label}</Button>}
-    </RowLine>
+      {go && <Button size="sm" variant={first ? "primary" : "secondary"} onClick={() => navigate(d.email ? `${go.to}&reply=1` : go.to)}>{d.email ? "Reply" : go.label}</Button>}
+    </DecisionRow>
   );
 }
 
@@ -78,37 +60,44 @@ function PromiseRow({ row, facts, first }: { row: PromisedRow; facts: Fact[]; fi
   const { promise, email, stage } = row;
   const to = `/inbox?id=${encodeURIComponent(email.id)}`;
   useToldOnce(promise?.told_at ? promise.id : null);
-  const button = { variant: first ? "primary" : "secondary" } as const;
+  const button = { size: "sm", variant: first ? "primary" : "secondary" } as const;
+  /** Asked beside the email, when more than this fix happened in the repo. */
+  async function askThen() {
+    const from = promise!.fix_email_id ?? email.id;
+    if (await sayItIsFixed(from, promise!)) return;
+    askFixed({ emailId: from, then: "stay" });
+    navigate(to);
+  }
   // A related pull request that was merged before says nothing about this fix, and next to "Shipped?" it would.
   const pr = promise?.pr;
   const said = facts.filter((f) => f.kind !== "code" || (!pr && !/ merged$/.test(f.value)));
   return (
-    <RowLine
+    <DecisionRow
       title={email.subject || nameOf(email)}
-      about={[nameOf(email), stage.words, ...said.map(inWords)]}
+      facts={[nameOf(email), stage.words, ...ranked(said).map(inWords)]}
       stage={stage.words}
       more={inFull(`${nameOf(email)}\n${stage.words}${pr ? `: ${pr.title}` : ""}`, said)}
       onOpen={() => navigate(to)}
       onHover={() => warmEmail(email.id)}
+      shy={
+        promise && stage.step && (
+          <IconButton label={`Drop ${nameOf(email)}`} title="Drop" onClick={() => void drop(promise, email)} className="hover:bg-base-4">
+            <X className="h-4 w-4" />
+          </IconButton>
+        )
+      }
     >
       {promise && stage.step && (
         <>
-          <button
-            onClick={() => void drop(promise, email)}
-            aria-label={`Drop ${nameOf(email)}`}
-            title="Drop"
-            className="rounded-lg p-1.5 text-subtle opacity-0 transition-opacity duration-150 hover:bg-base-4 hover:text-fg focus-visible:opacity-100 group-hover/row:opacity-100"
-          >
-            <X className="h-4 w-4" />
-          </button>
           {stage.step === "fix" && <FixButton email={email} />}
           {stage.step === "open" && <Button {...button} onClick={() => navigate(to)}>Open</Button>}
           {stage.step === "reply" && <Button {...button} onClick={() => navigate(`${to}&reply=1`)}>Reply</Button>}
+          {stage.step === "fixed" && <Button {...button} onClick={() => void askThen()}>Is it fixed?</Button>}
           {stage.step === "shipped" && <Button {...button} onClick={() => void markShipped(promise)}>Shipped?</Button>}
           {stage.step === "tell" && <Button {...button} onClick={() => (dismissDecision(promise), navigate(`${to}&reply=1`))}>Tell {firstName(email)}</Button>}
         </>
       )}
-    </RowLine>
+    </DecisionRow>
   );
 }
 
@@ -205,63 +194,63 @@ export function BriefPanel() {
   const mine = new Set(promises?.flatMap((p) => p.email_ids));
   const replies = people(emails?.filter((e) => e.lane === "reply" && !mine.has(e.id)) ?? []).length;
   const left = promised.filter((r) => !r.promise?.told_at);
-  const line = left.length ? waitingLine(left.map((r) => ({ email: r.email, shipped_at: r.promise?.shipped_at ?? null }))) : null;
+  const line = left.length ? waitingLine(left.map((r) => ({ email: r.email, shipped_at: r.promise?.shipped_at ?? null, send: r.promise?.send }))) : null;
   const top = !day || !today ? null : noPromises && !promises && !open ? today.headline.replace(/\.$/, "") : headline(open, written, today, replies, line);
 
   return (
-    <div className="h-full overflow-y-auto px-3 pb-4">
-      <div className="flex items-start justify-between gap-3 px-3 pb-3">
+    <div className="h-full overflow-y-auto px-6 pb-5">
+      <div className="flex items-start justify-between gap-3 pb-3">
         <h3 aria-live="polite" className="text-2xl font-medium tracking-[-0.025em] text-fg">
           {top && (open > 0 || !waiting) ? top : waiting ? "Putting your day together" : offline ? "Back when the server is" : "No brief yet today"}
         </h3>
         {today && (
-          <button
+          <IconButton
+            label="Write the brief again"
+            title={`Written at ${clock(today.created_at)}. Write it again`}
             onClick={refresh}
             disabled={refreshing}
-            title={`Written at ${clock(today.created_at)}. Write it again`}
-            aria-label="Write the brief again"
-            className="rounded-lg p-1.5 text-subtle opacity-0 transition-opacity duration-150 hover:bg-base-3 hover:text-fg focus-visible:opacity-100 group-hover/panel:opacity-100"
+            className="-mr-1.5 mt-0.5 opacity-0 focus-visible:opacity-100 group-hover/panel:opacity-100"
           >
-            <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
-          </button>
+            <RefreshIcon busy={refreshing} />
+          </IconButton>
         )}
       </div>
-      <ErrorNote error={error || (offline ? null : brief.error)} className="mx-3 mb-3" />
-      {today?.written_by === "ai_failed" && <p className="px-3 pb-2 text-sm text-subtle">Fixed wording, because the AI didn't answer.</p>}
+      <ErrorNote error={error || (offline ? null : brief.error)} className="mb-3" />
+      {today?.written_by === "ai_failed" && <p className="pb-2 text-xs text-subtle">Fixed wording, because the AI didn't answer.</p>}
       {waiting && !today && (
-        <div className="appear-late space-y-6 px-3 pt-2" aria-busy="true" aria-label="Loading">
-          {[52, 64].map((w) => (
-            <div key={w} className="space-y-2.5">
-              <Bone style={{ width: `${w}%` }} />
-              <Bone className="h-2.5" style={{ width: `${w - 20}%` }} />
-            </div>
-          ))}
-        </div>
+        <>
+          <Skeleton row="decision" count={2} />
+          <div aria-hidden className="appear-late mt-4">
+            {[[48, 40], [60, 28], [42, 56]].map(([label, detail]) => (
+              <div key={label} className="grid h-8 grid-cols-[minmax(0,208px)_minmax(0,1fr)] items-center">
+                <Bone className="h-2.5" style={{ width: `${label}%` }} />
+                <Bone className="h-2.5" style={{ width: `${detail}%` }} />
+              </div>
+            ))}
+          </div>
+        </>
       )}
       {!today && !waiting && !offline && (
-        <div className="px-3">
-          <Button onClick={refresh}>Write today's brief</Button>
-        </div>
+        <Button onClick={refresh}>Write today's brief</Button>
       )}
-      {day && (
-        <ul>
+      {day && (day.decisions.length > 0 || promised.length > 0) && (
+        <ul className="mb-4">
           {day.decisions.map((d, i) => (
             <Row key={d.key} d={d} first={i === 0} />
           ))}
           {promised.map((r, i) => (
             <PromiseRow key={r.key} row={r} facts={factsFor(r.email, known)} first={i === 0 && day.decisions.length === 0} />
           ))}
+        </ul>
+      )}
+      {day && (
+        <ul>
           {[...day.rest.filter((item) => !(listed && item.kind === "meeting")), ...(day.since ? [day.since] : [])].map((item, i) => {
             const go = target(item);
-            const Line = go ? "button" : "div";
             return (
-              <li key={`rest-${i}`}>
-                <Line onClick={go ? () => navigate(go.to) : undefined} title={item.detail} className={cn("flex w-full min-w-0 items-baseline gap-2.5 rounded-xl px-3 py-1.5 text-left text-sm transition-colors duration-150", go && "hover:bg-base-3")}>
-                  <span className="w-[34%] max-w-56 shrink-0 truncate text-muted">{item.title}</span>
-                  <span className="min-w-0 truncate text-subtle">{item.detail}</span>
-                  {go && <ChevronRight aria-hidden className="-ml-1.5 h-3.5 w-3.5 shrink-0 self-center text-subtle" />}
-                </Line>
-              </li>
+              <LineRow key={`rest-${i}`} label={item.title} title={item.detail} onOpen={go ? () => navigate(go.to) : undefined}>
+                {item.detail}
+              </LineRow>
             );
           })}
         </ul>

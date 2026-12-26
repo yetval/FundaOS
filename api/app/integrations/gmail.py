@@ -4,9 +4,10 @@ import asyncio
 import base64
 import hashlib
 import html
+import logging
 import re
-from collections.abc import Collection
-from contextlib import suppress
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage
@@ -17,9 +18,10 @@ from typing import Any
 import httpx
 
 from ..config import get_settings
-from .client import ProviderClient, ProviderError, Rejected, client_or_pasted, get_client, unreachable
+from .client import MayHaveGone, NotConnected, ProviderClient, ProviderError, Rejected, client_or_pasted, get_client, unreachable
 
 API = "/gmail/v1/users/me"
+log = logging.getLogger("uvicorn.error")
 
 
 @dataclass
@@ -36,6 +38,7 @@ class RawEmail:
     received_at: datetime | None
     labels: list[str]
     reply_to: str | None = None  # only when it isn't the sender
+    cc: str | None = None
 
 
 def decode_text(data: bytes, *charsets: str | None) -> str:
@@ -146,6 +149,14 @@ def reply_address(header: str | None, sender: str) -> str | None:
     return found[0] if len(found) == 1 and len(found[0]) <= 320 and found[0].lower() != sender.lower() else None
 
 
+def mailbox(address: str | None) -> str:
+    """An address the way Gmail tells mailboxes apart, so a.da+x@googlemail.com is ada@gmail.com. Only for comparing."""
+    name, _, domain = (address or "").strip().lower().rpartition("@")
+    if domain not in ("gmail.com", "googlemail.com"):
+        return f"{name}@{domain}" if name else ""
+    return f"{name.partition('+')[0].replace('.', '')}@gmail.com"
+
+
 def parse_message(msg: dict[str, Any]) -> RawEmail:
     payload = msg.get("payload") or {}
     headers = {h["name"].lower(): h["value"] for h in payload.get("headers", [])}
@@ -172,6 +183,7 @@ def parse_message(msg: dict[str, Any]) -> RawEmail:
         received_at=received,
         labels=msg.get("labelIds") or [],
         reply_to=reply_address(headers.get("reply-to"), addr),
+        cc=headers.get("cc"),
     )
 
 
@@ -183,6 +195,15 @@ async def my_address(user_id: str) -> str | None:
 
 BATCH = 40
 LISTED = 500  # as many as Gmail lists at once
+MOST_LISTED = 2000  # after a long break. Mail before these is left out, and the app says so
+
+
+class Batch(list[RawEmail]):
+    """Some of the new mail, and what is known about the rest of it."""
+
+    seen: frozenset[str] = frozenset()  # looked at, whether or not it is in here
+    left: int = 0  # new, and for the next call
+    capped: bool = False  # there was more than MOST_LISTED
 
 
 async def list_recent(user_id: str, days: int = 7, limit: int = BATCH, known: Collection[str] = ()) -> list[RawEmail]:
@@ -226,12 +247,44 @@ async def search(user_id: str, query: str, limit: int = 60) -> list[RawEmail]:
     return await _find(client, query, limit)
 
 
-async def _find(client: ProviderClient, query: str, limit: int, known: Collection[str] = ()) -> list[RawEmail]:
-    listing = await client.get(f"{API}/messages", params={"q": query, "maxResults": LISTED if known else limit})
-    out: list[RawEmail] = []
-    for item in [m for m in (listing or {}).get("messages", []) if not is_known(m["id"], known)][:limit]:
+async def fetch(user_id: str, email_id: str) -> RawEmail | None:
+    """One email by its id, wherever in the account it is. None when it was deleted."""
+    if get_settings().demo_mode:
+        from .demo import demo_investor_mail
+
+        return next((m for m in demo_investor_mail(user_id) if m.id == email_id), None)
+    client = await client_or_pasted(user_id, "gmail")
+    if client is None:
+        from . import gmail_imap
+
+        return await gmail_imap.fetch(gmail_imap.saved_account(), email_id.removeprefix("imap-"))
+    try:
+        return parse_message(await client.get(f"{API}/messages/{email_id.removeprefix('imap-')}", params={"format": "full"}))
+    except ProviderError as exc:
+        if _status(exc) in (400, 404):  # deleted, or never Gmail's
+            return None
+        raise
+
+
+async def _find(client: ProviderClient, query: str, limit: int, known: Collection[str] = ()) -> Batch:
+    ids: list[str] = []
+    page: str | None = None
+    out = Batch()
+    while True:
+        params = {"q": query, "maxResults": LISTED if known else limit} | ({"pageToken": page} if page else {})
+        listing = await client.get(f"{API}/messages", params=params) or {}
+        ids += [m["id"] for m in listing.get("messages", [])]
+        page = listing.get("nextPageToken")
+        if not page or not known or len(ids) >= MOST_LISTED:
+            break
+    out.capped = bool(page and known)
+    news = [i for i in ids if not is_known(i, known)]
+    # With nothing here yet only the first ones were listed, so there can be more.
+    out.left = max(0, len(news) - limit) or int(bool(page) and not known)
+    out.seen = frozenset(news[:limit])
+    for id in news[:limit]:
         try:
-            msg = await client.get(f"{API}/messages/{item['id']}", params={"format": "full"})
+            msg = await client.get(f"{API}/messages/{id}", params={"format": "full"})
         except ProviderError as exc:
             if _status(exc) == 404:  # deleted a moment ago
                 continue
@@ -322,7 +375,7 @@ async def _send_api(client: ProviderClient, msg: EmailMessage, to: list[str], th
             with suppress(ProviderError, httpx.HTTPError):
                 if await _in_sent(client, mark, thread_id):
                     return {"id": mark}
-        raise ProviderError(gmail_imap.UNKNOWN)
+        raise MayHaveGone(gmail_imap.UNKNOWN)
 
 
 async def _send_pasted(user_id: str, msg: EmailMessage, to: list[str]) -> dict[str, Any]:
@@ -333,6 +386,20 @@ async def _send_pasted(user_id: str, msg: EmailMessage, to: list[str]) -> dict[s
     async with SessionLocal() as db:
         user = await db.get(User, user_id)
     return await gmail_imap.send(gmail_imap.saved_account(), (user and user.name) or "", msg, to)
+
+
+@contextmanager
+def _nothing_sent_yet() -> Iterator[None]:
+    """An error nobody planned for, before Gmail was given anything, is a no. Later on it would mean that nobody knows."""
+    try:
+        yield
+    except (ProviderError, NotConnected):
+        raise
+    except httpx.HTTPError:
+        raise unreachable("Gmail") from None
+    except Exception as exc:
+        log.exception("an email couldn't be put together")
+        raise ProviderError("Not sent. FundaOS couldn't put this email together. Look for unusual characters in the text or the address.") from exc
 
 
 async def send_reply(
@@ -346,15 +413,16 @@ async def send_reply(
 ) -> dict[str, Any]:
     if get_settings().demo_mode:
         return {"id": "demo-sent", "demo": True}
-    msg = EmailMessage()
-    msg["To"] = to
-    subj = _one_line(subject)
-    msg["Subject"] = subj if subj.lower().startswith("re:") else f"Re: {subj}".strip()
-    if in_reply_to := _one_line(in_reply_to):
-        msg["In-Reply-To"] = in_reply_to
-        msg["References"] = in_reply_to
-    msg.set_content(body)
-    client = await client_or_pasted(user_id, "gmail")
+    with _nothing_sent_yet():
+        msg = EmailMessage()
+        msg["To"] = to
+        subj = _one_line(subject)
+        msg["Subject"] = subj if subj.lower().startswith("re:") else f"Re: {subj}".strip()
+        if in_reply_to := _one_line(in_reply_to):
+            msg["In-Reply-To"] = in_reply_to
+            msg["References"] = in_reply_to
+        msg.set_content(body)
+        client = await client_or_pasted(user_id, "gmail")
     if client is None:
         return await _send_pasted(user_id, msg, [to])
     return await _send_api(client, msg, [to], thread_id)
@@ -363,21 +431,20 @@ async def send_reply(
 async def send_new(user_id: str, *, to: list[str], subject: str, body: str) -> dict[str, Any]:
     if get_settings().demo_mode:
         return {"id": "demo-sent", "demo": True}
-    client = await client_or_pasted(user_id, "gmail")
-    msg = EmailMessage()
-    msg["Subject"] = _one_line(subject)
-    msg.set_content(body)
+    with _nothing_sent_yet():
+        client = await client_or_pasted(user_id, "gmail")
+        msg = EmailMessage()
+        msg["Subject"] = _one_line(subject)
+        msg.set_content(body)
+        if client is not None:
+            # Investors go in Bcc so they don't see each other's addresses.
+            me = await my_address(user_id)
+            if not me:
+                raise ProviderError("Not sent. Gmail didn't say which address this account has.")
+            msg["To"] = me
+            msg["Bcc"] = ", ".join(to)
     if client is None:
         return await _send_pasted(user_id, msg, to)
-    # Investors go in Bcc so they don't see each other's addresses.
-    try:
-        me = await my_address(user_id)
-    except httpx.HTTPError:
-        raise unreachable("Gmail") from None
-    if not me:
-        raise ProviderError("Not sent. Gmail didn't say which address this account has.")
-    msg["To"] = me
-    msg["Bcc"] = ", ".join(to)
     return await _send_api(client, msg, to, None)
 
 

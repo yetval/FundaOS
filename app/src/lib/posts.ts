@@ -21,10 +21,18 @@ export interface Draft {
   error?: string | null;
 }
 
+export type When = "now" | "queue" | "at";
+
 export interface Desk {
   note: string;
   picked: string[];
   drafts: Draft[];
+  /** When the posts go out, and the time for "at", in the founder's own clock. Kept, so what was planned never goes out right away. */
+  when: When;
+  at: string;
+  /** A picture for all of them. Too big to write down, so after a restart only its name is left, in `lostPicture`. */
+  picture: { name: string; url: string } | null;
+  lostPicture: string | null;
 }
 
 type Disk = Pick<Storage, "getItem" | "setItem">;
@@ -38,8 +46,17 @@ function whyNot(e: Error & { code?: string }): string {
   return e.message;
 }
 
+/** Why nothing goes out yet, whatever is in the posts. Null when they can go. */
+export function heldBack({ when, at, lostPicture }: Pick<Desk, "when" | "at" | "lostPicture">, now = Date.now()): string | null {
+  if (lostPicture) return `“${lostPicture}” wasn't kept when FundaOS closed. Add it again, or post without it.`;
+  if (when !== "at") return null;
+  const time = Date.parse(at);
+  // The server wants a minute, so a post can't be late before it gets there.
+  return Number.isNaN(time) ? "Pick a date and a time." : time < now + 60_000 ? "That time has passed. Pick a later one." : null;
+}
+
 export function createDesk(key: string, disk: Disk) {
-  const start: Desk = { note: "", picked: ["instagram", "linkedin", "x"], drafts: [] };
+  const start: Desk = { note: "", picked: ["instagram", "linkedin", "x"], drafts: [], when: "now", at: "", picture: null, lostPicture: null };
   let desk = start;
   try {
     desk = { ...start, ...(JSON.parse(disk.getItem(key) ?? "{}") as Partial<Desk>) };
@@ -54,7 +71,8 @@ export function createDesk(key: string, disk: Disk) {
   function change(patch: Partial<Desk>) {
     desk = { ...desk, ...patch };
     try {
-      disk.setItem(key, JSON.stringify(desk));
+      const { picture, ...rest } = desk;
+      disk.setItem(key, JSON.stringify({ ...rest, lostPicture: picture?.name ?? desk.lostPicture }));
     } catch {
       // A full disk only means it won't be there after a restart.
     }
@@ -72,6 +90,15 @@ export function createDesk(key: string, disk: Disk) {
     },
     change,
     edit,
+
+    /** The picture for these posts, or null to go on without one. */
+    setPicture: (picture: Desk["picture"]) => change({ picture, lostPicture: null }),
+
+    /** An empty desk for the next note. */
+    clear() {
+      replaced = null;
+      change({ note: "", drafts: [], when: "now", at: "", picture: null, lostPicture: null });
+    },
 
     /** New posts in place of the ones there, which can still be brought back. */
     write(drafts: Draft[]) {
@@ -94,7 +121,7 @@ export function createDesk(key: string, disk: Disk) {
       let results: PostResult[] = [];
       let lost: string | null = null;
       try {
-        results = (await send()).results;
+        results = (await send()).results ?? [];
       } catch (e) {
         lost = whyNot(e as Error);
       }

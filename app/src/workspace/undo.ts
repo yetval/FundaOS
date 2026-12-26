@@ -1,5 +1,6 @@
 import type { WorkspacePanel } from "../lib/api";
 import type { Boards } from "./boards.ts";
+import * as steps from "./steps.ts";
 
 /*
  * What was just removed, and how to put it back. It lives outside React, so it is still there
@@ -61,6 +62,7 @@ export function withdraw(id: number | undefined): WorkspacePanel[] {
 
 /** Lets go of everything at once, for when other boards open and there is nothing to put it back on. */
 export function endAll() {
+  steps.clear();
   const gone = removals;
   set([]);
   gone.forEach((r) => r.onGone?.(r.panels));

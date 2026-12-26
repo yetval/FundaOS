@@ -1,9 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { api, type InvestorUpdate } from "./api";
-import { signedInAs } from "./auth";
 import * as cache from "./cache";
 import { dismiss, notify } from "./notices";
-import { serverName } from "./server";
+import { place } from "./place";
 import { createDrafts } from "./updateDrafts";
 import { parseEmails } from "./utils";
 
@@ -16,12 +15,22 @@ export function putUpdate(row: InvestorUpdate) {
   cache.put<Saved>("updates", { updates: list.some((u) => u.id === row.id) ? list.map((u) => (u.id === row.id ? row : u)) : [row, ...list] });
 }
 
+/** Takes a deleted draft off the list, with what was typed in it. */
+export function dropUpdate(id: number) {
+  drafts.drop(id);
+  const list = cache.peek<Saved>("updates")?.updates;
+  if (list) cache.put<Saved>("updates", { updates: list.filter((u) => u.id !== id) });
+}
+
 export const drafts = createDrafts({
-  patch: (id, { subject, body, to }) => api.patchUpdate(id, { subject, body, recipients: parseEmails(to).valid }),
-  send: (id) => api.sendUpdate(id),
+  patch: (id, { subject, body, to }, was) =>
+    api.patchUpdate(id, { subject, body, ...(to !== undefined && { recipients: parseEmails(to).valid }), ...(body !== undefined && was !== null && { body_was: was }) }),
+  send: (id, again) => api.sendUpdate(id, again),
+  wentOut: (id) => api.updateWentOut(id),
   onRow: putUpdate,
-  refresh: () => void cache.load("updates", () => api.updates(), true).catch(() => undefined),
-  place: () => `${serverName()}:${signedInAs()}`,
+  refresh: () => cache.load("updates", () => api.updates(), true).catch(() => false),
+  row: (id) => cache.peek<Saved>("updates")?.updates.find((u) => u.id === id),
+  place,
   tell: (key, notice) => (notice ? notify({ key, ...notice, action: { label: "Open it", to: "/updates" } }) : dismiss(key)),
 });
 

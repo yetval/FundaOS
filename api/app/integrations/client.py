@@ -36,6 +36,10 @@ class ProviderError(RuntimeError):
     pass
 
 
+class MayHaveGone(ProviderError):
+    """An email was handed over, and nobody can say whether it went out."""
+
+
 class Unreachable(ProviderError):
     """No answer from the provider, so nothing is known about the key."""
 

@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { api, type AppInfo, type KeyResult } from "../lib/api";
 import * as cache from "../lib/cache";
 import { afterCheck } from "../lib/keyCheck";
+import { recall, useKeptState } from "../lib/kept";
 import { saveKeys, type ServerKey } from "../lib/server";
 import { cn, openExternal } from "../lib/utils";
 import { AppMark } from "./AppPicker";
 import { Button, ErrorNote, fieldClass } from "./ui";
 import UnlinkMail from "./UnlinkMail";
+import { exact } from "../lib/fields";
 
 const input = fieldClass;
 
@@ -51,9 +53,13 @@ export const KEY_APPS: Record<string, ServerKey[]> = {
   github: ["GITHUB_TOKEN"],
 };
 
+const KEYS_TYPED = "settings:keys";
+/** Whether a key for this app was typed and not saved yet, also before the founder looked at another screen. */
+export const keyTyped = (id: string) => (KEY_APPS[id] ?? []).some((name) => recall<Values>(KEYS_TYPED, {})[name]?.trim());
+
 /** Keys for the server on this computer, for the apps given. `keys` are the names of those already saved. */
 export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: AppInfo[]; saved: ServerKey[]; onSaved: () => Promise<unknown>; onTyped?: (typed: boolean) => void }) {
-  const [values, setValues] = useState<Values>({});
+  const [values, setValues] = useKeptState<Values>(KEYS_TYPED, {});
   const [results, setResults] = useState<Partial<Record<ServerKey, KeyResult>>>({});
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -63,9 +69,12 @@ export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: Ap
   const appOf = (name: ServerKey) => apps.find((a) => KEY_APPS[a.id]?.includes(name));
   const fields = FIELDS.filter((f) => appOf(f.name));
 
-  const typed: Values = Object.fromEntries(Object.entries(values).filter(([, v]) => v?.trim()));
+  const typed: Values = Object.fromEntries(Object.entries(values).filter(([k, v]) => v?.trim() && fields.some((f) => f.name === k)));
   const any = Object.keys(typed).length > 0;
-  useEffect(() => onTyped?.(any), [any, onTyped]);
+  useEffect(() => {
+    onTyped?.(any);
+    return () => onTyped?.(false); // in setup its app can be unpicked
+  }, [any, onTyped]);
 
   async function save(change: Values, check: boolean, deleteCopy = false) {
     setBusy(true);
@@ -146,8 +155,7 @@ export default function Keys({ apps, saved: keys, onSaved, onTyped }: { apps: Ap
                 className={cn(input, "mt-1", wrong && "border-[rgb(var(--bad))]")}
                 type={name === "GMAIL_ADDRESS" ? "text" : "password"}
                 inputMode={name === "GMAIL_ADDRESS" ? "email" : undefined}
-                autoComplete="off"
-                spellCheck={false}
+                {...exact}
                 value={values[name] ?? ""}
                 onChange={(e) => {
                   setValues((v) => ({ ...v, [name]: e.target.value }));

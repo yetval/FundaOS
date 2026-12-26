@@ -188,8 +188,9 @@ def find_target(mail: list[RawEmail]) -> dict[str, Any] | None:
     for e in mail:
         for text in _about_this_round(e):
             for m in _MONEY.finditer(text):
-                around = text[max(0, m.start() - 40) : m.end() + 40]
-                if not _RAISING.search(around) or _NOT_THE_TARGET.search(text[m.end() :]) or _VALUE_BEFORE.search(text[: m.start()]):
+                # Only the words around it, or one long line full of amounts would keep the server busy for seconds.
+                around, after, before = text[max(0, m.start() - 40) : m.end() + 40], text[m.end() : m.end() + 200], text[max(0, m.start() - 100) : m.start()]
+                if not _RAISING.search(around) or _NOT_THE_TARGET.search(after) or _VALUE_BEFORE.search(before):
                     continue
                 if (amount := _dollars(m)) >= 100_000:
                     return {"value": amount, "from": _source(e)}

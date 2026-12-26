@@ -25,6 +25,7 @@ class Settings(BaseSettings):
 
     # Core
     database_url: str = "sqlite+aiosqlite:///./fundaos.db"
+    backup_dir: str | None = None  # the desktop app keeps copies of the database here
     allowed_origins: str = ",".join(DEFAULT_ORIGINS)
     run_worker: bool = True
     demo_mode: bool = False

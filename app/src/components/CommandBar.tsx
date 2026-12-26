@@ -6,6 +6,7 @@ import type { Role } from "../lib/api";
 import { useApp } from "../lib/app";
 import { matches, order, start } from "../lib/commands";
 import { useDialogFocus } from "../lib/dialog";
+import { comingTo } from "../lib/focus";
 import { useInbox } from "../lib/inbox";
 import { canLookUp } from "../lib/lookup";
 import { holds, navFor, type Page, PAGES } from "../lib/nav";
@@ -15,6 +16,8 @@ import { toBoards } from "../workspace/boards";
 import { ROLES, roleDef, roleOf } from "../workspace/roles";
 import { saver } from "../workspace/saver";
 import { Kbd } from "./ui";
+import { composing } from "../lib/fields";
+import { CLOSE, OPEN } from "../lib/motion";
 
 const ICONS: Record<string, LucideIcon> = { "/": LayoutDashboard, "/inbox": Inbox, "/systems": Activity, "/updates": Send, "/runway": Gauge, "/raise": Handshake, "/models": Cpu, "/market": Store, "/media": Megaphone };
 
@@ -50,12 +53,18 @@ function pages(role: Role): Command[] {
   const rank = (p: Page) => (placeOf(p) < 0 ? 99 : placeOf(p)) * 2 + (nav[placeOf(p)]?.to === p.to ? 0 : 1);
   const all = [...PAGES].sort((a, b) => rank(a) - rank(b)).map((p) => {
     const at = nav.findIndex((n) => n.to === p.to);
-    return { label: p.label, find: `Go to ${p.label} ${nav[placeOf(p)]?.label ?? ""}`, to: p.to, icon: ICONS[p.to], keys: at < 0 ? undefined : String(at + 1) };
+    return { label: p.label, find: `Go to ${p.label} ${nav[placeOf(p)]?.label ?? ""} ${p.also ?? ""}`, to: p.to, icon: ICONS[p.to], keys: at < 0 ? undefined : String(at + 1) };
   });
   return [...all, { label: "Settings", find: "Go to open Settings", to: "/settings", icon: Settings, keys: "," }];
 }
 
 type Option = (Command & { kind: "page" | "action" }) | { kind: "mail"; label: string; to: string; icon: LucideIcon } | { kind: "ask"; label: string; icon: LucideIcon };
+
+/**
+ * Twelve lines of 36px, a heading counted as one, so none is cut in half. It keeps that height with one result too, and
+ * nothing moves while someone types. A low window has room for nine.
+ */
+const LIST = "mx-2 mb-2 h-108 overflow-y-auto [@media(max-height:640px)]:h-81";
 
 const HEADING = { page: "Go to", action: "Actions", mail: "Mail", ask: "Ask" };
 
@@ -121,6 +130,7 @@ export default function CommandBar() {
       void switchRole(opt.role).then(
         () => {
           setCommandOpen(false);
+          comingTo("/", pathname);
           navigate("/");
         },
         (e: Error) => setProblem(e.message),
@@ -130,10 +140,14 @@ export default function CommandBar() {
     setCommandOpen(false);
     if (opt.kind === "ask") void ask(opt.label);
     else if (opt.kind === "action" && opt.run) opt.run();
-    else if (opt.to) navigate(opt.to);
+    else if (opt.to) {
+      comingTo(opt.to, pathname);
+      navigate(opt.to);
+    }
   }
 
   function onKey(e: React.KeyboardEvent) {
+    if (composing(e)) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setIndex((i) => (i + 1) % options.length);
@@ -154,23 +168,23 @@ export default function CommandBar() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.12 }}
+            transition={CLOSE}
             className="fixed inset-0 z-50 bg-black/45"
             onClick={() => setCommandOpen(false)}
           />
           <motion.div
             initial={{ opacity: 0, y: -6, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.08 } }}
-            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, scale: 0.98, transition: CLOSE }}
+            transition={OPEN}
             ref={boxRef}
             role="dialog"
             aria-modal="true"
             aria-label="Ask or jump"
-            className="fixed left-1/2 top-[10vh] z-50 w-[640px] max-w-[92vw] -translate-x-1/2 overflow-hidden rounded-2xl bg-base-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
+            className="fixed left-1/2 top-24 z-50 w-[640px] max-w-[92vw] -translate-x-1/2 overflow-hidden rounded-2xl bg-base-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
           >
-            <div className="flex items-center gap-3 px-5 pb-2 pt-4">
-              <Search className="h-5 w-5 text-subtle" />
+            <div className="flex h-13 items-center gap-3 px-5">
+              <Search className="h-4 w-4 shrink-0 text-subtle" />
               <input
                 ref={inputRef}
                 value={query}
@@ -191,7 +205,7 @@ export default function CommandBar() {
                 {problem}
               </p>
             )}
-            <div ref={listRef} id="command-options" role="listbox" aria-label="Commands" className="max-h-[56vh] overflow-y-auto p-2">
+            <div ref={listRef} id="command-options" role="listbox" aria-label="Commands" className={LIST}>
               {options.map((opt, i) => {
                 const Icon = opt.icon;
                 const keys = "keys" in opt ? opt.keys : undefined;
@@ -199,7 +213,7 @@ export default function CommandBar() {
                 return (
                   <div key={`${opt.kind}-${i}`} role="presentation">
                   {heading && (
-                    <div role="presentation" className={cn("px-3 pb-1 text-xs text-subtle", i === 0 ? "pt-1" : "pt-3")}>
+                    <div role="presentation" className="flex h-9 items-end px-3 pb-1.5 text-xs text-subtle">
                       {HEADING[opt.kind]}
                       {opt.kind === "ask" && query && aiOff && !canLookUp(opt.label) && ". Needs an AI model"}
                     </div>
@@ -212,7 +226,7 @@ export default function CommandBar() {
                     onMouseMove={() => i !== index && setIndex(i)}
                     onClick={() => run(i)}
                     className={cn(
-                      "flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm",
+                      "press-fill flex h-9 w-full items-center gap-3 rounded-md px-3 text-left text-sm",
                       i === index ? "bg-base-3 text-fg" : "text-muted",
                     )}
                   >

@@ -2,15 +2,16 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { verticalCompactor, type Compactor, type Layout } from "react-grid-layout";
 import type { LayoutConstraint } from "react-grid-layout/core";
 import type { WorkspaceLayoutItem } from "../lib/api";
-import { dropped, nextStop, snapped, STOPS, stretched } from "./arrange";
+import { dropped, MAX_ROWS, nextStop, snapped, STOPS, stretched, type Low } from "./arrange";
 import { GRID_COLS, type PanelDef } from "./catalog";
+import { lowest } from "./sizes";
 
 /** A row and the space under it. */
 export const ROW = 36;
 export const GAP = 16;
 
 type Item = WorkspaceLayoutItem;
-type Size = (id: string) => number;
+type Min = (id: string) => number;
 
 interface Held {
   id: string;
@@ -38,7 +39,7 @@ const quarter = (n: number) => Math.round(n * 4) / 4;
  * Moving and sizing cards by hand. The grid follows the pointer, and arrange.ts says where everything goes,
  * always starting from the board as it was when the card was picked up. So the way there doesn't matter.
  */
-export function useArranging({ board, layout, min, low, onDrop }: { board: RefObject<HTMLElement | null>; layout: readonly Item[]; min: Size; low: Size; onDrop: (def: PanelDef, id: string, layout: Item[]) => void }) {
+export function useArranging({ board, layout, min, low, onDrop }: { board: RefObject<HTMLElement | null>; layout: readonly Item[]; min: Min; low: Low; onDrop: (def: PanelDef, id: string, layout: Item[]) => void }) {
   const held = useRef<Held | null>(null);
   const pointer = useRef({ x: 0, y: 0 });
   const [sizing, setSizing] = useState<{ id: string; w: number } | null>(null);
@@ -119,7 +120,7 @@ export function useArranging({ board, layout, min, low, onDrop }: { board: RefOb
           let width = item.w;
           if (across && start) width = !STOPS.includes(start.w) && Math.abs(w - start.w) < 1 ? start.w : snapped(w, narrowest);
           else if (across && w !== item.w) width = nextStop(item.w, w - item.w, narrowest);
-          return { w: width, h: handle.includes("s") ? Math.max(low(item.i), h) : item.h };
+          return { w: width, h: handle.includes("s") ? Math.min(MAX_ROWS, Math.max(low(item.i, width), h)) : item.h };
         },
       },
     ],
@@ -163,7 +164,7 @@ export function useArranging({ board, layout, min, low, onDrop }: { board: RefOb
       const box = board.current?.getBoundingClientRect();
       const over = box && at.y < edge() && at.x > box.left - 24 && at.x < box.right + 24;
       pointer.current = at;
-      const layout = over ? dropped(now.current.layout, { i: id, w: def.w, h: def.h }, spot(), (i) => (i === id ? def.minW : now.current.min(i)), (i) => (i === id ? def.minH : now.current.low(i))) : null;
+      const layout = over ? dropped(now.current.layout, { i: id, w: def.w, h: def.h }, spot(), (i) => (i === id ? def.minW : now.current.min(i)), (i, w) => (i === id ? lowest(def.type, w) : now.current.low(i, w))) : null;
       setCarried((last = { def, id, ...at, layout }));
     };
     const scroll = () => {

@@ -1,17 +1,28 @@
 import { ArrowLeft, FolderOpen, Play, RotateCcw, Square, SquareTerminal } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAsync } from "../../lib/useAsync";
-import { Button } from "../../components/ui";
+import { Button, endClass, fieldClass, IconButton } from "../../components/ui";
 import { cn } from "../../lib/utils";
 import { AGENTS, installed } from "../agents";
 import { isDesktop } from "../catalog";
 import * as terminals from "../terminals";
 import { allow, mayRun, plainly } from "../trust";
 import type { PanelProps } from "./types";
+import { exact } from "../../lib/fields";
 
-export function TerminalPanel({ panel, setConfig }: PanelProps) {
+/** What a fix beside its email adds. Its terminal is a pane of its own, so this line is also the title of that pane. */
+interface FixParts {
+  /** The question that takes the place of the buttons, once it is asked. */
+  asks: ReactNode;
+  close: ReactNode;
+  /** Said under the title. */
+  news: ReactNode;
+}
+
+/** `ended`: the agent is gone and only its shell is left, when whoever shows this knows. */
+export function TerminalPanel({ panel, setConfig, ended = false, fix }: PanelProps & { ended?: boolean; fix?: FixParts }) {
   const navigate = useNavigate();
   const host = useRef<HTMLDivElement>(null);
   const cfg = panel.config as { preset?: string; command?: string; cwd?: string; autostart?: boolean; once?: boolean };
@@ -79,6 +90,9 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
     void terminals.reset(panel.id);
   }
 
+  const what = running ? (ended ? "Shell" : (label ?? (cfg.command || "Shell"))) : status === "exited" ? "Stopped" : "Not running";
+  const Name = fix ? "h2" : "span";
+
   return (
     <div
       className="relative flex h-full flex-col"
@@ -87,56 +101,62 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
         if (typed && !e.currentTarget.contains(e.relatedTarget)) typed.tabIndex = 0;
       }}
     >
-      <div ref={bar} className="flex items-center gap-2 px-6 pb-1.5 text-xs text-subtle">
-        <span className={cn("h-1.5 w-1.5 rounded-full", running ? "bg-good" : "bg-base-3")} />
-        <span className="flex-1 truncate">
-          {running ? (label ?? (cfg.command || "Shell")) : status === "exited" ? "Stopped" : "Not running"}
-          {cfg.cwd ? ` · ${cfg.cwd}` : ""}
-        </span>
-        {inside && <span className="shrink-0">⇧Esc to leave</span>}
-        {leaving ? (
-          <>
-            <span>Stop it and go back?</span>
-            <button type="button" autoFocus onClick={back} className="rounded bg-base-3 px-1.5 py-0.5 text-fg hover:bg-base-4">
-              Stop
-            </button>
-            <button type="button" onClick={() => setLeaving(false)} className="rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg">
-              Keep it running
-            </button>
-          </>
+      <div ref={bar} className={cn("flex shrink-0 items-center gap-1 px-6 text-xs text-subtle", fix ? "h-11 pt-1" : "h-7", endClass)}>
+        <span className={cn("mr-1 h-1.5 w-1.5 shrink-0 rounded-full", running && !ended ? "bg-good" : "bg-base-3")} />
+        <Name
+          id={fix && `panel-${panel.id}`}
+          tabIndex={fix && -1}
+          data-card-title={fix && ""}
+          title={cfg.cwd ? `${what} · ${cfg.cwd}` : what}
+          className={cn("mr-1 min-w-0 flex-1 truncate", fix && "text-sm font-medium text-muted outline-none")}
+        >
+          {what}
+          {cfg.cwd && <span className={cn(fix && "font-normal text-subtle")}> · {cfg.cwd}</span>}
+        </Name>
+        {fix?.asks ? (
+          fix.asks
         ) : (
-          !showLauncher && (
-            <button
-              type="button"
-              onClick={() => (running ? setLeaving(true) : back())}
-              title="Back"
-              className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg"
-            >
-              <ArrowLeft className="h-3 w-3" /> Commands
-            </button>
-          )
-        )}
-        {status === "running" && !leaving && (
-          <button type="button" onClick={() => void terminals.stop(panel.id)} title="Stop" aria-label="Stop" className="rounded p-1 hover:bg-base-3 hover:text-fg">
-            <Square className="h-3 w-3" />
-          </button>
-        )}
-        {status === "exited" && (
-          <button
-            onClick={again}
-            className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-base-3 hover:text-fg"
-          >
-            <RotateCcw className="h-3 w-3" /> Restart
-          </button>
+          <>
+            {inside && !leaving && <span className="mr-1.5 shrink-0">⇧Esc to leave</span>}
+            {leaving ? (
+              <>
+                <span className="mr-1 whitespace-nowrap">Stop it and go back?</span>
+                <Button size="sm" autoFocus onClick={back}>
+                  Stop
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setLeaving(false)}>
+                  Keep it running
+                </Button>
+              </>
+            ) : (
+              !showLauncher && (
+                <Button size="sm" variant="ghost" onClick={() => (running ? setLeaving(true) : back())} title="Back">
+                  <ArrowLeft className="h-3.5 w-3.5" /> Commands
+                </Button>
+              )
+            )}
+            {status === "running" && !leaving && (
+              <IconButton label="Stop" onClick={() => void terminals.stop(panel.id)}>
+                <Square className="h-3 w-3" />
+              </IconButton>
+            )}
+            {status === "exited" && (
+              <Button size="sm" variant="ghost" onClick={again}>
+                <RotateCcw className="h-3.5 w-3.5" /> Restart
+              </Button>
+            )}
+            {!leaving && fix?.close}
+          </>
         )}
       </div>
-      <div className="relative min-h-0 flex-1 overflow-hidden px-4 pb-3">
+      {fix?.news}
+      <div className={cn("relative min-h-0 flex-1 overflow-hidden px-2 pb-2", !fix && "pt-1")}>
         {/* Tab belongs to the program in here. Shift and Escape is the way out, and Tab then goes past it. */}
         <div
           ref={host}
           role="group"
           aria-label="Terminal. Press Shift and Escape to leave it."
-          className="h-full w-full overflow-hidden rounded-xl bg-base p-3"
+          className="h-full w-full overflow-hidden rounded-xl bg-base py-3 pl-4 pr-1"
           onMouseDown={() => terminals.focus(panel.id)}
           onFocus={() => setInside(true)}
           onBlur={() => setInside(false)}
@@ -180,7 +200,7 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                         key={p.id}
                         onClick={() => launch(p.id, p.command)}
                         className={cn(
-                          "flex items-center gap-1.5 rounded-lg bg-base-3 px-3 py-1.5 text-sm text-fg transition-colors duration-150 hover:bg-base-4",
+                          "press flex h-8 items-center gap-1.5 rounded-lg bg-base-3 px-3 text-sm text-fg transition-[background-color,opacity,scale] hover:bg-base-4",
                           p.id === "claude" && "bg-fg text-bg hover:bg-fg hover:opacity-90",
                         )}
                       >
@@ -196,19 +216,21 @@ export function TerminalPanel({ panel, setConfig }: PanelProps) {
                     className="flex w-full max-w-sm gap-2"
                   >
                     <input
+                      {...exact}
                       value={custom}
                       onChange={(e) => setCustom(e.target.value)}
                       placeholder="Or a command, like npm run dev"
                       aria-label="Command"
-                      className="min-w-0 flex-1 rounded-lg border border-edge bg-transparent px-3 py-1.5 font-mono text-xs text-fg placeholder:text-subtle"
+                      className={cn(fieldClass, "min-w-0 flex-1 font-mono text-xs")}
                     />
-                    <button type="submit" disabled={!custom.trim()} className="rounded-lg bg-base-3 px-3 text-xs font-medium text-fg hover:bg-base-4 disabled:opacity-40">
+                    <button type="submit" disabled={!custom.trim()} className="press h-8 rounded-lg bg-base-3 px-3 text-xs font-medium text-fg transition-[background-color,opacity,scale] hover:bg-base-4 disabled:opacity-40">
                       Run
                     </button>
                   </form>
-                  <label className="flex w-full max-w-sm items-center gap-2 rounded-lg border border-edge bg-transparent px-3 py-1.5 ring-[rgb(var(--ring))] focus-within:ring-1">
+                  <label className="flex w-full h-8 max-w-sm items-center gap-2 rounded-lg border border-edge bg-transparent px-3 ring-[rgb(var(--ring))] focus-within:ring-1">
                     <FolderOpen className="h-3.5 w-3.5 shrink-0 text-subtle" />
                     <input
+                      {...exact}
                       value={cwd}
                       onChange={(e) => setCwd(e.target.value)}
                       placeholder="Folder (home by default)"

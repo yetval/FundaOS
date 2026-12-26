@@ -166,13 +166,16 @@ export function isInstalled(id: string, here: Installed | null): boolean | null 
   return hasSkill(id, "codex", here) || hasSkill(id, "claude", here);
 }
 
-/** Every typed word has to be somewhere in the name, the maker or the description. Names come first. */
+/** Every typed word has to be somewhere in the name, the maker or the description. The name itself comes first, then names with the words in them. */
 export function search<T extends { name: string; maker: string; about: string }>(items: T[], typed: string): T[] {
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return items;
   const inName = (i: T) => words.every((w) => i.name.replace(/-/g, " ").toLowerCase().includes(w) || i.name.toLowerCase().includes(w));
   const found = items.filter((i) => words.every((w) => `${i.name} ${i.name.replace(/-/g, " ")} ${i.maker} ${i.about}`.toLowerCase().includes(w)));
-  return [...found.filter(inName), ...found.filter((i) => !inName(i))];
+  const whole = typed.trim().toLowerCase();
+  const spelled = (i: T) => [i.name.toLowerCase(), i.name.replace(/-/g, " ").toLowerCase()];
+  const rank = (i: T) => (spelled(i).includes(whole) ? 0 : spelled(i).some((n) => ` ${n}`.includes(` ${words[0]}`)) && inName(i) ? 1 : inName(i) ? 2 : 3);
+  return found.map((i, at) => [rank(i), at, i] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , i]) => i);
 }
 
 const SMALL = new Set(["and", "for", "of", "on", "to", "with"]);

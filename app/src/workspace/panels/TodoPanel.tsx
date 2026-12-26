@@ -5,6 +5,10 @@ import { cn } from "../../lib/utils";
 import { fits, putBackItems } from "../boards";
 import { newPanelId } from "../catalog";
 import type { PanelProps } from "./types";
+import { composing } from "../../lib/fields";
+import { TextButton } from "../../components/ui";
+import { useMoreBelow } from "../useMoreBelow";
+import { Fact } from "./shared";
 
 interface Todo {
   id: string;
@@ -24,6 +28,8 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const added = useRef(false);
+  const edge = useRef<HTMLDivElement>(null);
+  const more = useMoreBelow(edge);
   const done = items.filter((t) => t.done).length;
 
   useEffect(() => {
@@ -61,8 +67,16 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-3">
-        {items.length === 0 && <p className="px-3 pt-1 text-sm text-subtle">Nothing to do yet.</p>}
+      {done > 0 && (
+        <Fact inset="px-6">
+          <TextButton quiet onClick={() => remove((t) => t.done, done === 1 ? "1 done to-do cleared" : `${done} done to-dos cleared`)}>
+            Clear done
+          </TextButton>
+        </Fact>
+      )}
+      {/* As high as the list, so the field comes right after it. A long list leaves the field its place at the bottom. */}
+      <div ref={edge} data-fades className={cn("relative flex min-h-0 flex-col", more && "card-more")}>
+      <div className="min-h-0 overflow-y-scroll pl-3 pr-1">
         <Reorder.Group ref={list} axis="y" values={items.map((t) => t.id)} onReorder={(ids: string[]) => save(ids.flatMap((id) => items.find((t) => t.id === id) ?? []))}>
           {items.map((t, i) => (
             <Row
@@ -79,6 +93,7 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
           ))}
         </Reorder.Group>
       </div>
+      </div>
       {full && (
         <p role="alert" className="px-6 pt-1 text-xs text-bad">
           This list is full. Clear what's done first.
@@ -89,9 +104,9 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
           e.preventDefault();
           add();
         }}
-        className="mx-3 mb-3 mt-1 flex shrink-0 items-center gap-2 rounded-xl px-3 ring-[rgb(var(--ring))] focus-within:bg-base-3 has-[input:focus-visible]:ring-1"
+        className="mx-3 mb-3 flex shrink-0 items-center gap-2 rounded-[10px] px-3 transition-colors ring-[rgb(var(--ring))] focus-within:bg-base-3 has-[input:focus-visible]:ring-1"
       >
-        <Plus className="h-3.5 w-3.5 shrink-0 text-subtle" />
+        <Plus className="mx-px h-3.5 w-3.5 shrink-0 text-subtle" />
         <input
           ref={input}
           value={draft}
@@ -99,17 +114,8 @@ export function TodoPanel({ panel, setConfig, offerUndo }: PanelProps) {
           onChange={(e) => setDraft(e.target.value)}
           aria-label="Add a to-do"
           placeholder="Add a to-do"
-          className="h-9 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
+          className="h-8 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-subtle"
         />
-        {done > 0 && (
-          <button
-            type="button"
-            onClick={() => remove((t) => t.done, done === 1 ? "1 done to-do cleared" : `${done} done to-dos cleared`)}
-            className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-subtle hover:bg-base-3 hover:text-fg"
-          >
-            Clear done
-          </button>
-        )}
       </form>
     </div>
   );
@@ -131,7 +137,7 @@ function Row({
   const controls = useDragControls();
   // Edits save as they are typed, so leaving the screen halfway keeps them. This is what Escape goes back to.
   const [before, setBefore] = useState<string | null>(null);
-  const quiet = "-my-0.5 shrink-0 rounded-md p-[5px] text-subtle opacity-0 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100";
+  const quiet = "rounded-md p-[7px] text-subtle hover:text-fg";
 
   return (
     <Reorder.Item
@@ -139,7 +145,7 @@ function Row({
       dragListener={false}
       dragControls={controls}
       transition={{ duration: 0.15 }}
-      className="group relative flex items-start gap-2 rounded-xl bg-base-2 px-3 py-1.5 hover:bg-base-3"
+      className="group relative flex items-start gap-2 rounded-[10px] bg-base-2 px-3 py-1.5 hover:bg-base-3"
     >
       <input
         type="checkbox"
@@ -160,7 +166,7 @@ function Row({
             if (!item.text.trim()) onRemove();
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) onLeave();
+            if (e.key === "Enter" && !composing(e)) onLeave();
             if (e.key === "Escape") {
               e.stopPropagation();
               onChange({ text: before });
@@ -178,6 +184,8 @@ function Row({
           {item.text || "Untitled"}
         </button>
       )}
+      {/* Over the end of the line, so the words have all of it. */}
+      <span className="absolute right-1.5 top-0.5 flex rounded-md bg-base-3 opacity-0 focus-within:opacity-100 group-hover:opacity-100">
       <button
         onPointerDown={(e) => controls.start(e)}
         onKeyDown={(e) => {
@@ -194,6 +202,7 @@ function Row({
       <button onClick={onRemove} title="Remove" aria-label={`Remove ${item.text}`} className={quiet}>
         <X className="h-3.5 w-3.5" />
       </button>
+      </span>
     </Reorder.Item>
   );
 }

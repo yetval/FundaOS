@@ -14,21 +14,27 @@ The first app a founder opens in the morning: a native desktop cockpit that tell
 | Command bar (⌘K) | Ask anything about the business; the agent calls tools and cites sources | Everything |
 | Revenue card | MRR and weekly change, new customers, churn, runway | Stripe + your cash number |
 | Automated runway | Cash across your Mercury accounts, what you spend in an average month, and where that is heading over the next six. The runway page plans hires, growth, one-off costs and a raise month by month | Mercury |
-| Raise | Which round you're on, its target, who is likely to invest and where each conversation stands, read from your email. Correct anything, and it stays corrected | Gmail |
+| Investors | Which round you're on, its target, who is likely to invest and where each conversation stands, read from your email. Correct anything, and it stays corrected. This month's update to them stands beside it | Gmail |
 | Issues, leads and AI tokens | Sites that are down, bugs customers reported and open GitHub issues for the engineer. People asking about price or a demo for go-to-market. Tokens left of a monthly budget | Gmail, GitHub, Stripe |
 | AI from several companies | Pick a model for the orchestrator, the agents and the subagents, from Anthropic, OpenAI, Google, xAI or OpenRouter, in any mix. Sign in with ChatGPT, Claude or OpenRouter, or paste a key | Your AI accounts |
 | Media | Write one note and get a post for Instagram, TikTok, X, LinkedIn, Threads, Bluesky, Facebook and Mastodon. Post or schedule them in one click, see what is planned and what went out, who names you on Hacker News, and which press wrote to you | Buffer, Gmail |
 | Marketplace | 21 AI agents for your terminal and over 300 skills, with the ones that fit your role and your linked apps first. Adding one installs it, in a terminal you can see | Your computer |
 | 20 apps to link | Pick them as tiles in setup or Settings, then sign in or paste a key. Agents read from them to answer questions | See below |
 | Meeting prep | Today's meetings, each with who they are (investor, customer), their open emails, their Stripe plan and related PRs. One click for an AI briefing | Google Calendar, Gmail, Stripe, GitHub |
-| Email to fix | On a bug report, "Fix with AI" opens a coding agent beside the email, in the folder you pick, with the report, the customer, and related PRs and issues as context. It says so when a teammate may already be on it. Works with Claude Code, Codex, GitHub Copilot CLI, Gemini CLI, Qwen Code and Mistral Vibe, each started in the mode that asks you before it changes something. When the fix is done, "Reply with the fix" drafts the answer to the customer from what changed | Gmail, Stripe, GitHub, your computer |
-| Promises kept | Whoever reported a bug stays on Home after your first reply, with one next step: the fix, "Shipped?", then "Tell Priya", which drafts the news in the same thread. A merged pull request only counts when it clearly holds the fix | Gmail, Stripe, GitHub, your computer |
+| Email to fix | On a bug report, "Fix with AI" opens a coding agent beside the email, in the folder you pick, with the report, the customer, and related PRs and issues as context. It asks which open issue it is, says who is assigned and which pull requests are open, and stops you when someone else is already fixing it. Works with Claude Code, Codex, GitHub Copilot CLI, Gemini CLI, Qwen Code and Mistral Vibe, each started in the mode that asks you before it changes something. When you say it is fixed, "Reply with the fix" drafts the answer to the customer from what changed | Gmail, Stripe, GitHub, your computer |
+| Promises kept | Whoever reported a bug stays on Home after your first reply, with one next step: the fix, "Is it fixed?", "Shipped?", then "Tell Priya", which drafts the news in the same thread. The app sees that files changed, or that a pull request was merged. Whether it works and whether it is live is for you to say | Gmail, Stripe, GitHub, your computer |
 | Systems | Uptime checks every minute, incidents explained in plain English | Your website URL |
-| Investor update | Drafts the monthly update from real data and sends it to your list | Stripe, GitHub, Gmail |
+| Investor update | Opens from Investors. Drafts the monthly update from real data and sends it to your list | Stripe, GitHub, Gmail |
 
 Trust rule: nothing leaves the app (an email, an update, a post) without one human click.
 
-"Fix with AI" hands text a customer wrote to a coding agent on your computer. The report is labelled as data and edits and commands that could change something need your approval, which lowers the risk of a malicious email but does not remove it. Read what you approve. While a fix is open, the app tells your FundaOS server its commit titles and how many files changed. "Reply with the fix" and "Tell Priya" send the change (up to 12,000 characters of diff) to that server, and from there to the AI model when one is set up.
+"Fix with AI" hands text a customer wrote to a coding agent on your computer. The report is labelled as data and edits and commands that could change something need your approval, which lowers the risk of a malicious email but does not remove it. Read what you approve. While a fix is open, the app tells your FundaOS server who is on it, its commit titles and how many files changed. "Reply with the fix" and "Tell Priya" send the change you said is the fix (up to 12,000 characters of diff) to that server, and from there to the AI model when one is set up.
+
+### Two people on one bug
+
+- **On one FundaOS server**, a fix belongs to whoever starts it first. Everyone else sees "Sam is fixing this" and can take over. A fix that isn't heard from for 10 minutes can be taken over too. This works for people who use the same account there. Separate accounts don't share anything yet.
+- **On one computer**, only one fix at a time can be open in a repo, because their changes would mix.
+- **When you only share GitHub**, FundaOS can warn you but not stop you. It reads who is assigned, open pull requests and branches with the issue's number, and asks again when you press Start. "Assign to me on GitHub" opens the issue in your browser. FundaOS itself never writes to GitHub.
 
 ### Linking apps
 
@@ -83,7 +89,7 @@ Each answer says which models worked on it. Without a choice, everything uses `A
 - A skill that also brings hooks, commands, agents or an MCP server would arrive half, so it stays with Claude Code.
 - "Installed" is read from your computer. A skill of yours with the same name is never replaced.
 - The catalogs are fetched at most twice a day. A copy comes with the app for when that fails. `cd api && python -m app.market` updates it, and looks into every repository again to see which skills work anywhere (`app/src/workspace/skills.json`). Read what changed in that file before you commit it.
-- Most skills are written by other companies, and a skill can have an agent run commands. FundaOS shows the command before anything runs. It is put together in the app, from names it has checked and places that ship with it, at the exact commit that was looked at. Nothing a server sends can change it.
+- Most skills are written by other companies, and a skill can have an agent run commands. FundaOS shows the command before anything runs. It is put together in the app, from names it has checked and places that ship with it. Nothing a server sends can change it. For every other agent it installs the exact commit that was looked at. Claude Code installs its plugins itself and gets the newest version its catalog has that day.
 
 ### How runway is worked out
 
@@ -116,11 +122,11 @@ The app never talks to Gmail or Stripe directly. It asks the API; the API's agen
 
 The installers include the server. The first screen has three ways in:
 
-- **Continue with Google**: an account on this computer. Google only says who you are. Each account has its own company, keys and data, in a folder of its own. It keeps companies apart in the app and is not a lock: whoever can use your computer account can read the files.
+- **Continue with Google**, when FundaOS is registered with Google (see above): an account on this computer. Google only says who you are. Each account has its own company, keys and data, in a folder of its own. It keeps companies apart in the app and is not a lock: whoever can use your computer account can read the files.
 - **Skip, show me the demo**: a sample company with made-up data. Nothing to connect, and nothing is sent. **Demo** at the top right starts it over, or runs setup for a new company, as often as you like.
 - **Continue without an account**: starts empty. Pick your apps, then sign in or paste a key. Each one is checked before it is saved. If the computer is offline, it is saved and the app says it wasn't checked.
 
-The server runs on your computer only while the app is open, and other computers can't reach it. Data, keys and the log are in the app's data folder, under `server` (on a Mac, `~/Library/Application Support/com.fundaos.desktop/server`). Keys are in a plain file, and sign-ins and AI keys in the database next to it. Only your account can read either. To use your own server instead, go to Settings.
+The server runs on your computer only while the app is open, and other computers can't reach it. Data, keys and the log are in the app's data folder, under `server` (on a Mac, `~/Library/Application Support/com.fundaos.desktop/server`). Keys are in a plain file, and sign-ins and AI keys in the database next to it. Only your account can read either. Up to three copies of your company's database, a day apart, are in `backups` beside it, with the same permissions. If the database is ever damaged, the app offers the newest one and keeps the damaged file. Deleting your mail or your account deletes the copies too. To use your own server instead, go to Settings.
 
 What to paste for Google when "Sign in" isn't there. There is no extra server and no Google app review:
 
@@ -166,7 +172,7 @@ Run the backend tests with `cd api && python -m pytest`.
 
 1. On a VM (AWS or Azure), install Docker and clone this repo.
 2. `cp .env.example .env` and fill it in. At minimum: `DEV_TOKEN` (or Firebase settings), `ANTHROPIC_API_KEY`, `NANGO_ENCRYPTION_KEY` (`openssl rand -base64 32`), `NANGO_DASHBOARD_PASSWORD`, `POSTGRES_PASSWORD`.
-3. `docker compose up -d`. The API is on port 8000, the Nango dashboard on 3003, Nango Connect on 3009. Put HTTPS in front of the API (Caddy or nginx).
+3. `docker compose up -d`. The API is on port 8000 of that computer only, the Nango dashboard on 3003, Nango Connect on 3009. Put HTTPS in front of the API (Caddy or nginx).
 4. In the Nango dashboard:
    - Copy the secret key from Environment Settings into `NANGO_SECRET_KEY` in `.env`, then `docker compose up -d api`.
    - Add integrations with these unique keys: `google-mail` (your Google Cloud OAuth client, scopes `gmail.readonly` and `gmail.send`), `google-calendar` (same client, scope `calendar.readonly`), `stripe`, `github`, `mercury`.
@@ -177,7 +183,7 @@ Single-founder shortcut: instead of Nango, set `STRIPE_API_KEY` (a restricted re
 
 ### Sign-in
 
-- `AUTH_MODE=dev`: the app sends `DEV_TOKEN` as a bearer token. Fine for your own laptop or a private server, not for other users. The example tokens `dev` and `change-me` only work on the computer the server runs on, at `127.0.0.1` or `localhost`.
+- `AUTH_MODE=dev`: the app sends `DEV_TOKEN` as a bearer token. Fine for your own laptop or a private server, not for other users. The example tokens `dev` and `change-me` only work on the computer the server runs on, at `127.0.0.1` or `localhost`, and not in Docker.
 - `AUTH_MODE=firebase`: email/password accounts through Firebase Auth (same setup as Funda). Set `FIREBASE_PROJECT_ID` and `FIREBASE_SERVICE_ACCOUNT_JSON` on the server, and the `VITE_FIREBASE_*` values when building the app.
 
 ## Installers
@@ -209,7 +215,7 @@ To rehearse again with every email unanswered, press **Demo** at the top right a
 The demo account opens on the B2B SaaS board. Runway is at the top right, beside the brief. Install Claude Code, sign in, and open it once in `~/lumen-app` to accept its folder prompt.
 
 1. **Runway (30 seconds).** Runway is 15.5 months, from the bank balance and burn. Press + to plan a hire and watch it drop to 13.7.
-2. **Bug to reply (2 minutes).** Open Priya's email: Brightpath can't export its data, and pays $799 a month. Press "Fix with AI", choose `~/lumen-app`, press **Start**, and approve the change. Back in the email, press "Reply with the fix", read the draft, and send. Home keeps Priya until she knows it works: press "Shipped?", then "Tell Priya".
+2. **Bug to reply (2 minutes).** Open Priya's email: Brightpath can't export its data, and pays $799 a month. Press "Fix with AI", choose `~/lumen-app`, press **Start anyway**, and approve the change. Back in the email, press "Is it fixed?" and "Reply with the fix", read the draft, and send. Home keeps Priya until she knows it works: press "Shipped?", then "Tell Priya".
    - To show the bug first, run `npm run export -- brightpath` in the terminal. It times out after 5 seconds. PR #142 only raised the limit.
 3. **Investor reply (30 seconds).** Dana asks for revenue and runway. The draft has today's numbers from Stripe and Mercury. Send it.
 

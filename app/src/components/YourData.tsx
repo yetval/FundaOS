@@ -2,10 +2,16 @@ import { useEffect, useState } from "react";
 import { api, type StoredData } from "../lib/api";
 import { useApp } from "../lib/app";
 import * as cache from "../lib/cache";
+import { allowReload, mayReload } from "../lib/quit";
 import { useAsync } from "../lib/useAsync";
+import { useOutgoing } from "../lib/sending";
 import { apiUrl, deskKey, localServer, saveKeys, usingLocal, type ServerKey } from "../lib/server";
 import { saver } from "../workspace/saver";
-import { Button, ErrorNote, Spinner, fieldClass } from "./ui";
+import { exact } from "../lib/fields";
+import { fixesHere, forgetHere, forgetRepliesHere } from "../lib/forgetHere";
+import { count } from "../lib/format";
+import { Skeleton } from "./rows";
+import { Button, ErrorNote, fieldClass } from "./ui";
 
 const KEY_OF: Record<ServerKey, string> = {
   ANTHROPIC_API_KEY: "Anthropic",
@@ -19,8 +25,8 @@ const KEY_OF: Record<ServerKey, string> = {
 const WORD = "delete";
 
 const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? ""));
-const count = (n: number, one: string, many = `${one}s`) => (n ? [`${n.toLocaleString()} ${n === 1 ? one : many}`] : []);
-const kept = (d: StoredData) => list([...count(d.emails, "email"), ...count(d.briefs, "brief"), ...count(d.updates, "investor update"), ...count(d.sites, "watched site"), "your boards", "notes", "runway plan", "raise", "company details"]);
+const some = (n: number, one: string, many = `${one}s`) => (n ? [`${count(n)} ${n === 1 ? one : many}`] : []);
+const kept = (d: StoredData) => list([...some(d.emails, "email"), ...some(d.briefs, "brief"), ...some(d.updates, "investor update"), ...some(d.sites, "watched site"), "your boards", "notes", "runway plan", "raise", "company details"]);
 
 /** What is kept and where, and the way to delete it. */
 export default function YourData() {
@@ -32,10 +38,11 @@ export default function YourData() {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState<Error | null>(null);
+  const outgoing = useOutgoing();
   const local = usingLocal();
   const d = stored.data;
 
-  // Linking or unlinking an app above clears what was loaded.
+  // Linking or unlinking an app under Apps clears what was loaded.
   const lost = !d && !stored.loading && !stored.error;
   useEffect(() => {
     if (!lost) return;
@@ -43,17 +50,22 @@ export default function YourData() {
     void linked.reload();
   }, [lost]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!d) return stored.error ? <ErrorNote error={stored.error} action={{ label: "Try again", run: () => void stored.reload() }} /> : <Spinner />;
+  if (!d) return stored.error ? <ErrorNote error={stored.error} action={{ label: "Try again", run: () => void stored.reload() }} /> : <Skeleton row="line" label="Loading what is stored" />;
 
   const keysHere = local ? localServer().keys : [];
   const access = [...new Set([...d.access, ...keysHere.map((k) => KEY_OF[k])])].sort();
 
   async function deleteMail() {
+    // The server would lose the email it answers, and the reply with it.
+    if (outgoing.length) return setError(new Error(`Your reply to ${outgoing[0].name} hasn't gone out yet. Try again in a few seconds.`));
     setBusy(true);
     setError(null);
     try {
+      const forgetFixes = await fixesHere();
       const { deleted } = await api.deleteMyMail();
-      setNote(`${deleted.toLocaleString()} stored ${deleted === 1 ? "email" : "emails"} deleted.`);
+      setNote(`${count(deleted)} stored ${deleted === 1 ? "email" : "emails"} deleted.`);
+      forgetRepliesHere();
+      forgetFixes();
       cache.clear(); // the inbox and the brief on screen came from it
     } catch (e) {
       setError(e as Error);
@@ -63,10 +75,12 @@ export default function YourData() {
   }
 
   async function deleteAll() {
+    if (!(await mayReload())) return;
     setBusy(true);
     setError(null);
     let keysGone = false;
     try {
+      const forgetFixes = await fixesHere();
       // The keys go first. With them, the server would fetch the mail again.
       if (keysHere.length) await saveKeys(Object.fromEntries(keysHere.map((k) => [k, ""])));
       keysGone = keysHere.length > 0;
@@ -75,10 +89,11 @@ export default function YourData() {
         saver.forget(me.id);
         localStorage.removeItem(deskKey(me.id));
       }
-      localStorage.removeItem("fundaos.fixes");
+      forgetHere(forgetFixes);
       window.location.hash = "#/";
       window.location.reload();
     } catch (e) {
+      void allowReload(false);
       setError(keysGone ? new Error(`Your keys are deleted, but the rest isn't yet. ${(e as Error).message}`) : (e as Error));
       setBusy(false);
     }
@@ -111,7 +126,7 @@ export default function YourData() {
           <p className="mt-2">The apps themselves aren't touched.</p>
           <label className="mt-4 block text-xs text-subtle">
             Type {WORD} to confirm
-            <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} className={`${fieldClass} mt-1.5 block max-w-52`} />
+            <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} {...exact} className={`${fieldClass} mt-1.5 block max-w-52`} />
           </label>
           <div className="mt-3 flex gap-2">
             <Button type="submit" loading={busy} disabled={typed.trim().toLowerCase() !== WORD} className="text-bad">

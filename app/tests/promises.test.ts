@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Brief, EmailSummary, HomePromise } from "../src/lib/api.ts";
 import { headline, planDay, reportsBug } from "../src/lib/day.ts";
-import { changedSince, fingerprint, firstName, fixSeen, promisedRows, stageOf, waitingLine, type FixSeen } from "../src/lib/promises.ts";
+import { assigned, changedSince, fingerprint, firstName, fixSeen, issueSays, partsOf, promisedRows, stageOf, waitingLine, type FixSeen } from "../src/lib/promises.ts";
+import { agentPulse, type Pulse } from "../src/workspace/agentPulse.ts";
 
 const at = "2026-12-22T12:00:00Z";
 const mail = (over: Partial<EmailSummary> = {}) => ({ id: "1", from_name: "Priya Raman", from_email: "priya@brightpath.io", subject: "CSV export fails", lane: "urgent", status: "sent", snoozed: false, ...over }) as EmailSummary;
@@ -21,8 +22,11 @@ test("each stage has its words and one next step", () => {
   assert.deepEqual(stage(promise()), ["Replied, no fix yet", "fix"]);
   assert.deepEqual(stage(promise(fixing), "running"), ["Fix running", "open"]);
   assert.deepEqual(stage(promise({ ...fixing, email: open }), "running"), ["Fix running", "reply"]);
-  assert.deepEqual(stage(promise({ ...fixing, ready_at: at }), "running"), ["Fix ready", "shipped"]);
-  assert.deepEqual(stage(promise({ ...fixing, ready_at: at, email: open })), ["Fix ready", "shipped"]);
+  // That files changed says nothing about whether it works, and less while the agent is at it.
+  assert.deepEqual(stage(promise({ ...fixing, ready_at: at }), "running"), ["Fix running", "open"]);
+  assert.deepEqual(stage(promise({ ...fixing, ready_at: at, email: open })), ["Files changed", "fixed"]);
+  assert.deepEqual(stage(promise({ ...fixing, ready_at: at, fixed_at: at }), "running"), ["Fix ready", "shipped"]);
+  assert.deepEqual(stage(promise({ ...fixing, ready_at: at, pr: { number: 151, title: "", url: "" } })), ["Merged in PR #151", "shipped"]);
   assert.deepEqual(stage(promise({ ...fixing, ready_at: at, shipped_at: at })), ["Shipped", "tell"]);
   assert.deepEqual(stage(promise({ shipped_at: at, pr: { number: 151, title: "", url: "" } })), ["Shipped in PR #151", "tell"]);
   assert.deepEqual(stage(promise({ shipped_at: at, told_at: at })), ["Priya has been told", null]);
@@ -31,9 +35,9 @@ test("each stage has its words and one next step", () => {
 test("what this computer can't tell is asked, and never called ready", () => {
   const fixing = promise({ fix_started_at: at, fix_email_id: "1" });
   assert.equal(fixSeen(fixing, none), "unknown");
-  assert.deepEqual(stage(fixing, "unknown"), ["Fix started", "shipped"]);
+  assert.deepEqual(stage(fixing, "unknown"), ["Fix started", "fixed"]);
   assert.deepEqual(stage(fixing, "same"), ["Nothing changed yet", "fix"]);
-  assert.deepEqual(stage(fixing, "changed"), ["Fix started", "shipped"]); // until the server has it
+  assert.deepEqual(stage(fixing, "changed"), ["Files changed", "fixed"]);
   assert.equal(fixSeen(promise(), none), null);
 });
 
@@ -104,4 +108,56 @@ test("only a change since the fix began makes it ready, and not what lay in the 
   assert.equal(changedSince({ before: fingerprint(mess) }, { ...nothing, commits: ["Fix the export"] }), true);
   assert.equal(changedSince({ before: fingerprint(mess) }, nothing), null); // cleaned up by someone
   assert.equal(changedSince({}, mess), null); // a fix from before the repo's state was kept
+});
+
+test("a fix on another computer says whose it is, until nothing was heard from there", () => {
+  const claim = { id: "c", who: "Sam", mine: false, state: "fixing" as const, fixed: false, started_at: at, seen_at: at, lapsed: false, email_id: "1", name: "Priya", subject: null };
+  const p = promise({ fix_started_at: at, claim });
+  assert.deepEqual(stage(p, "unknown"), ["Sam is fixing this", "open"]);
+  assert.deepEqual(stage(promise({ ...p, email: mail({ status: "new" }) }), "unknown"), ["Sam is fixing this", "reply"]);
+  assert.deepEqual(stage(promise({ ...p, claim: { ...claim, mine: true } }), "running"), ["Fix running", "open"]);
+  assert.deepEqual(stage(promise({ ...p, claim: { ...claim, lapsed: true } }), "unknown"), ["Fix started", "fixed"]);
+  assert.deepEqual(stage(promise({ ...p, ready_at: at, claim: { ...claim, state: "changed" } }), "unknown"), ["Files changed", "fixed"]);
+});
+
+test("the founder is only asked which commits are the fix when more than one thing can be", () => {
+  const commit = (id: string, mine = true) => ({ id, subject: id, mine });
+  const alone = { theirs: new Set<string>(), openTheirs: false, clean: true };
+  const ask = (work: Parameters<typeof partsOf>[0], more = {}) => {
+    const { parts, clear } = partsOf(work, { ...alone, ...more });
+    return [clear, parts.map((p) => `${p.likely ? "+" : "-"}${p.id ?? p.label}`).join(" ")];
+  };
+  assert.deepEqual(ask({ commits: [], open: ["a"] }), [true, "+1 file not committed yet"]);
+  assert.deepEqual(ask({ commits: [commit("fix")], open: [] }), [true, "+fix"]);
+  assert.deepEqual(ask({ commits: [commit("fix")], open: ["a", "b"] }), [false, "+fix +2 files not committed yet"]);
+  assert.deepEqual(ask({ commits: [commit("fix"), commit("readme", false)], open: [] }), [false, "+fix -readme"]); // it came with a pull
+  assert.deepEqual(ask({ commits: [commit("readme", false)], open: [] }), [false, "-readme"]);
+  assert.deepEqual(ask({ commits: [commit("ana"), commit("tom")], open: [] }, { theirs: new Set(["ana"]) }), [false, "-ana +tom"]); // another fix since
+  assert.deepEqual(ask({ commits: [], open: ["a"] }, { openTheirs: true }), [false, "-1 file not committed yet"]);
+  assert.deepEqual(ask({ commits: [], open: ["a"] }, { clean: false }), [false, "+1 file not committed yet"]); // some of it lay there before
+  assert.deepEqual(ask({ commits: [], open: [] }), [false, ""]);
+});
+
+test("who is on an issue is only what GitHub says", () => {
+  const now = { state: "open", closed_at: null, assignees: [] as string[], you: "alex", pull_requests: [], branches: [] as string[] };
+  const says = (more: object) => issueSays(151, { ...now, ...more }, () => "2h ago");
+  const pr = (by: string | null) => ({ number: 160, title: "t", by, url: "u" });
+  assert.deepEqual(says({}), { text: "No one is assigned, and there's no open pull request.", taken: false });
+  assert.deepEqual(says({ assignees: ["alex"] }), { text: "You're assigned.", taken: false });
+  assert.deepEqual(says({ assignees: ["alex", "sam"] }), { text: "Sam and you are assigned.", taken: true });
+  assert.deepEqual(says({ pull_requests: [pr("sam")] }), { text: "No one is assigned. PR #160 is open for it, by sam.", taken: true });
+  assert.deepEqual(says({ assignees: ["alex"], pull_requests: [pr("alex")] }), { text: "You're assigned. PR #160 is open for it, by you.", taken: false });
+  assert.deepEqual(says({ branches: ["sam/151"] }), { text: "No one is assigned. Branch sam/151 exists.", taken: true });
+  assert.deepEqual(says({ state: "closed", closed_at: at }), { text: "Issue #151 was closed 2h ago.", taken: true });
+  assert.equal(assigned({ assignee: "sam" }), "sam is assigned"); // from an older server
+});
+
+test("an agent that ended, or was never there, isn't running", () => {
+  const run = (...busy: boolean[]) => busy.reduce<[Pulse | undefined, number]>(([p, t], b) => [agentPulse(p, b, t), t + 2000], [undefined, 0])[0]!.ended;
+  assert.equal(run(false, false), false); // the shell is still starting
+  assert.equal(run(...Array<boolean>(10).fill(false)), false);
+  assert.equal(run(...Array<boolean>(11).fill(false)), true); // not found
+  assert.equal(run(false, true, true, false), false); // between two programs
+  assert.equal(run(false, true, true, false, false), true);
+  assert.equal(run(true, false, false, true), false); // started again by hand
 });

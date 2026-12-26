@@ -9,7 +9,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://fundaos:${POSTGRES_PASSWORD:-fundaos}@db:5432/fundaos
       NANGO_HOST: http://nango-server:3003
     ports:
-      - "8000:8000"
+      # Only this computer. What faces the internet is the HTTPS in front of it.
+      - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy

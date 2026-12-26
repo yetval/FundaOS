@@ -2,7 +2,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Check, Copy, M
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "../lib/dialog";
-import { pickClass } from "../components/ui";
+import { menuClass, MenuItem, pickClass } from "../components/ui";
 import { cn } from "../lib/utils";
 import type { Direction } from "./arrange";
 import { TINTS, WIDTHS, type Tint } from "./look";
@@ -107,13 +107,13 @@ export default function CardMenu(props: Props) {
         aria-expanded={open}
         aria-label={`Change ${title}`}
         title="Size, color and more"
-        className={cn("rounded-lg p-1.5 text-subtle transition-[opacity,background-color,color] duration-150 hover:bg-base-4 hover:text-fg", open ? "bg-base-4 text-fg opacity-100" : className)}
+        className={cn("press-icon flex h-7 w-7 items-center justify-center rounded-lg text-subtle transition-[opacity,background-color,color,scale] hover:bg-base-4 hover:text-fg", open ? "bg-base-4 text-fg opacity-100" : className)}
       >
         <MoreHorizontal className="h-4 w-4" />
       </button>
       {open &&
         createPortal(
-          <div ref={box} role="dialog" aria-label={`Change ${title}`} style={at} className="appear fixed z-40 w-60 rounded-xl bg-base-2 p-1.5 dark:bg-base-3 shadow-[0_18px_50px_-12px_rgb(0_0_0/0.6)]">
+          <div ref={box} role="dialog" aria-label={`Change ${title}`} style={at} className={cn(menuClass, "fixed z-40 w-60")}>
             <div className="px-2.5 pb-2.5 pt-2">
               <div className="text-xs text-subtle">Width</div>
               <div role="group" aria-label="Width" className="mt-1.5 flex gap-1">
@@ -125,7 +125,7 @@ export default function CardMenu(props: Props) {
                     aria-pressed={width === w}
                     aria-label={name}
                     title={name}
-                    className={cn("flex h-8 flex-1 items-center justify-center rounded-lg text-sm disabled:opacity-30", pickClass(width === w), width === w && "font-medium")}
+                    className={cn("press-fill flex h-7 flex-1 items-center justify-center rounded-lg text-sm transition-colors disabled:opacity-30", pickClass(width === w), width === w && "font-medium")}
                   >
                     {short}
                   </button>
@@ -140,7 +140,7 @@ export default function CardMenu(props: Props) {
                     aria-disabled={!props.canMove(to)}
                     aria-label={`Move ${to}`}
                     title={`Move ${to}`}
-                    className="flex h-8 flex-1 items-center justify-center rounded-lg text-muted hover:bg-base-4 hover:text-fg aria-disabled:opacity-30"
+                    className="press-fill menu-hover flex h-7 flex-1 items-center justify-center rounded-lg text-muted transition-colors hover:text-fg aria-disabled:opacity-30"
                   >
                     <Icon aria-hidden className="h-4 w-4" strokeWidth={1.75} />
                   </button>
@@ -175,10 +175,10 @@ export default function CardMenu(props: Props) {
 
 function Item({ icon: Icon, label, run, on, bad }: { icon: LucideIcon; label: string; run: () => void; on?: boolean; bad?: boolean }) {
   return (
-    <button onClick={run} {...(on !== undefined && { "aria-pressed": on })} className={cn("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-base-4", bad ? "text-bad" : "text-fg")}>
+    <MenuItem onClick={run} {...(on !== undefined && { "aria-pressed": on })} className={bad ? "text-bad" : undefined}>
       <Icon aria-hidden className={cn("h-4 w-4", !bad && "text-subtle")} strokeWidth={1.75} />
       <span className="flex-1">{label}</span>
       {on && <Check aria-hidden className="h-3.5 w-3.5" />}
-    </button>
+    </MenuItem>
   );
 }

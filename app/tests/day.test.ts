@@ -43,7 +43,7 @@ test("what a customer pays shows without a meeting, and once with one", () => {
 });
 
 test("an investor's email carries the two numbers, whatever the case of the address", () => {
-  assert.deepEqual(factsFor(dana, known).map((f) => f.value), ["$18,420 MRR", "15.5 mo"]);
+  assert.deepEqual(factsFor(dana, known).map((f) => f.value), ["$18,420 MRR", "15.5 months"]);
   assert.equal(factsFor(dana, { ...known, metrics: { ...metrics, mrr_change_pct: -2 } })[0].note, "Down 2% this week");
 });
 
@@ -60,8 +60,8 @@ const sams = { repo: "lumenlabs/app", number: 151, title: "CSV export times out 
 test("an email says who is on the same problem already", () => {
   const facts = factsFor(priya, { ...known, issues: [{ ...sams, number: 160, assignee: null }, sams] });
   assert.deepEqual(facts.map((f) => f.kind), ["customer", "code", "issue", "meeting"]);
-  assert.deepEqual([facts[2].value, facts[2].note, facts[2].url], ["Issue #151, sam is on it", `Similar: ${sams.title}`, sams.url]);
-  assert.equal(factsFor(priya, { ...known, meetings: [], issues: [{ ...sams, assignee: null }] })[0].value, "Issue #151, nobody is on it");
+  assert.deepEqual([facts[2].value, facts[2].note, facts[2].url], ["Issue #151, sam is assigned", `Similar: ${sams.title}`, sams.url]);
+  assert.equal(factsFor(priya, { ...known, meetings: [], issues: [{ ...sams, assignee: null }] })[0].value, "Issue #151, no one is assigned");
   assert.equal(planDay(brief, { ...known, emails: [priya], issues: [sams] }).decisions[0].facts[2].kind, "issue");
   assert.deepEqual(factsFor(dana, { ...known, metrics: null, issues: [sams] }), []);
 });
@@ -69,6 +69,9 @@ test("an email says who is on the same problem already", () => {
 test("an issue is only matched to an email about the same problem, as on the server", () => {
   const cases = JSON.parse(readFileSync(new URL("../../api/tests/issue_matches.json", import.meta.url), "utf8")) as Record<"same" | "different", [string | null, string][]>;
   for (const [subject, title] of cases.same) assert.ok(issueLike(subject, [{ title, assignee: null }]), `${subject} / ${title}`);
+  // When the subject says nothing, the email does.
+  assert.ok(issueLike("Quick question", [{ title: "Crash on settings page when changing plan", assignee: null }], "Hi. The settings page crashes when I change my plan."));
+  assert.equal(issueLike("Contract", [sams], "There's a small error in clause 4, can you resend the PDF?"), null);
   for (const [subject, title] of cases.different) assert.equal(issueLike(subject, [{ title, assignee: null }]), null, `${subject} / ${title}`);
 });
 
@@ -122,7 +125,8 @@ test("urgent mail that came after the brief still counts, and the waiting line f
 test("the headline never calls a day quiet that wasn't checked", () => {
   const known = { headline: "Written by the server.", checked: [] as string[], missing: ["gmail", "stripe"], failed: [] as string[] };
   assert.equal(headline(0, 0, known), "Nothing is linked yet");
-  assert.equal(headline(0, 0, { ...known, checked: ["revenue", "cash"], missing: ["gmail"] }), "Nothing urgent in your revenue and cash. Email isn't linked");
+  assert.equal(headline(0, 0, { ...known, checked: ["revenue", "cash"], missing: ["gmail"] }), "Nothing urgent in your revenue. Email isn't linked yet");
+  assert.equal(headline(0, 0, { ...known, checked: ["cash"], missing: ["gmail"] }), "Email isn't linked yet");
   assert.equal(headline(0, 1, { ...known, checked: ["revenue"], missing: [], failed: ["Gmail", "Mercury"] }), "Gmail and Mercury didn't answer, so this may be incomplete");
   assert.equal(headline(1, 1, { ...known, failed: ["Gmail"] }), "1 thing needs you today");
   // A server from before this was kept: its own words, not a guess.

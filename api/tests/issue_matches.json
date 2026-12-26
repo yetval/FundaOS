@@ -6,7 +6,12 @@
     ["Usage meter counts events twice", "Usage meter double-counts retried events"],
     ["Can\u2019t log in with Google", "Google login fails for new accounts on Safari"],
     ["URGENT: invoice PDF is blank", "Blank invoice PDF when the logo is missing"],
-    ["Webhook deliveries keep failing", "Webhook delivery errors are not retried"]
+    ["Webhook deliveries keep failing", "Webhook delivery errors are not retried"],
+    ["CSV export failing again", "CSV export times out for workspaces over 50k rows"],
+    ["Our CSV export never finishes", "CSV export times out for workspaces over 50k rows"],
+    ["503 errors from your API", "API returns 503 when the connection pool is full"],
+    ["Can't sign in with Google", "Google login fails for new accounts on Safari"],
+    ["Password reset email never arrives", "Password reset emails not sent to Outlook addresses"]
   ],
   "different": [
     ["CSV import times out", "CSV export times out for workspaces over 50k rows"],
@@ -22,6 +27,10 @@
     ["Ticket 50412 about 50412 is broken", "Import of 50412 rows fails"],
     ["Help!", "Help page is broken"],
     ["", "CSV export times out"],
-    [null, "CSV export times out"]
+    [null, "CSV export times out"],
+    ["Team invite email is wrong", "Wrong team shown in invite email footer"],
+    ["User list missing names", "User names missing from audit log list"],
+    ["Invoice PDF fails to email", "Invoice PDF fails to render in Japanese"],
+    ["CSV export times out on the EU server", "CSV export times out in Safari only"]
   ]
 }

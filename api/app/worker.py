@@ -7,11 +7,12 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
+from . import backup
 from .agent import llm, setup
 from .config import get_settings
 from .db import SessionLocal
 from .integrations.client import NotConnected, connection_status
-from .models import Email, User
+from .models import Email, User, utcnow
 from .services import brief, inbox, raising, uptime
 
 
@@ -41,10 +42,13 @@ async def _inbox_and_brief_loop() -> None:
     settings = get_settings()
     interval = max(60, settings.inbox_sync_interval_seconds)
     while True:
+        await asyncio.to_thread(backup.make)  # the app can stay open for weeks
         try:
             async with SessionLocal() as db:
-                users = (await db.execute(select(User))).scalars().all()
-                for user in users:
+                for id in (await db.execute(select(User.id))).scalars().all():
+                    user = await db.get(User, id, populate_existing=True)
+                    if user is None:  # deleted meanwhile
+                        continue
                     await setup.use(db, user)
                     status = await connection_status(user.id)
                     if status["gmail"]["connected"]:
@@ -58,6 +62,7 @@ async def _inbox_and_brief_loop() -> None:
                         except Exception as exc:
                             print(f"[worker] inbox sync failed for a user: {exc.__class__.__name__}")
                             await db.rollback()
+                            await db.refresh(user)  # forgotten with the rollback, and the brief needs it
                     if user.onboarded and _brief_is_due(user, settings.brief_hour_utc):
                         try:
                             await brief.today(db, user, user.tz_offset or 0)
@@ -76,7 +81,7 @@ async def _predraft_urgent(db, user: User, limit: int = 3) -> None:
     pending = (
         await db.execute(
             select(Email)
-            .where(Email.user_id == user.id, Email.lane == "urgent", Email.status == "new", Email.draft.is_(None), inbox.in_view("open"))
+            .where(Email.user_id == user.id, Email.received_at >= utcnow() - timedelta(days=inbox.NEW_DAYS), Email.lane == "urgent", Email.status == "new", Email.draft.is_(None), inbox.in_view("open"))
             .order_by(Email.received_at.desc())
             .limit(limit)
         )

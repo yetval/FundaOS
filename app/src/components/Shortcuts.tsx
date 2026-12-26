@@ -7,7 +7,9 @@ import { isShortcut } from "../lib/access";
 import { isTyping } from "../lib/keys";
 import { navFor } from "../lib/nav";
 import { modKey } from "../lib/utils";
-import { Kbd } from "./ui";
+import { IconButton, Kbd } from "./ui";
+import { CLOSE, OPEN } from "../lib/motion";
+import { isDesktop } from "../workspace/catalog";
 
 type Line = [keys: string[], what: string];
 
@@ -37,6 +39,8 @@ const anywhere = (role: Role): Line[] => [
   ...navFor(role).map(({ label }, i): Line => [[`${modKey}${i + 1}`], label]),
   [[`${modKey}K`], "Ask or jump"],
   [[`${modKey},`], "Settings"],
+  // A browser has its own.
+  ...(isDesktop() ? [[[`${modKey}+`, `${modKey}−`, `${modKey}0`], "Larger, smaller, usual size"] as Line] : []),
   [["?"], "This list"],
 ];
 
@@ -93,7 +97,7 @@ export default function Shortcuts({ role, off }: { role: Role; off: boolean }) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.12 }}
+            transition={CLOSE}
             className="fixed inset-0 z-50 bg-black/45"
             onClick={() => setOpen(false)}
           />
@@ -104,17 +108,17 @@ export default function Shortcuts({ role, off }: { role: Role; off: boolean }) {
             aria-labelledby="shortcuts-title"
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, transition: { duration: 0.08 } }}
-            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed left-1/2 top-[10vh] z-50 max-h-[80vh] w-[640px] max-w-[92vw] -translate-x-1/2 overflow-y-auto rounded-2xl bg-base-2 px-6 pb-6 pt-5 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
+            exit={{ opacity: 0, transition: CLOSE }}
+            transition={OPEN}
+            className="fixed left-1/2 top-24 z-50 max-h-[calc(100vh-8rem)] w-[640px] max-w-[92vw] -translate-x-1/2 overflow-y-auto rounded-2xl bg-base-2 px-6 pb-6 pt-5 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
           >
             <div className="flex items-center justify-between">
               <h2 id="shortcuts-title" className="text-lg font-medium text-fg">
                 Keyboard shortcuts
               </h2>
-              <button ref={close} onClick={() => setOpen(false)} title="Close" aria-label="Close" className="-mr-1.5 rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
+              <IconButton ref={close} label="Close" onClick={() => setOpen(false)} className="-mr-1.5">
                 <X className="h-4 w-4" />
-              </button>
+              </IconButton>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-x-10">
               <div className="space-y-5">

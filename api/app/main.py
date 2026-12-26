@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -10,11 +12,13 @@ from . import worker
 from .agent import llm
 from .agent.llm import LLMUnavailable, Refused
 from .config import get_settings
-from .db import init_db
+from .db import engine, init_db
 from .firebase import init_firebase
 from .integrations.client import NotConnected, ProviderError
-from .routes import account, ai, apps, assistant, core, customers, inbox, market, media, promises, raising, runway, systems, work
+from .routes import account, ai, apps, assistant, claims, core, customers, inbox, market, media, promises, raising, runway, systems, work
 from .services.secrets import CannotStore
+from .services.sending import NotSaved
+from .trouble import Trouble, refused
 
 
 @asynccontextmanager
@@ -27,10 +31,14 @@ async def lifespan(app: FastAPI):
     yield
     for t in tasks:
         t.cancel()
+    if tasks:
+        await asyncio.wait(tasks, timeout=1)
+    await engine.dispose()  # closed properly, the database is one file again, and safe to copy
 
 
 app = FastAPI(title="FundaOS API", version="0.1.0", lifespan=lifespan)
 
+app.add_middleware(Trouble)  # the last one added is the outermost, so its answers get the headers below
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().origins,
@@ -38,6 +46,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+app.add_exception_handler(RequestValidationError, refused)  # type: ignore[arg-type]
 
 
 @app.exception_handler(NotConnected)
@@ -73,6 +84,11 @@ async def _cannot_store(_: Request, exc: CannotStore):
     return JSONResponse(status_code=400, content={"detail": str(exc), "code": "cannot_store"})
 
 
+@app.exception_handler(NotSaved)
+async def _not_saved(_: Request, exc: NotSaved):
+    return JSONResponse(status_code=500, content={"detail": str(exc), "code": "sent_not_saved"})
+
+
 @app.get("/health")
 async def health():
     return {"status": "ok"}
@@ -82,6 +98,7 @@ app.include_router(core.router)
 app.include_router(account.router)
 app.include_router(inbox.router)
 app.include_router(promises.router)
+app.include_router(claims.router)
 app.include_router(systems.router)
 app.include_router(assistant.router)
 app.include_router(runway.router)

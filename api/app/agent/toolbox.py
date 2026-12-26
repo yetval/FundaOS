@@ -165,7 +165,7 @@ def build_server(ctx: FounderContext) -> MCPServer:
     @server.tool(description="Open GitHub issues across the founder's main repos, newest first.")
     @_safe
     async def github_open_issues() -> Any:
-        return await github.open_issues(ctx.user_id, ctx.github_repos)
+        return await github.open_issues(ctx.user_id, ctx.github_repos, limit=20)
 
     @server.tool(description="The round being raised, its target, and investors found in email with their stage and how likely each is.")
     @_safe
@@ -190,7 +190,7 @@ def build_server(ctx: FounderContext) -> MCPServer:
         names = {m.id: m.name for m in monitors}
         return {
             "monitors": [
-                {"name": m.name, "url": m.url, "status": m.last_status, "latency_ms": m.last_latency_ms} for m in monitors
+                {"name": m.name, "url": m.url, "status": m.last_status, "latency_ms": m.last_latency_ms, "last_checked_at": m.last_checked_at} for m in monitors
             ],
             "incidents": [
                 {

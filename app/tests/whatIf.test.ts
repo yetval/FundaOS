@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Metrics, Raise } from "../src/lib/api.ts";
-import { EMPTY_PLAN, forecast, monthKey, monthsInWords, round1, startingPoint, type Plan } from "../src/lib/runway.ts";
+import { EMPTY_PLAN, forecast, monthKey, monthsText, round1, startingPoint, type Plan } from "../src/lib/runway.ts";
 import { answered, answerWhatIf, EXAMPLE, readWhatIf, type Change } from "../src/lib/whatIf.ts";
 
 const today = new Date(2026, 11, 24);
@@ -21,7 +21,7 @@ const problem = (q: string): string => {
   return read.problem;
 };
 const answer = (q: string, saved: Plan | null = EMPTY_PLAN, metrics = m) => answerWhatIf(changes(q), metrics, saved, round, today);
-const months = (p: Partial<Plan>) => monthsInWords(round1(forecast(startingPoint(m)!, plan(p), today).months!));
+const months = (p: Partial<Plan>) => monthsText(round1(forecast(startingPoint(m)!, plan(p), today).months!));
 
 test("two hires: the same number as the Runway page, and what was assumed", () => {
   const two = months({ hires: [hire("a"), hire("b")] });
@@ -48,7 +48,7 @@ test("each kind of change is the plan the page would make of it", () => {
 });
 
 test("what can't be read gets no number, and says which part", () => {
-  for (const q of ["what if we hire two or three people", "what if we hire a few people", "what if we hire a team", "what if we don't hire two people", "what if we may hire two people", "what if we hire two people later", "what if we hire two people every quarter", "what if we hire two people for 3 months", "what if we hire 1 salesperson at 12 a month", "what if we hire two people, one in March", "what if we raise €4M", "what if we raise 1,5M", "what if we raise prices by 10%", "what if costs go up 10% a month", "what if we add $50k in revenue"])
+  for (const q of ["what if we hire two or three people", "what if we hire a few people", "what if we hire a team", "what if we don't hire two people", "what if we may hire two people", "what if we hire two people later", "what if we hire two people every quarter", "what if we hire two people for 3 months", "what if we hire 1 salesperson at 12 a month", "what if we hire two people, one in March", "what if we raise prices by 10%", "what if costs go up 10% a month", "what if we add $50k in revenue"])
     assert.match(problem(q), /^I can't read “.+”, so there's no number\./, q);
   assert.match(problem("what if we hire two people and buy a boat"), /“buy a boat”/);
   // One missing word is asked for.
@@ -61,6 +61,7 @@ test("what can't be read gets no number, and says which part", () => {
   assert.match(problem("what if we hire a contractor"), /cost a month/);
   assert.match(problem("what if we raise a seed round"), /How much/);
   assert.match(problem("what if we hire two people in January 2025"), /in the past/);
+  assert.match(problem("what if we raise €4M"), /in dollars/);
   assert.match(problem("what if we raise $1M and raise $2M"), /one at a time/);
 });
 
@@ -79,10 +80,10 @@ test("the saved plan is never mixed in without saying so", () => {
   assert.match(answer("how long does our cash last with our plan"), /nothing in your plan yet/);
 });
 
-test("our round is the one in the plan, or the target on the Raise tab, and never made up", () => {
+test("our round is the one in the plan, or the target on the Investors page, and never made up", () => {
   assert.match(answer("what if we close our round"), /Counts your \$4,000,000 target\. Assumes the money is there now\.$/);
   assert.match(answer("what if we close our round", plan({ raise: { amount: 3e6, month: "2027-06" } })), /Counts your \$3,000,000 raise arriving in June 2027\./);
-  assert.match(answer("what if we close our series a"), /The round on the Raise tab is Seed/);
+  assert.match(answer("what if we close our series a"), /The round on the Investors page is Seed/);
   const none = { round: { value: null }, target: { value: null } } as typeof round;
   assert.match(answerWhatIf(changes("what if we close our round"), m, EMPTY_PLAN, none, today), /no target yet/);
 });
@@ -93,9 +94,9 @@ test("unknown revenue isn't grown from zero, and costs can't be cut below nothin
 });
 
 test("a long line of nonsense is read at once", () => {
-  const began = performance.now();
+  const began = process.cpuUsage();
   readWhatIf(`what if we hire ${"a ".repeat(1900)}people?`, today);
-  assert.ok(performance.now() - began < 1000);
+  assert.ok(process.cpuUsage(began).user < 2_000_000);
   assert.equal(monthKey(today), "2026-12");
 });
 
@@ -114,4 +115,10 @@ test("what was asked back can be answered in two words", () => {
 test("the period can come after what the money is for", () => {
   assert.equal(answer("what if we spend 20k more on ads every month from february"), answer("what if we spend 20k more every month on ads from february"));
   assert.match(answer("what if we spend 20k more on ads every month from february"), /costs up \$20,000 a month from February 2027/);
+});
+
+test("amounts follow the same rule as in every field", () => {
+  assert.equal(answer("what if we raise 1,5M"), answer("what if we raise $1.5M"));
+  assert.equal(answer("what if we raise 2 million"), answer("what if we raise $2,000,000"));
+  for (const q of ["what if we raise $1,250M", "what if we raise $1.250M"]) assert.match(problem(q), /could be 1,250,000 or 1,250,000,000/, q);
 });

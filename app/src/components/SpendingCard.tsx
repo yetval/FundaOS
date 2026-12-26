@@ -2,19 +2,20 @@ import { useState } from "react";
 import type { Metrics } from "../lib/api";
 import { monthKey } from "../lib/runway";
 import { cn, money } from "../lib/utils";
-import { Card, CardTitle } from "./ui";
+import { longMonth, monthName, monthOf } from "../lib/format";
+import { Card } from "./ui";
 
 const HEIGHT = 132;
-const name = (month: string, style: "short" | "long" = "short") => {
-  const [y, m] = month.split("-").map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString(undefined, style === "short" ? { month: "short" } : { month: "long", year: "numeric" });
-};
+const name = (month: string, style: "short" | "long" = "short") => (style === "short" ? monthName(monthOf(month), "short") : longMonth(monthOf(month)));
+
+/** The same every month. Then a chart of it says nothing, and one sentence on the page is enough. */
+export const isSteady = ({ spending, monthly_expenses }: Metrics) => monthly_expenses !== null && spending?.projection?.trend_pct === 0 && (spending.history?.length ?? 0) >= 3;
 
 /** What was spent in each full month, and what the next ones are expected to cost. */
 export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
   const [at, setAt] = useState<number | null>(null);
   const { history = [], projection } = m.spending ?? {};
-  if (!projection || m.monthly_expenses === null) return null;
+  if (!projection || m.monthly_expenses === null || (isSteady(m) && !m.runway_notes?.length)) return null;
   // This month isn't over, so it's shown at the average.
   const bars = [...history.map((h) => ({ ...h, ahead: false })), { month: monthKey(new Date()), out: m.monthly_expenses, ahead: true }, ...projection.months.map((p) => ({ month: p.month, out: p.out, ahead: true }))];
   const top = Math.max(1, ...bars.map((b) => b.out));
@@ -23,13 +24,10 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
   const shown = at === null ? null : bars[at];
   const days = m.spending?.window_days ?? 90;
   const notes = m.runway_notes ?? [];
-  // Level bars say nothing the sentence above them doesn't.
-  const steady = trend === 0 && history.length >= 3;
 
   return (
-    <Card className="min-w-0 p-6">
-      <CardTitle>Spending</CardTitle>
-      <p className="mt-1 text-sm leading-relaxed text-muted">
+    <Card title="Spending">
+      <p className="text-sm text-muted">
         {money(m.monthly_expenses)} a month on average, over the last {days >= 89 ? "three months" : `${days} days`}.{" "}
         {trend === 0
           ? history.length < 3
@@ -38,11 +36,11 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
           : `${trend > 0 ? "Rising" : "Falling"} by about ${Math.abs(trend)}% a month, so the forecast goes to ${money(last.out)} by ${name(last.month, "long")} and stays there.`}
       </p>
       {notes.map((note) => (
-        <p key={note} className="mt-1 text-sm leading-relaxed text-muted">
+        <p key={note} className="mt-1 text-sm text-muted">
           {note}
         </p>
       ))}
-      {!steady && (
+      {!isSteady(m) && (
         <>
       <div className="mt-4 h-4 text-xs text-subtle" aria-live="polite">
         {shown ? (
@@ -86,7 +84,7 @@ export default function SpendingCard({ metrics: m }: { metrics: Metrics }) {
           </span>
         ))}
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-subtle">From Mercury, without transfers between your own accounts.</p>
+      <p className="mt-3 text-xs text-subtle">From Mercury, without transfers between your own accounts.</p>
         </>
       )}
     </Card>

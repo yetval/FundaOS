@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EMPTY_PLAN } from "../src/lib/runway.ts";
-import { cashLines, hasCash, nextPart, numbersMissing, numbersUsed, partsLeft, suggested, undecided, unfilled, withCash, withoutCash } from "../src/lib/updates.ts";
+import { blank, cashLines, hasCash, nextPart, numbersMissing, numbersUsed, partsLeft, standing, suggested, undecided, unfilled, withCash, withoutCash } from "../src/lib/updates.ts";
 
 test("an outline counts the parts only the founder can write, by the server's own words", () => {
   const server = readFileSync(new URL("../../api/app/services/updates.py", import.meta.url), "utf8");
@@ -86,4 +86,22 @@ test("the raise suggests who said yes first, with why, and names who is still de
   assert.deepEqual(suggested(investors, []).map((s) => `${s.name}: ${s.why}`), ["Grace: committed $50,000", "Dana: in due diligence"]);
   assert.deepEqual(suggested(investors, ["GRACE@g.com", "dana@northside.vc"]), []);
   assert.deepEqual(undecided(investors, ["Dana@northside.vc", "ben@c.vc", "grace@g.com"]), ["Dana, in due diligence", "Ben, passed"]);
+});
+
+test("an update without a subject or without a word in it isn't ready", () => {
+  assert.equal(blank("December", "Hi"), null);
+  assert.equal(blank("  ", "Hi"), "Add a subject.");
+  assert.equal(blank("December", " \n "), "There's nothing in it yet.");
+});
+
+test("a card shows the newest draft, or what went out this month, and otherwise when the last one went out", () => {
+  const row = (id: number, status: "draft" | "sent", sent_at: string | null = null) => ({ id, status, sent_at, period: "", subject: "", body: "", metrics: {}, recipients: [], created_at: "" });
+  const now = new Date(2026, 11, 25);
+  const at = (month: number, day: number) => new Date(2026, month, day, 12).toISOString();
+  const ids = (list: ReturnType<typeof row>[]) => Object.values(standing(list, now)).map((u) => u?.id ?? null);
+  assert.deepEqual(ids([]), [null, null, null]);
+  assert.deepEqual(ids([row(3, "draft"), row(2, "sent", at(11, 3))]), [3, null, 2]);
+  assert.deepEqual(ids([row(2, "sent", at(11, 3)), row(1, "draft")]), [null, 2, 2]);
+  assert.deepEqual(ids([row(2, "sent", at(10, 3)), row(1, "sent", at(9, 3))]), [null, null, 2]);
+  assert.deepEqual(ids([row(2, "sent", new Date(2025, 11, 3).toISOString())]), [null, null, 2], "last December isn't this one");
 });

@@ -12,6 +12,7 @@ from ..auth import current_user
 from ..db import get_db
 from ..models import User
 from ..services import raising
+from ..trouble import Body
 
 router = APIRouter(prefix="/raise", tags=["raise"])
 
@@ -29,7 +30,7 @@ async def scan(user: User = Depends(current_user), db: AsyncSession = Depends(ge
     return await raising.scan(db, user)
 
 
-class RaisePatch(BaseModel):
+class RaisePatch(Body):
     """A null goes back to what the mail says, and "none" is no round, whatever the mail says."""
 
     round: raising.Round | Literal["none"] | None = None
@@ -44,7 +45,7 @@ async def change_raise(patch: RaisePatch, user: User = Depends(current_user), db
     return raising.view(user)
 
 
-class InvestorPatch(BaseModel):
+class InvestorPatch(Body):
     email: str = Field(pattern=EMAIL, max_length=320)
     name: str | None = Field(None, max_length=200)
     firm: str | None = Field(None, max_length=200)

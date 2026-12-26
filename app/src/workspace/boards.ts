@@ -1,6 +1,8 @@
 import type { Workspace, WorkspaceLayoutItem, WorkspacePanel } from "../lib/api";
 import { placed } from "./arrange.ts";
 import { PANEL_BY_TYPE, newPanelId, type PanelDef } from "./catalog.ts";
+import { mended } from "./mend.ts";
+import { ARRANGED, lowest, tightest } from "./sizes.ts";
 
 /*
  * Several boards, saved as one document. The first board sits at the top level of that document, where
@@ -29,7 +31,8 @@ export type Config = Record<string, unknown>;
 
 export const newBoardId = () => newPanelId("board");
 
-export function toBoards(ws: Workspace): Boards {
+export function toBoards(saved: Workspace): Boards {
+  const ws = mended(saved);
   const first: Board = { id: ws.id || "home", name: ws.name || "Home", panels: ws.panels, layout: ws.layout };
   const boards = [first, ...(ws.boards ?? []).filter((b) => b.id !== first.id)];
   return { active: boards.some((b) => b.id === ws.active) ? ws.active! : first.id, boards };
@@ -37,7 +40,7 @@ export function toBoards(ws: Workspace): Boards {
 
 export function toWorkspace({ active, boards }: Boards): Workspace {
   const [first, ...rest] = boards;
-  return { version: 2, ...first, active, boards: rest };
+  return { version: ARRANGED, ...first, active, boards: rest };
 }
 
 export const activeBoard = (doc: Boards): Board => doc.boards.find((b) => b.id === doc.active) ?? doc.boards[0];
@@ -89,7 +92,7 @@ export const isFull = (board: Board) => board.panels.length >= MAX_PANELS;
 
 export function addPanel(board: Board, panel: WorkspacePanel, def: PanelDef): Board {
   if (isFull(board)) return board;
-  return { ...board, panels: [...board.panels, panel], layout: [...board.layout, placed(board.layout, { i: panel.id, w: def.w, h: def.h }, def.minW)] };
+  return { ...board, panels: [...board.panels, panel], layout: [...board.layout, placed(board.layout, { i: panel.id, w: def.w, h: def.h }, tightest(def.type), (_, w) => lowest(def.type, w))] };
 }
 
 /** Puts a wide panel above everything else. */

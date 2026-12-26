@@ -12,11 +12,13 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import backup
 from ..agent.setup import PROVIDERS
 from ..config import get_settings
+from ..db import scrub
 from ..integrations import app_oauth, buffer, mcp_read, signin
 from ..integrations.apps import BY_ID
-from ..models import AiUsage, Brief, Check, Credential, Email, Incident, InvestorUpdate, Monitor, OAuthValue, Promise, User
+from ..models import AiUsage, Brief, Check, Credential, Email, FixClaim, Incident, InvestorUpdate, Monitor, OAuthValue, Promise, User
 from . import brief, customers, inbox, raising
 
 REVOKE_SECONDS = 20
@@ -69,7 +71,9 @@ async def forget_mail(db: AsyncSession, user: User) -> int:
     async with inbox._sync_locks[user.id], raising._locks[user.id], brief._locks[user.id]:
         await db.refresh(user)
         gone = (await db.execute(delete(Email).where(Email.user_id == user.id))).rowcount
+        await db.execute(delete(FixClaim).where(FixClaim.user_id == user.id))
         await db.execute(delete(Promise).where(Promise.user_id == user.id))  # each is about an email, and holds text for it
+        user.mail_gap = None
         if user.fundraise:
             user.fundraise = {k: v for k, v in user.fundraise.items() if k not in ("found", "scanned_at")} or None
         # Briefs quote senders and subjects. Today's is written again without them, the older ones keep their other lines.
@@ -78,7 +82,15 @@ async def forget_mail(db: AsyncSession, user: User) -> int:
         for old in (await db.execute(select(Brief).where(Brief.user_id == user.id))).scalars():
             old.items = [i for i in old.items if i.get("kind") != "email"]
         await db.commit()
+        await asyncio.to_thread(_clean_file)
+        await asyncio.to_thread(backup.make, now=True)
     return gone
+
+
+def _clean_file() -> None:
+    """The copies of the database hold what was deleted, and so does the free space in it."""
+    backup.forget()
+    scrub()
 
 
 async def _try(work: Awaitable[Any]) -> None:
@@ -96,7 +108,7 @@ async def restart_demo(db: AsyncSession, user: User, setup: bool) -> None:
     async with inbox._sync_locks[user.id], raising._locks[user.id], brief._locks[user.id]:
         sites = select(Monitor.id).where(Monitor.user_id == user.id)
         await db.execute(delete(Check).where(Check.monitor_id.in_(sites)).execution_options(synchronize_session=False))
-        for table in (Incident, Monitor, Email, Promise, Brief, InvestorUpdate, AiUsage):
+        for table in (Incident, Monitor, Email, Promise, FixClaim, Brief, InvestorUpdate, AiUsage):
             await db.execute(delete(table).where(table.user_id == user.id).execution_options(synchronize_session=False))
         keep = {"id", "email", "name", "tz_offset", "ai_models", "ai_monthly_budget", "created_at"}
         for column in User.__table__.columns:
@@ -112,11 +124,12 @@ async def forget_everything(db: AsyncSession, user: User) -> None:
     async with inbox._sync_locks[user.id], raising._locks[user.id], brief._locks[user.id]:
         sites = select(Monitor.id).where(Monitor.user_id == user.id)
         await db.execute(delete(Check).where(Check.monitor_id.in_(sites)).execution_options(synchronize_session=False))
-        for table in (Incident, Monitor, Email, Promise, Brief, InvestorUpdate, AiUsage, Credential):
+        for table in (Incident, Monitor, Email, Promise, FixClaim, Brief, InvestorUpdate, AiUsage, Credential):
             await db.execute(delete(table).where(table.user_id == user.id).execution_options(synchronize_session=False))
         await db.execute(delete(OAuthValue).where(OAuthValue.key.startswith(app_oauth.StoreKey.user_prefix(user.id), autoescape=True)).execution_options(synchronize_session=False))
         await db.execute(delete(User).where(User.id == user.id).execution_options(synchronize_session=False))
         await db.commit()
+        await asyncio.to_thread(_clean_file)
     mcp_read.forget(user.id)
     customers.forget(user.id)
     buffer.forget(user.id)

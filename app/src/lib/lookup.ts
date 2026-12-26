@@ -1,7 +1,7 @@
 import type { api, ChatTurn, Incident, Lead, Metrics } from "./api";
 import { headline, people, planDay } from "./day.ts";
 import * as cache from "./cache.ts";
-import { CAP_MONTHS, EMPTY_PLAN, forecast, forecastText, monthsInWords, planLabel, planText, runwaySource, startingPoint, untilText, type Plan } from "./runway.ts";
+import { CAP_MONTHS, EMPTY_PLAN, forecast, forecastText, monthsText, planLabel, planText, runwaySource, startingPoint, untilText, type Plan } from "./runway.ts";
 import { waitingLine } from "./promises.ts";
 import { money, timeAgo } from "./utils.ts";
 import { answerWhatIf, readWhatIf } from "./whatIf.ts";
@@ -27,7 +27,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 /** Up to three by name, and how many more there are. */
 const some = (words: string[]) => (words.length > 3 ? `${words.slice(0, 3).join(", ")} and ${words.length - 3} more` : list(words));
 /** The server lists this many at most, so a full list may not be all of them. */
-const MOST_ISSUES = 20;
+const MOST_ISSUES = 100;
 const MOST_REPORTS = 8;
 const MOST_LEADS = 12;
 const atLeast = (n: number, most: number) => (n >= most ? "At least " : "");
@@ -45,11 +45,11 @@ const runway: Look = async (read, { now, sample }) => {
   const [m, plan] = await Promise.all([read.metrics(), planOf(read)]);
   const at = startingPoint(m);
   if (!at) return noNumbers(m);
-  const planned = !plan ? " Your saved plan didn't load, so it isn't counted." : planText(plan, at, now) ? ` ${planLabel(plan, now)}: ${forecastText(forecast(at, plan, now)).replace(/ mo$/, " months")}.` : "";
+  const planned = !plan ? " Your saved plan didn't load, so it isn't counted." : planText(plan, at, now) ? ` ${planLabel(plan, now, at)}: ${forecastText(forecast(at, plan, now)).replace(/ mo$/, " months")}.` : "";
   const until = untilText(forecast(at, EMPTY_PLAN, now), now);
   const from = `${money(at.cash)} in cash${at.burn > 0 ? ` and ${money(at.burn)} net burn a month` : ", and money in covers money out"}`;
   // Past ten years the sentence after it says all there is to say.
-  return say(m.runway_months === null || m.runway_months > CAP_MONTHS ? `${until}. You have ${from}.${planned}` : `${monthsInWords(m.runway_months)}. ${until}, from ${from}.${planned}`, runwaySource(m, sample), "/runway", "Open Runway");
+  return say(m.runway_months === null || m.runway_months > CAP_MONTHS ? `${until}. You have ${from}.${planned}` : `${monthsText(m.runway_months)}. ${until}, from ${from}.${planned}`, runwaySource(m, sample), "/runway", "Open Runway");
 };
 
 /** "How long does our cash last if we hire two people?" Null for any other kind of question. */
@@ -87,18 +87,18 @@ const attention: Look = async (read, { now, investors, sample }) => {
 const investorsToChase: Look = async (read, { sample }) => {
   const raise = await read.raise();
   const open = raise.investors.filter((i) => i.stage !== "passed" && i.stage !== "committed").slice(0, 3);
-  if (!open.length) return say(raise.scanned_at ? "No open investor conversations were found in your email." : raise.investors.length ? "Everyone on your list has committed or passed. Link Gmail to find more in your email." : "No investors yet. Add one on the Raise page, or link Gmail to find them in your email.", null, "/raise", "Open Raise");
+  if (!open.length) return say(raise.scanned_at ? "No open investor conversations were found in your email." : raise.investors.length ? "Everyone on your list has committed or passed. Link Gmail to find more in your email." : "No investors yet. Add one on the Investors page, or link Gmail to find them in your email.", null, "/raise", "Open Investors");
   const who = open.map((i) => `${i.name || i.email}${i.firm ? ` at ${i.firm}` : ""}${i.last?.at ? ` (last wrote ${timeAgo(i.last.at)})` : ""}`);
-  return say(`Most likely first: ${list(who)}. That order is by how far along you are with them and how recently they wrote.`, sample ? "sample email" : "your email", "/raise", "Open Raise");
+  return say(`Most likely first: ${list(who)}. That order is by how far along you are with them and how recently they wrote.`, sample ? "sample email" : "your email", "/raise", "Open Investors");
 };
 
 const raiseStands: Look = async (read, { sample }) => {
   const raise = await read.raise();
   const open = raise.investors.filter((i) => i.stage !== "passed").length;
-  if (!raise.round.value && !raise.target.value && !open) return say("No round has been found or filled in yet.", null, "/raise", "Open Raise");
+  if (!raise.round.value && !raise.target.value && !open) return say("No round has been found or filled in yet.", null, "/raise", "Open Investors");
   const committed = raise.target.value ? `${money(raise.committed)} of ${money(raise.target.value)} is committed` : `${money(raise.committed)} is committed`;
   const unsaid = raise.investors.filter((i) => i.stage === "committed" && !i.amount).length;
-  return say(`${raise.round.value ? `${raise.round.value}: ` : ""}${committed}${unsaid ? `, and ${count(unsaid, "investor")} said yes without an amount` : ""}. ${count(open, "investor")} ${open === 1 ? "hasn't" : "haven't"} passed.`, sample ? "sample email" : "your email and what you filled in", "/raise", "Open Raise");
+  return say(`${raise.round.value ? `${raise.round.value}: ` : ""}${committed}${unsaid ? `, and ${count(unsaid, "investor")} said yes without an amount` : ""}. ${count(open, "investor")} ${open === 1 ? "hasn't" : "haven't"} passed.`, sample ? "sample email" : "your email and what you filled in", "/raise", "Open Investors");
 };
 
 const issues: Look = async (read, { sample }) => {

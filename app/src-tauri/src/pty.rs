@@ -232,6 +232,13 @@ impl Terminals {
     busy(&mut shells)
   }
 
+  /// Whether a program runs in one terminal. False once it ended and its shell waits for a command.
+  fn is_busy(&self, id: u32) -> bool {
+    let Ok(mut sessions) = self.sessions.lock() else { return false };
+    let Some(session) = sessions.get_mut(&id) else { return false };
+    matches!(session.child.try_wait(), Ok(None)) && busy(&mut [session]) > 0
+  }
+
   fn take_all(&self) -> Vec<Session> {
     self.sessions.lock().map(|mut open| open.drain().map(|(_, session)| session).collect()).unwrap_or_default()
   }
@@ -405,6 +412,12 @@ pub fn pty_resize(state: State<'_, Terminals>, id: u32, cols: u16, rows: u16) ->
   session.master.resize(size(cols, rows)).map_err(|e| e.to_string())
 }
 
+/// Whether the agent in a terminal is still there. Its shell stays open after it, so an open terminal says nothing.
+#[tauri::command(async)]
+pub fn pty_busy(state: State<'_, Terminals>, id: u32) -> bool {
+  state.is_busy(id)
+}
+
 #[tauri::command(async)]
 pub fn pty_kill(state: State<'_, Terminals>, id: u32) -> Result<(), String> {
   let session = state.sessions.lock().map_err(|e| e.to_string())?.remove(&id);
@@ -551,8 +564,18 @@ mod tests {
     assert!(soon(|| shown.terminals.working() == 0));
     shown.type_in(if cfg!(windows) { "ping -n 100 127.0.0.1\r" } else { "sleep 100\r" });
     assert!(soon(|| shown.terminals.working() == 1));
+    assert!(shown.terminals.is_busy(shown.id) && !shown.terminals.is_busy(shown.id + 1));
     shown.terminals.end_all();
+    assert!(!shown.terminals.is_busy(shown.id));
     assert_eq!(shown.terminals.working(), 0);
+  }
+
+  #[test]
+  fn an_agent_that_ends_or_is_not_there_leaves_only_its_shell() {
+    let mut shown = Shown::open(shell_command(), Some("fundaos-no-such-agent; echo over-$((40+2))"));
+    assert!(shown.shows("over-42"), "output was: {}", shown.text);
+    assert!(soon(|| !shown.terminals.is_busy(shown.id)));
+    assert!(!shown.terminals.sessions.lock().unwrap().is_empty(), "the shell is still open");
   }
 
   #[test]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any
 
 import httpx
@@ -36,6 +37,14 @@ def _money(v: float, currency: str = "usd") -> str:
 def keywords(subject: str | None) -> str:
     words = [w for w in re.findall(r"[a-zA-Z]{3,}", subject or "") if w.lower() not in STOPWORDS]
     return " ".join(words[:4])
+
+
+def _since(day: str | None) -> str:
+    """How long they have been a customer, the way people say it. Nothing when Stripe doesn't say."""
+    try:
+        return f"customer since {date.fromisoformat(day or ''):%B %Y}, "
+    except ValueError:
+        return ""
 
 
 async def _emails_from(db: AsyncSession, user: User, addresses: list[str]) -> list[Email]:
@@ -116,7 +125,7 @@ async def prep_event(db: AsyncSession, user: User, event: dict[str, Any], metric
             points.append(numbers)
     for c in customers:
         plan = ", ".join(p for p in c.get("plans") or [] if p) or "no plan"
-        points.append(f"{c.get('name') or c.get('email')}: customer since {c.get('customer_since')}, {plan}{f", {_money(c['mrr'], c.get('currency') or 'usd')} MRR" if c.get('mrr') is not None else ''}.")
+        points.append(f"{c.get('name') or c.get('email')}: {_since(c.get('customer_since'))}{plan}{f", {_money(c['mrr'], c.get('currency') or 'usd')} MRR" if c.get('mrr') is not None else ''}.")
         if c.get("delinquent"):
             points.append("Their last payment failed.")
     for e in open_threads[:2]:

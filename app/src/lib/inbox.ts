@@ -1,9 +1,10 @@
 import { useCallback, useSyncExternalStore } from "react";
-import { api, type EmailFull, type EmailSummary, type Lane, type SideView } from "./api";
-import { signedInAs } from "./auth";
+import { api, type EmailFull, type EmailSummary, type Lane, type SideView, type Synced } from "./api";
 import * as cache from "./cache";
+import { withOwn } from "./claims";
 import { createDrafts, withTyped, type Typed } from "./drafts";
-import { serverName } from "./server";
+import { place } from "./place";
+import { createReplaced } from "./replaced";
 
 /* The lists of mail, shared by the top bar, the Home panel and the Inbox. "open" is what still needs the founder. */
 
@@ -60,6 +61,10 @@ export async function syncInbox() {
   await loadInbox(true);
 }
 
+const onSync = (fn: () => void) => cache.subscribe("inbox-sync", fn);
+/** The days whose mail was left out by the last sync. */
+export const useMailGap = () => useSyncExternalStore(onSync, () => cache.peek<Synced>("inbox-sync")?.gap ?? null);
+
 /** Where an email is found. */
 export function placeOf(e: EmailSummary): Place {
   if (e.status === "sent") return "sent";
@@ -90,9 +95,9 @@ export async function changeEmail(id: string, change: EmailChange): Promise<void
   const request = before.catch(() => undefined).then(() => api.patchEmail(id, change));
   changing.set(id, request);
   try {
-    const { status, snoozed_until, snoozed } = await request;
+    const { status, snoozed_until, snoozed, lane, reason, summary } = await request;
     const kept = peekEmail(id);
-    if (kept) cache.put(emailKey(id), { ...kept, status, snoozed_until, snoozed });
+    if (kept) cache.put(emailKey(id), { ...kept, status, snoozed_until, snoozed, lane, reason, summary });
   } finally {
     if (changing.get(id) === request) changing.delete(id);
     refreshMail();
@@ -115,7 +120,6 @@ export function keepEmail(email: EmailFull) {
   }
 }
 
-export const place = () => `${serverName()}:${signedInAs()}`;
 const FOLLOW_UP = "follow-up:";
 const drafts = createDrafts(
   (key, { text, sources }) => {
@@ -125,11 +129,17 @@ const drafts = createDrafts(
   { storage: localStorage, place },
 );
 
+/** What a new draft took the place of. */
+export const replaced = createReplaced(localStorage, place);
+
 /** Once the fix has shipped, what is written in an email is the news about it, and no longer the first reply. */
 export const isFollowUp = (e: Pick<EmailFull, "promise">) => Boolean(e.promise?.shipped_at);
 
 /** Where the text being written in an email is saved. */
 export const replyKey = (e: Pick<EmailFull, "id" | "promise">) => (isFollowUp(e) ? `${FOLLOW_UP}${e.promise!.id}` : e.id);
+
+/** What isn't settled about the reply that is written there now. */
+export const markOf = (e: Pick<EmailFull, "send" | "promise">) => (isFollowUp(e) ? e.promise!.send : e.send) ?? null;
 
 /** The text being written in an email. A follow-up starts from the reply that never went out, when there is one. */
 export function replyIn(e: EmailFull): Typed {
@@ -156,6 +166,15 @@ export const saveDraft = (id: string, draft: Typed) => drafts.save(id, draft);
 /** For a reply that was sent or replaced: what was typed before must not be saved over it. */
 export const dropDraft = (id: string) => drafts.drop(id);
 
+/** The boxes that are open to write in. What was typed there a moment ago isn't saved yet. */
+const boxes = new Set<() => void>();
+export function writesIn(keep: () => void) {
+  boxes.add(keep);
+  return () => void boxes.delete(keep);
+}
+/** Saves what is being typed now, for what needs the newest text. */
+export const keepTyped = () => boxes.forEach((keep) => keep());
+
 /** Waits for a reply that is being saved, whether or not that works. */
 export const settleDraft = (id: string) => drafts.flush(id).catch(() => undefined);
 
@@ -166,7 +185,8 @@ export const retryDrafts = () => drafts.retryAll();
 export const useDraftState = (id: string) => useSyncExternalStore(drafts.subscribe, () => drafts.state(id));
 
 async function read(id: string): Promise<EmailFull> {
-  const email = await api.email(id);
+  const got = await api.email(id);
+  const email = { ...got, promise: withOwn(got.promise) };
   if (email.status === "sent") drafts.drop(id);
   const own = withTyped(email, drafts.get(id));
   const followUp = isFollowUp(own) && drafts.get(replyKey(own));

@@ -10,6 +10,9 @@ import { EXAMPLE } from "../lib/whatIf";
 import { roleDef, roleOf } from "../workspace/roles";
 import AiKeyNote from "./AiKeyNote";
 import RichText from "./RichText";
+import { composing } from "../lib/fields";
+import { CLOSE, OPEN } from "../lib/motion";
+import { IconButton } from "./ui";
 
 /** "Orchestrator claude-opus-5-6, Finance gpt-6.2-sol", each once. */
 const credits = (team: TeamMember[]) => [...new Set(team.map((t) => `${t.name} ${t.model}`))].join(", ");
@@ -66,7 +69,7 @@ export default function AskOverlay() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
+            transition={CLOSE}
             className="fixed inset-0 z-40 bg-black/45"
             onClick={() => setChatOpen(false)}
           />
@@ -77,25 +80,23 @@ export default function AskOverlay() {
             aria-label="Ask about the business"
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed left-1/2 top-[10vh] z-50 flex max-h-[78vh] w-[720px] max-w-[92vw] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-base-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
+            exit={{ opacity: 0, y: -8, transition: CLOSE }}
+            transition={OPEN}
+            className="fixed left-1/2 top-24 z-50 flex max-h-[calc(100vh-8rem)] min-h-[min(492px,calc(100vh-8rem))] w-[640px] max-w-[92vw] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-base-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]"
           >
-            <div className="flex shrink-0 items-center gap-3 border-b border-base px-4 py-3">
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold text-fg">Ask about the business</div>
-              </div>
+            <div className="flex h-13 shrink-0 items-center gap-1 pl-5 pr-3.5">
+              <div className="min-w-0 flex-1 text-sm font-medium text-fg">Ask about the business</div>
               {chat.length > 0 && (
-                <button onClick={resetChat} title="New conversation" aria-label="New conversation" className="rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
+                <IconButton label="New conversation" onClick={resetChat}>
                   <RotateCcw className="h-4 w-4" />
-                </button>
+                </IconButton>
               )}
-              <button onClick={() => setChatOpen(false)} title="Close" aria-label="Close" className="rounded-md p-1.5 text-subtle hover:bg-base-3 hover:text-fg">
+              <IconButton label="Close" onClick={() => setChatOpen(false)}>
                 <X className="h-4 w-4" />
-              </button>
+              </IconButton>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
               {chat.length === 0 && (
                 <div>
                   {!aiOn && <p className="mb-3 text-sm text-muted">{needsKey("Other questions")}</p>}
@@ -104,7 +105,7 @@ export default function AskOverlay() {
                       <button
                         key={s}
                         onClick={() => void ask(s)}
-                        className="rounded-lg border border-base px-3 py-1.5 text-sm text-muted transition-colors duration-150 hover:bg-base-3 hover:text-fg"
+                        className="press-fill flex min-h-8 items-center rounded-lg bg-base-3 px-3 text-left text-sm text-muted transition-colors hover:text-fg"
                       >
                         {s}
                       </button>
@@ -116,7 +117,7 @@ export default function AskOverlay() {
               <div role="log" className="space-y-5">
                 {chat.map((msg, i) =>
                   msg.role === "user" ? (
-                    <div key={i} className="selectable text-base font-medium leading-snug text-fg">
+                    <div key={i} className="selectable text-base font-medium text-fg">
                       {msg.content}
                     </div>
                   ) : (
@@ -160,14 +161,14 @@ export default function AskOverlay() {
               <div ref={bottomRef} />
             </div>
 
-            <div className="shrink-0 border-t border-base p-3">
+            <div className="shrink-0 px-5 pb-5">
               <div className="flex items-end gap-2 rounded-lg border border-edge px-3 py-2 focus-within:border-[rgb(var(--accent))]">
                 <textarea
                   ref={inputRef}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    if (e.key === "Enter" && !e.shiftKey && !composing(e)) {
                       e.preventDefault();
                       send();
                     }
@@ -182,7 +183,7 @@ export default function AskOverlay() {
                   disabled={!input.trim() || asking}
                   title="Send"
                   aria-label="Send"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-fg text-bg transition-opacity disabled:opacity-40"
+                  className="press-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-fg text-bg transition-[opacity,scale] disabled:opacity-40"
                 >
                   <ArrowUp className="h-4 w-4" />
                 </button>

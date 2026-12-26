@@ -87,3 +87,15 @@ test("screen reader support reaches a terminal that is already open, and the nex
   assert.equal(fake.options.screenReaderMode, true);
   turn("screenReader", false);
 });
+
+test("a terminal that is taken away while its code is still being read starts nothing", async () => {
+  const asked: string[] = [];
+  fake.answer = async (cmd) => (asked.push(cmd), 12);
+  const starting = terminals.start("away", { command: "cat" });
+  await terminals.dispose("away");
+  await starting;
+  const again = terminals.start("back", { command: "cat" });
+  await terminals.reset("back");
+  await again;
+  assert.deepEqual([asked, terminals.status("back").status], [[], "idle"]);
+});

@@ -1,4 +1,5 @@
-import { parseAmount } from "../lib/utils.ts";
+import { parseAmount } from "../lib/amount.ts";
+import { compact, decimals, shortDay } from "../lib/format.ts";
 import { fits } from "./boards.ts";
 
 /* The founder's own numbers: a name and one value per day they typed one. */
@@ -44,7 +45,11 @@ export function today(now = new Date()): string {
 export function parseValue(text: string, label: string): number | null {
   const clean = text.trim().replace(/^[−–]/, "-").replace(/[€£%]/g, "");
   const negative = clean.startsWith("-");
-  const value = parseAmount(negative ? clean.slice(1) : clean, label);
+  const size = negative ? clean.slice(1) : clean;
+  // In money this is thousands. A rate or a time can have three decimals, so here it could be either.
+  const [, whole, part] = /^\s*([1-9]\d{0,2})\.(\d{3})\s*$/.exec(size) ?? [];
+  if (part) throw new Error(`${label} could be ${whole}.${part} or ${whole},${part}. Write ${whole}${part} or ${Number(`${whole}.${part}`).toFixed(2)}.`);
+  const value = parseAmount(size, label);
   if (value === null) return null;
   if (value > 1e15) throw new Error(`${label} is too large.`);
   return negative && value !== 0 ? -value : value;
@@ -69,7 +74,7 @@ export function trim(numbers: OwnNumber[]): OwnNumber[] {
 
 export function format(value: number, unit: Unit): string {
   const abs = Math.abs(value);
-  const text = new Intl.NumberFormat(undefined, abs >= 1e7 ? { notation: "compact", maximumFractionDigits: 1 } : { maximumFractionDigits: 2, minimumFractionDigits: unit !== "%" && unit && abs % 1 ? 2 : 0 }).format(abs);
+  const text = abs >= 1e7 ? compact(abs) : decimals(abs, 2, unit !== "%" && unit && abs % 1 ? 2 : 0);
   return `${value < 0 ? "−" : ""}${unit === "%" ? `${text}%` : `${unit}${text}`}`;
 }
 
@@ -92,8 +97,7 @@ export const daysSince = (date: string, now = today()) => Math.round((day(now).g
 
 export function shortDate(date: string, now = today()): string {
   if (date === now) return "today";
-  const sameYear = date.slice(0, 4) === now.slice(0, 4);
-  return day(date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: sameYear ? undefined : "numeric" });
+  return shortDay(day(date), day(now));
 }
 
 /** The trend as points in a 100 by 100 box, spaced by date. */

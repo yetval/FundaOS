@@ -3,7 +3,7 @@
  * and refreshes it behind the scenes. Nothing here is written to disk.
  */
 
-type Entry = { value: unknown; at: number };
+type Entry = { value: unknown; at: number; when: number };
 
 const entries = new Map<string, Entry>();
 const loading = new Map<string, Promise<unknown>>();
@@ -16,9 +16,12 @@ export function peek<T>(key: string): T | null {
 }
 
 function set(key: string, value: unknown, at: number) {
-  entries.set(key, { value, at });
+  entries.set(key, { value, at, when: Date.now() });
   listeners.get(key)?.forEach((fn) => fn());
 }
+
+/** Whether this arrived less than `ms` ago. */
+export const isFresh = (key: string, ms: number) => Date.now() - (entries.get(key)?.when ?? -Infinity) < ms;
 
 /** Stores a change made here. Answers to requests that started before it are ignored. */
 export function put<T>(key: string, value: T) {
@@ -57,3 +60,6 @@ export function clear() {
   loading.clear();
   listeners.forEach((fns) => fns.forEach((fn) => fn()));
 }
+
+/** When this arrived, or null when it isn't here. */
+export const arrived = (key: string): number | null => entries.get(key)?.when ?? null;
