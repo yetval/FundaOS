@@ -223,14 +223,20 @@ async def patch_email(email_id: str, patch: EmailPatch, user: User = Depends(cur
     if "draft" in changes and changes["draft"] != e.draft:
         # Rewritten by hand, the text no longer rests on what the draft was made from.
         e.draft_sources = sources or []
+    # Investor mail that was only opened never got a lane of its own. The catch-up leaves it alone from here on.
+    unsorted = inbox.was_only_opened(e) and changes.get("status") in inbox.OPEN and "lane" not in changes
     for key, value in changes.items():
         setattr(e, key, value)
+    if unsorted:
+        e.lane = None
     if "status" in changes:
         done = e.status == "archived"
         e.done_at = datetime.now(timezone.utc) if done else None
         if done:
             e.snoozed_until = None
     await db.commit()
+    if unsorted:
+        await inbox.triage(db, user, [e])
     return await email_full(db, e)
 
 

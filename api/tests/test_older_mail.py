@@ -206,6 +206,27 @@ async def test_what_the_founder_settled_stays_settled(client, catching_up, monke
         assert e.status == status, do.__name__
 
 
+async def test_moved_to_the_inbox_by_hand_it_gets_its_lane_right_away(client, catching_up):
+    from app.routes.inbox import EmailPatch, patch_email
+
+    uid, email_id, *_ = await catching_up()
+
+    async def move(db, me, e):
+        answer = await patch_email(e.id, EmailPatch(status="new"), me, db)
+        assert (answer["status"], answer["lane"], answer["reason"]) == ("new", "reply", "A person wrote to you")
+
+    e, _ = await opened_and_then(uid, email_id, move, times=2)
+    assert (e.status, e.lane) == ("new", "reply")
+
+    # One that was sorted before and marked done goes back where it was.
+    async with SessionLocal() as db:
+        me = await db.get(User, uid)
+        e = await db.get(Email, e.id)
+        e.lane, e.reason = "fyi", "A newsletter"
+        await patch_email(e.id, EmailPatch(status="archived"), me, db)
+        assert (await patch_email(e.id, EmailPatch(status="new"), me, db))["lane"] == "fyi"
+
+
 async def test_a_sync_that_brings_it_while_it_is_opened_leaves_one(client, monkeypatch):
     at = datetime.now(timezone.utc) - timedelta(days=90)
     uid, email_id, _ = await letter(at, monkeypatch)

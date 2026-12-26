@@ -49,6 +49,11 @@ def only_opened():
     return and_(Email.status == "archived", Email.done_at.is_(None), Email.lane == "fyi", Email.reason.is_(None))
 
 
+def was_only_opened(e: Email) -> bool:
+    """The same as only_opened, for one that is here."""
+    return e.status == "archived" and e.done_at is None and e.lane == "fyi" and e.reason is None
+
+
 def view_order(view: View):
     if view == "sent":
         return Email.sent_at.desc()

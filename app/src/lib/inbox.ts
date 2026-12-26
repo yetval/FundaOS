@@ -95,9 +95,9 @@ export async function changeEmail(id: string, change: EmailChange): Promise<void
   const request = before.catch(() => undefined).then(() => api.patchEmail(id, change));
   changing.set(id, request);
   try {
-    const { status, snoozed_until, snoozed } = await request;
+    const { status, snoozed_until, snoozed, lane, reason, summary } = await request;
     const kept = peekEmail(id);
-    if (kept) cache.put(emailKey(id), { ...kept, status, snoozed_until, snoozed });
+    if (kept) cache.put(emailKey(id), { ...kept, status, snoozed_until, snoozed, lane, reason, summary });
   } finally {
     if (changing.get(id) === request) changing.delete(id);
     refreshMail();

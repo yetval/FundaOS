@@ -248,7 +248,9 @@ export default function Inbox() {
 
   function bringBack(e: EmailSummary | undefined) {
     if (!e || (e.status !== "archived" && !e.snoozed)) return;
-    handle(e, { status: openStatus(e), snoozed_until: null }, stateOf(e), `${senderOf(e)} moved to ${labelOf(e.lane ?? "reply")}`, `move ${senderOf(e)} back`);
+    // Investor mail that was only opened gets its lane from the server now, see only_opened in api/app/services/inbox.py.
+    const to = e.status === "archived" && e.lane === "fyi" && !e.reason ? "the inbox" : labelOf(e.lane ?? "reply");
+    handle(e, { status: openStatus(e), snoozed_until: null }, stateOf(e), `${senderOf(e)} moved to ${to}`, `move ${senderOf(e)} back`);
   }
 
   function onSent(id: string) {
