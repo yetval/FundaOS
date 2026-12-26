@@ -4,9 +4,10 @@ import asyncio
 import base64
 import hashlib
 import html
+import logging
 import re
-from collections.abc import Collection
-from contextlib import suppress
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage
@@ -17,9 +18,10 @@ from typing import Any
 import httpx
 
 from ..config import get_settings
-from .client import MayHaveGone, ProviderClient, ProviderError, Rejected, client_or_pasted, get_client, unreachable
+from .client import MayHaveGone, NotConnected, ProviderClient, ProviderError, Rejected, client_or_pasted, get_client, unreachable
 
 API = "/gmail/v1/users/me"
+log = logging.getLogger("uvicorn.error")
 
 
 @dataclass
@@ -386,6 +388,20 @@ async def _send_pasted(user_id: str, msg: EmailMessage, to: list[str]) -> dict[s
     return await gmail_imap.send(gmail_imap.saved_account(), (user and user.name) or "", msg, to)
 
 
+@contextmanager
+def _nothing_sent_yet() -> Iterator[None]:
+    """An error nobody planned for, before Gmail was given anything, is a no. Later on it would mean that nobody knows."""
+    try:
+        yield
+    except (ProviderError, NotConnected):
+        raise
+    except httpx.HTTPError:
+        raise unreachable("Gmail") from None
+    except Exception as exc:
+        log.exception("an email couldn't be put together")
+        raise ProviderError("Not sent. FundaOS couldn't put this email together. Look for unusual characters in the text or the address.") from exc
+
+
 async def send_reply(
     user_id: str,
     *,
@@ -397,15 +413,16 @@ async def send_reply(
 ) -> dict[str, Any]:
     if get_settings().demo_mode:
         return {"id": "demo-sent", "demo": True}
-    msg = EmailMessage()
-    msg["To"] = to
-    subj = _one_line(subject)
-    msg["Subject"] = subj if subj.lower().startswith("re:") else f"Re: {subj}".strip()
-    if in_reply_to := _one_line(in_reply_to):
-        msg["In-Reply-To"] = in_reply_to
-        msg["References"] = in_reply_to
-    msg.set_content(body)
-    client = await client_or_pasted(user_id, "gmail")
+    with _nothing_sent_yet():
+        msg = EmailMessage()
+        msg["To"] = to
+        subj = _one_line(subject)
+        msg["Subject"] = subj if subj.lower().startswith("re:") else f"Re: {subj}".strip()
+        if in_reply_to := _one_line(in_reply_to):
+            msg["In-Reply-To"] = in_reply_to
+            msg["References"] = in_reply_to
+        msg.set_content(body)
+        client = await client_or_pasted(user_id, "gmail")
     if client is None:
         return await _send_pasted(user_id, msg, [to])
     return await _send_api(client, msg, [to], thread_id)
@@ -414,21 +431,20 @@ async def send_reply(
 async def send_new(user_id: str, *, to: list[str], subject: str, body: str) -> dict[str, Any]:
     if get_settings().demo_mode:
         return {"id": "demo-sent", "demo": True}
-    client = await client_or_pasted(user_id, "gmail")
-    msg = EmailMessage()
-    msg["Subject"] = _one_line(subject)
-    msg.set_content(body)
+    with _nothing_sent_yet():
+        client = await client_or_pasted(user_id, "gmail")
+        msg = EmailMessage()
+        msg["Subject"] = _one_line(subject)
+        msg.set_content(body)
+        if client is not None:
+            # Investors go in Bcc so they don't see each other's addresses.
+            me = await my_address(user_id)
+            if not me:
+                raise ProviderError("Not sent. Gmail didn't say which address this account has.")
+            msg["To"] = me
+            msg["Bcc"] = ", ".join(to)
     if client is None:
         return await _send_pasted(user_id, msg, to)
-    # Investors go in Bcc so they don't see each other's addresses.
-    try:
-        me = await my_address(user_id)
-    except httpx.HTTPError:
-        raise unreachable("Gmail") from None
-    if not me:
-        raise ProviderError("Not sent. Gmail didn't say which address this account has.")
-    msg["To"] = me
-    msg["Bcc"] = ", ".join(to)
     return await _send_api(client, msg, to, None)
 
 

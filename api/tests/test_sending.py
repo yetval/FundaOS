@@ -254,6 +254,28 @@ def test_nothing_starts_when_the_mark_cant_be_saved(mail, gmail_does, monkeypatc
     assert given == [] and mail.read().send is None
 
 
+def test_an_email_that_cant_be_put_together_is_a_clear_no(mail, monkeypatch):
+    from email.message import EmailMessage
+
+    def fail(*_, **__):
+        raise ValueError("no such header")
+
+    async def never(*_, **__):
+        raise AssertionError("handed to Gmail")
+
+    monkeypatch.setattr(get_settings(), "demo_mode", False)
+    async def linked(*_):
+        return None  # with an app password
+
+    monkeypatch.setattr(gmail, "client_or_pasted", linked)
+    monkeypatch.setattr(EmailMessage, "set_content", fail)
+    monkeypatch.setattr(gmail, "_send_api", never)
+    monkeypatch.setattr(gmail, "_send_pasted", never)
+    answer = mail.send()
+    assert answer.json()["code"] == "provider_error" and answer.json()["detail"].startswith("Not sent."), answer.json()
+    assert (mail.read().sent, mail.read().send, mail.on_disk()) == (False, None, None)
+
+
 def test_it_cant_be_said_of_something_that_was_never_on_its_way(mail):
     assert mail.post("went-out").status_code == 409 and not mail.read().sent
 
